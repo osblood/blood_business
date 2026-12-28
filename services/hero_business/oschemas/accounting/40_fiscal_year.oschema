@@ -1,0 +1,26 @@
+# hero_business.accounting — FiscalYear & Period
+
+FiscalYearStatus = "open" | "closed"
+
+# locked=refuses postings (unlockable via period_unlock while year open)
+PeriodStatus = "open" | "locked"
+
+# Contiguous accounting sub-period (typically one calendar month) within a FiscalYear.
+Period = {
+  name:   str          # e.g. "2026-03"
+  start:  otime        # inclusive
+  end:    otime        # inclusive
+  status: PeriodStatus
+}
+
+# FiscalYear [rootobject]
+FiscalYear = {
+  book_sid:          str @index @ref(Book, restrict)
+  name:              str @index                       # e.g. "FY2026"
+  start:             otime                            # inclusive
+  end:               otime                            # inclusive
+  status:            FiscalYearStatus @index
+  periods:           [Period]                         # contiguous covering start..end
+  closing_entry_sid: str @ref(JournalEntry)           # ""=not closed
+  log:               [str]                            # lock/unlock/close audit trail
+}

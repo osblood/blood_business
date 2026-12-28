@@ -1,0 +1,42 @@
+# hero_business.finance — Invoice & InvoiceLine
+
+InvoiceKind = "sales" | "purchase"
+
+# Lifecycle and payment status of a sales or purchase Invoice.
+InvoiceStatus = "draft" | "sent" | "partially_paid" | "paid" | "overdue" | "cancelled"
+
+# Single priced line item on a finance Invoice.
+InvoiceLine = {
+  product_sid?:  str   # ""=free text
+  description:   str
+  quantity:      f64
+  unit_price:    ocur  # invoice currency
+  discount_pct?: f64   # %; 0=none
+  tax_pct?:      f64   # %; 0=none; matched to Book TaxCode
+  amount:        ocur  # excl. tax, after discount
+  account_sid?:  str   # accounting:Account override; ?=Book sales_sid/purchase_sid
+}
+
+# Invoice [rootobject]
+Invoice = {
+  number:              str @index            # e.g. "INV-2026-0042"
+  kind:                InvoiceKind @index
+  status:              InvoiceStatus @index
+  company_sid:         str @index @ref(crm:Company)
+  person_sid:          str @ref(crm:Person)              # ""=none
+  contract_sid:        str @index @ref(capital:Contract) # ""=none
+  quote_sid:           str @index @ref(crm:Quote)        # ""=none
+  issue_date:          otime
+  due_date:            otime
+  lines:               [InvoiceLine]
+  subtotal:            ocur                  # sum(lines.amount), excl. tax
+  tax:                 ocur
+  total:               ocur                  # subtotal+tax
+  paid:                ocur
+  paid_date?:          otime
+  cost_center_sid:     str @index @ref(hr:CostCenter)    # purchases; ""=none
+  notes?:              str
+  book_sid?:           str @index            # set by invoice_post; ?=unbooked
+  journal_entry_sid?:  str                   # set by invoice_post; ?=unbooked
+  payment_entry_sids?: [str]                 # oldest first; set by invoice_payment_record
+}

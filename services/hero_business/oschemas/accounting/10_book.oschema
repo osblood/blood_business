@@ -1,0 +1,51 @@
+# hero_business.accounting — Book & default accounts
+
+# be_gaap=PCMN/MAR (KB/AR 12-09-1983), other=no book_setup template
+Framework = "be_gaap" | "us_gaap" | "ifrs" | "other"
+
+# none=not VAT/sales-tax registered
+TaxFiling = "monthly" | "quarterly" | "yearly" | "none"
+
+# archived=read-only history
+BookStatus = "active" | "archived"
+
+# Default Account sids; ?=unconfigured (refuses op needing it, except current_result_sid/tax_settlement_sid/sales_sid/purchase_sid fallbacks)
+BookAccounts = {
+  receivable_sid?:            str  # trade A/R (BE 400, US 1200)
+  payable_sid?:               str  # trade A/P (BE 440, US 2000)
+  retained_earnings_sid?:     str  # closing target (BE 140/141, US 3200)
+  current_result_sid?:        str  # unappropriated result (BE 690/790→14); ?=straight to retained_earnings
+  tax_settlement_sid?:        str  # VAT current account (BE 451800); ?=no settlement entry
+  fx_gain_sid?:               str  # realised FX gain (BE 754, US 7900)
+  fx_loss_sid?:               str  # realised FX loss (BE 654, US 8900)
+  rounding_sid?:              str  # sub-cent rounding (BE 659/759)
+  suspense_sid?:              str  # unallocated bank movements (BE 499, US 1999)
+  sales_sid?:                 str  # invoice_post fallback revenue (BE 700000, US 4000); ?=lowest active role="sales"
+  purchase_sid?:              str  # invoice_post fallback cost (BE 604000, US 5000); ?=lowest active role="cost_of_sales"
+  salaries_sid?:              str  # pay_run_approve gross pay (BE 620000, US 6050)
+  employer_contributions_sid?: str # pay_run_approve employer contrib (BE 621000, US 6060)
+  reimbursements_sid?:        str  # pay_run_approve expense claims (BE 623000, US 6700)
+  payroll_withholding_sid?:   str  # pay_run_approve withheld tax/SS (BE 453000, US 2300)
+  payroll_contributions_sid?: str  # pay_run_approve employer contrib owed (BE 454000, US 2300)
+  payroll_payable_sid?:       str  # pay_run_approve net pay owed (BE 455000, US 2300)
+}
+
+# Book [rootobject]
+Book = {
+  name:             str @index @unique(fold)     # picker label
+  legal_name:       str                          # registered legal name
+  company_sid:      str @index @ref(crm:Company) # ""=unlinked
+  country:          str @index                   # ISO 3166-1 alpha-2 upper ("BE", "US")
+  region?:          str                          # ISO 3166-2 ("DE", "VLG"); ?=n/a
+  framework:        Framework
+  currency:         str                          # functional ocur code ("eur", "usd")
+  registration_no?: str                          # KBO/BCE or state file no.; ?=none
+  vat_number?:      str                          # country-prefixed VAT id; ?=none
+  tax_id?:          str                          # EIN / income-tax id; ?=none
+  peppol_id?:       str                          # e.g. "0208:0123456789"; ?=none
+  tax_filing:       TaxFiling
+  fy_start_month:   u8                           # 1..12 (1=calendar year)
+  accounts:         BookAccounts
+  status:           BookStatus @index
+  notes?:           str
+}

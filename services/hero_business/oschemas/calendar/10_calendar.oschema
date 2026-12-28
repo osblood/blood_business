@@ -1,0 +1,13 @@
+# hero_business.calendar — Calendar
+
+# Calendar [rootobject]
+Calendar = {
+  name:                 str @index
+  description?:         str
+  tags:                 [str]
+  color?:               str                             # hex; ?=app default
+  timezone?:            str                             # IANA zone for recurrences; ?=UTC
+  is_public:            bool
+  owner_person_sid:     str @index @ref(crm:Person)     # ""=none
+  owner_department_sid: str @index @ref(hr:Department)  # ""=none
+}

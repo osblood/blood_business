@@ -1,0 +1,23 @@
+# hero_business.crm — Company
+
+# Company [rootobject]
+Company = {
+  name:                str @nonblank @index
+  legal_name:          str                         # ""=same as name
+  types:               [CompanyType] @min_items(1) @index
+  industry:            str @index
+  country:             str                         # ISO 3166-1 alpha-2
+  website:             str
+  founded?:            u16                         # year
+  stage?:              CompanyStage
+  about:               str
+  parent_sid:          str @index @ref(Company)    # holding structure; ""=top
+  owner_sid:           str @index @ref(Person)     # keeps the relationship; ""=none
+  emails:              [str]
+  phone:               str
+  address_sids:        [str] @ref(Address)
+  vat_number:          str @index                  # ""=none
+  registration_number: str                         # ""=none
+  active:              bool = true
+  tags:                [str]
+}

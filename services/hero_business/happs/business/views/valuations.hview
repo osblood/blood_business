@@ -1,0 +1,124 @@
+# Valuation history: priced rounds and internal marks, with the implied share price.
+view valuations "Valuations"
+
+import "widgets/frame"
+
+use hero_business.finance
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+query vals = hero_business.finance.valuation_list_full()
+query holders = hero_business.finance.shareholder_list_full()
+
+state editing: bool = false
+state tried: bool = false
+state f_day: string = ""
+state f_basis: string = ""
+state f_pre: string = ""
+state f_raised: string = ""
+state f_cur: string = "eur"
+state f_notes: string = ""
+
+fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
+
+let total_shares = math.sum(holders.?value.orValue([]).map(h, h.shares))
+let rows = vals.?value.orValue([]).map(v, {sid=v.?sid.orValue("0000"), at=int(v.date), day=day_of(int(v.date)), basis=v.basis, cur=v.post_money[0].upperAscii(), pre=double(v.pre_money[1]) / 1000000.0, raised=double(v.raised[1]) / 1000000.0, post=double(v.post_money[1]) / 1000000.0, notes=v.notes, pre_cur=v.pre_money[0].upperAscii(), raised_cur=v.raised[0].upperAscii(), price=(total_shares > 0 ? double(v.post_money[1]) / 1000000.0 / double(total_shares) : 0.0)})
+let latest = rows.filter(r, size(rows.filter(q, q.at > r.at)) == 0)
+let num_ok = f_pre.matches("^[0-9]+([.][0-9]+)?$") && (f_raised == "" || f_raised.matches("^[0-9]+([.][0-9]+)?$"))
+let cur_code = f_cur.trim().lowerAscii()
+let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
+let pre_n = num_ok ? double(f_pre) : 0.0
+let raised_n = (num_ok && f_raised != "") ? double(f_raised) : 0.0
+
+action save() = call hero_business.finance.valuation_set(data={date=at(f_day), basis=f_basis.trim(), pre_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int(pre_n * 1000000.0)], raised=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int(raised_n * 1000000.0)], post_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int((pre_n + raised_n) * 1000000.0)], notes=f_notes})
+    on ok
+        set editing = false
+        toast success "Valuation recorded"
+        reload vals
+    on err: toast danger err.message
+
+action remove(s: string, n: string) = call hero_business.finance.valuation_delete(sid=s)
+    confirm {title=("Delete " + n + "?"), effect="The valuation is removed from the history.", object=[["Valuation", n]], verb="Delete"}
+    on ok: reload vals
+    on err: toast danger err.message
+
+BizFrame active="valuations" title="Valuations"
+    PageHead "Valuations" sub=(vals.?value.hasValue() ? string(size(rows)) + " events · " + string(total_shares) + " shares on the cap table" : "")
+        Button "Record valuation" tone=primary icon="plus"
+            on click
+                set f_day = ""
+                set f_basis = ""
+                set f_pre = ""
+                set f_raised = ""
+                set f_notes = ""
+                set tried = false
+                set editing = true
+    LoadError of=vals method="hero_business.finance.valuation_list_full" retry=true
+        on retry: reload vals
+    if vals.loading && !vals.?value.hasValue()
+        Skeleton rows=5
+    elif vals.?value.hasValue()
+        for l in latest key l.sid max 1
+            Grid columns=3 gap=3
+                StatCard value=(l.cur + " " + string(int(l.post))) label="Latest post-money"
+                StatCard value=(l.cur + " " + string(int(l.pre))) label="Latest pre-money"
+                StatCard value=(total_shares > 0 ? l.cur + " " + string(l.price) : "-") label="Implied share price"
+        Table rows as v key=v.sid clamp=true
+            Col "Date" width="120px" by=v.at
+                Text day_s(v.day)
+            Col "Basis" by=v.basis
+                El v.basis tag="b"
+            Col "Pre-money" width="170px" by=v.pre align=right
+                Text (v.pre_cur + " " + string(int(v.pre)))
+            Col "Raised" width="170px" by=v.raised align=right
+                Text (v.raised_cur + " " + string(int(v.raised)))
+            Col "Post-money" width="170px" by=v.post align=right
+                Text (v.cur + " " + string(int(v.post)))
+            Col "Notes" by=v.notes
+                Text v.notes tone=mut
+            Col "" width="90px" sort=false align=right
+                Button "Delete" size=sm tone=danger busy=remove.running
+                    on click: remove(s=v.sid, n=(v.basis + " " + day_s(v.day)))
+            empty
+                EmptyState "No valuation events yet: record the last round or an internal mark" icon="grid"
+    Modal "Record valuation" open=editing width=520
+        on close: set editing = false
+        Form gap=3
+            Row gap=3
+                Field "Date" error=(tried && f_day == "" ? "Pick a date." : "")
+                    DateInput value<=>f_day
+                Field "Currency" error=(tried && !cur_ok ? "Use 1 to 5 letters or digits." : "")
+                    TextInput value<=>f_cur placeholder="eur"
+            Field "What set it" error=(tried && f_basis.trim() == "" ? "Say what set it." : "")
+                TextInput value<=>f_basis placeholder="Seed round, internal mark..."
+            Row gap=3
+                Field "Pre-money" error=(tried && !num_ok ? "Enter a number." : "")
+                    TextInput value<=>f_pre
+                Field "Raised" hint="Empty for a mark"
+                    TextInput value<=>f_raised
+            Text ("Post-money: " + money_u(f_cur, double(pre_n + raised_n))) tone=mut
+            Field "Notes"
+                TextArea value<=>f_notes rows=2
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary
+                on click
+                    set tried = true
+                    if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save()

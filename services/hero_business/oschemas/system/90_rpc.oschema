@@ -1,0 +1,18 @@
+# hero_business.system — custom RPCs
+
+service SystemService {
+  version:     "0.2.0"
+  description: "hero_business administration: health, counts, who is calling, the demo corpus, full reset, reindex, MCP connection, the hero_objects copy."
+
+  # ── health & identity ─────────────────────────────────────────────────────
+  system_health()               -> str             @readonly # liveness probe returning "ok"; open to anyone
+  system_counts()               -> [KindCount]     @readonly # count every rootobject in this vault (admin)
+  system_whoami()               -> Whoami          @readonly # return verified caller key, username, admin flag, and linked Person sids
+  system_mcp_info()             -> McpInfo         @readonly # return MCP endpoint path and available domain names for this service
+
+  # ── administration (admin only) ───────────────────────────────────────────
+  system_demo_load()            -> DemoLoadResult  error: Refused | Forbidden | NotFound # empty vault only; seeds data/ and books the ledger
+  system_reset()                -> u32             error: Refused | Forbidden | NotFound # DESTRUCTIVE: every row of this vault, no backup; returns rows deleted
+  system_reindex()              -> u32             error: Refused | Forbidden | NotFound # rebuild this vault's search index; returns rows indexed (trusted)
+  system_migrate_from_objects() -> MigrationResult error: Refused | Forbidden | NotFound # idempotently copy legacy hero_objects rows per X-VID (trusted)
+}

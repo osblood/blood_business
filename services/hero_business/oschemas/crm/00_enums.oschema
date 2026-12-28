@@ -1,0 +1,13 @@
+# hero_business.crm — enums
+
+# ours=one of our own entities: the company itself, its holding, a fund it runs
+CompanyType = "ours" | "fund" | "holding" | "portfolio" | "prospect" | "partner" | "investor" | "customer" | "supplier" | "service_provider"
+
+# Funding or maturity stage of a CRM company.
+CompanyStage = "idea" | "pre_seed" | "seed" | "series_a" | "series_b" | "growth" | "public" | "mature"
+
+# Relationship role of a Person relative to our organization.
+PersonRole = "investor" | "founder" | "employee" | "advisor" | "board_member" | "legal" | "accountant" | "consultant" | "contact"
+
+# message=any Communicator chat
+Channel = "email" | "call" | "meeting" | "message" | "event" | "other"

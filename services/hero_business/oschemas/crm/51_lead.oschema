@@ -1,0 +1,28 @@
+# hero_business.crm — Lead (unqualified prospect)
+
+LeadStatus = "new" | "contacted" | "qualified" | "unqualified" | "converted"
+
+# Qualification temperature of a Lead (hot, warm, or cold).
+LeadRating = "hot" | "warm" | "cold"
+
+# Lead [rootobject]
+Lead = {
+  name:                  str @nonblank @index
+  company_name:          str @index                       # ""=individual
+  title:                 str
+  email:                 str @index
+  phone:                 str
+  country:               str                              # ISO 3166-1 alpha-2
+  status:                LeadStatus @index
+  rating?:               LeadRating
+  source:                str
+  campaign_sid:          str @index @ref(Campaign)        # ""=none
+  owner_sid:             str @index @ref(Person)          # ""=unassigned
+  estimated_value?:      ocur
+  notes:                 str
+  converted_person_sid:  str @ref(Person)                 # ""=unconverted
+  converted_company_sid: str @ref(Company)                # ""=none
+  converted_deal_sid:    str @ref(deals:Deal)             # ""=none
+  converted_at?:         otime                            # ?=unconverted
+  tags:                  [str]
+}

@@ -1,0 +1,289 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "commerce"
+summary = "hero_business commerce — the price list and the sales ledger: what the company sells, what it costs, and what has been sold. Takes no money and grants no access."
+source_hash = "sha256:e9cf03be45d694c8f73c51d7a66c12d502e742801baece2921ca2c407dad3588"
+
+purposes = [
+  "I need the commerce sales report for this quarter",
+  "list all products for sale",
+  "What is the price of product code ABC",
+  "export the commerce data to a file",
+  "how many orders were paid today?",
+  "can I get a quote for product X?",
+  "which products are currently active?",
+  "The price check shows the product is not available for sale even though I just added it",
+  "migrate product data from staging to production",
+  "run the order import to bring in pending orders from the supplier",
+  "Show me the commerce total revenue for last month",
+  "execute the buyer-specific order export for account 123",
+  "publish the complete product catalog to the website",
+  "verify the commerce service is up",
+  "lookup order by payment gateway reference stripe_ch_1ABC",
+  "seed the commerce data from backup",
+  "audit all product codes for active status",
+  "restore the product catalog from yesterday's backup",
+  "gather the sales totals for this week across all products",
+  "run plan on the commerce corpus before applying",
+]
+
+[[method]]
+name    = "commerce_order_get"
+summary = "Load a single `CommerceOrder` by SmartID"
+purposes = [
+  "I tried to open order sid abc123 but got nothing back",
+  "can I see the details of order sid def456?",
+  "the order sid ghi789 is missing from the list but I need its data",
+  "retrieve order by system id def456",
+]
+
+[[method]]
+name    = "commerce_order_set"
+summary = "Create or update a `CommerceOrder` (upsert)"
+purposes = [
+  "create a new order for PROD-001 with a total of 100 dollars",
+  "how do I update the state of order sid abc123 to paid?",
+  "I tried to update an order but it says the sid doesn't exist",
+  "add an order for the buyer who just paid via Stripe",
+  "store an order with payment ref stripe_ch_2XYZ for 50 EUR",
+]
+
+[[method]]
+name    = "commerce_order_delete"
+summary = "Delete a `CommerceOrder` by SmartID"
+purposes = [
+  "delete the order with sid abc123",
+  "Remove the unpaid order from the records",
+  "the order sid def456 should be removed but delete returned false",
+  "need to clean up expired orders from the system",
+  "purge the order with failed transaction reference",
+]
+
+[[method]]
+name    = "commerce_order_list"
+summary = "Return an **array of strings, each a `CommerceOrder` SmartID (sid)**"
+purposes = [
+  "Fetch all order IDs currently stored",
+  "generate the order id list",
+  "why does the order list show no sids at all?",
+  "Retrieve all order identifiers to send to the external system",
+]
+
+[[method]]
+name    = "commerce_order_list_full"
+summary = "Return every `CommerceOrder` **fully hydrated** (the whole object each)"
+purposes = [
+  "pull the full order data for all orders",
+  "can I get a full dump of all orders",
+  "my complete order export is missing the latest orders",
+  "I need the whole order history for auditing",
+  "extract all orders with full details for the report",
+]
+
+[[method]]
+name    = "commerce_order_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "verify order sid abc123 exists before proceeding",
+  "is order sid def456 still in the database",
+  "the newly created order returns not found on existence check",
+  "before updating, verify that the order sid still exists",
+  "check the existence of order sid REF002",
+]
+
+[[method]]
+name    = "commerce_order_find"
+summary = "Filter `CommerceOrder` rows by field value"
+purposes = [
+  "find all orders placed by buyer sid 789",
+  "Show me all orders that have not yet been paid",
+  "Get only the orders that have been completed successfully",
+]
+
+[[method]]
+name    = "commerce_order_page"
+summary = "One WINDOW of `CommerceOrder` SmartIDs"
+purposes = [
+  "the order page with limit 100 gave fewer sids",
+  "fetch order IDs in chunks of 200",
+]
+
+[[method]]
+name    = "commerce_order_page_full"
+summary = "One WINDOW of `CommerceOrder` rows, hydrated"
+purposes = [
+  "Is there a way to retrieve a filtered set of full orders",
+  "the full order page gave fewer results and no next offset",
+]
+
+[[method]]
+name    = "commerce_product_get"
+summary = "Load a single `CommerceProduct` by SmartID"
+purposes = [
+  "show the product specs for sid def456",
+  "the product I'm looking for doesn't load and returns not found",
+  "need to get the price of product SKU-B",
+  "load product for sku SKU-C",
+]
+
+[[method]]
+name    = "commerce_product_set"
+summary = "Create or update a `CommerceProduct` (upsert)"
+purposes = [
+  "create a new product named Consulting priced at 150",
+  "change the status of product sid abc123 to active",
+]
+
+[[method]]
+name    = "commerce_product_delete"
+summary = "Delete a `CommerceProduct` by SmartID"
+purposes = [
+  "delete the product with sid abc123",
+  "erase the discontinued product from the catalog",
+  "the product delete returned false even though it exists",
+  "Purge all products that are marked as discontinued",
+  "remove product with sid xyz",
+]
+
+[[method]]
+name    = "commerce_product_list"
+summary = "Return an **array of strings, each a `CommerceProduct` SmartID (sid)**"
+purposes = [
+  "list all product sids in the system",
+  "retrieve the complete set of product sids",
+  "my product sid list is empty after adding a new product",
+  "export all product sids for backup",
+  "get all product sids for external system sync",
+]
+
+[[method]]
+name    = "commerce_product_list_full"
+summary = "Return every `CommerceProduct` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display the full product catalog with every attribute",
+  "can I get the complete product catalog?",
+  "The complete product export does not include the recently added item",
+  "need to export the entire product catalog",
+  "download the complete product catalog for analysis",
+]
+
+[[method]]
+name    = "commerce_product_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "can you confirm that sku SKU-G is a valid product?",
+  "this product sid returns not found on existence check",
+  "confirm the product sid exists before attaching to order",
+  "is the sku SKU-H listed in our product database?",
+]
+
+[[method]]
+name    = "commerce_product_find"
+summary = "Filter `CommerceProduct` rows by field value"
+purposes = [
+  "find products by kind service",
+  "get me all products that are retired",
+  "need to search products by price range",
+  "find all products where sku starts with PREMIUM",
+]
+
+[[method]]
+name    = "commerce_product_page"
+summary = "One WINDOW of `CommerceProduct` SmartIDs"
+purposes = [
+  "show me the first page of product sids",
+  "browse product sids by kind in pages of 100",
+  "this product page with limit 100 gave fewer sids",
+  "need to get product sids in pages of 500",
+]
+
+[[method]]
+name    = "commerce_product_page_full"
+summary = "One WINDOW of `CommerceProduct` rows, hydrated"
+purposes = [
+  "list the full details of all retired products in my catalog",
+  "show me all service-type products with their complete info",
+  "fetch the next 30 complete product records from offset 100",
+  "get 50 full product records of kind subscription",
+]
+
+[[method]]
+name    = "commerce_ping"
+summary = "Liveness probe"
+purposes = [
+  "ping the commerce service",
+  "is the commerce service alive?",
+  "the commerce service is not responding to pings",
+  "need to verify commerce is up before running scripts",
+  "check liveness of hero_business commerce",
+]
+
+[[method]]
+name    = "product_quote"
+summary = "Return active SKU price quote, on_sale=false if missing or inactive (public)"
+purposes = [
+  "get a quote for product SKU-A",
+  "how much does product SKU-B cost?",
+  "the quote says product SKU-C is not for sale but it should be available",
+  "before offering a discount I need the current price of product SKU-E",
+  "quote price for sku SKU-D in EUR",
+]
+
+[[method]]
+name    = "commerce_sales"
+summary = "Compute aggregated order counts, gross totals, and recent orders (admin)"
+purposes = [
+  "show me the sales report",
+  "what are the total sales for today?",
+  "the aggregated sales report shows zero paid orders for yesterday which is wrong",
+  "what are the gross sales figures for January?",
+  "run sales report for admin dashboard",
+]
+
+[[method]]
+name    = "commerce_product_save"
+summary = "Upsert product enforcing unique sku"
+purposes = [
+  "save a new product with unique sku",
+  "how do I add a product with SKU enforcement?",
+  "the product save failed because SKU already exists",
+  "need to create a product and ensure SKU is unique",
+  "admin: upsert product sku SKU-E with enforcement",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "dump the entire commerce database to disk",
+  "how do I dump the commerce database?",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "restore the commerce catalog from the corpus directory",
+  "populate the commerce tables from the corpus",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "update my product list to match the corpus without touching other records",
+  "make the product catalog match the archive snapshot",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "dry run the commerce synchronization to see what would be modified",
+  "What would be the effect of running commerce apply on the current data?",
+  "show me a summary of what the commerce apply will do without executing",
+  "preview the commerce sync without writing anything",
+  "what would happen if I apply the commerce data from /tmp/corpus?",
+]

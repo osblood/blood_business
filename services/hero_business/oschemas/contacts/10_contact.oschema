@@ -1,0 +1,27 @@
+# hero_business.contacts — Contact
+
+ContactPointKind = "email" | "phone" | "mobile" | "fax" | "web" | "other"
+
+ContactPoint = {
+  kind:  ContactPointKind
+  label: str               # e.g. "work", "accounts payable"
+  value: str
+}
+
+# Contact [rootobject]
+Contact = {
+  display_name: str @index
+  first_name:   str
+  last_name:    str
+  org:          str @index     # ""=none
+  title:        str
+  points:       [ContactPoint] # ordered, first=primary
+  address?:     str
+  tags:         [str]
+  notes:        str
+  avatar_url:   str            # ""=none
+  birthday?:    otime
+  is_favorite:  bool @index
+  person_sid:   str @index @ref(crm:Person)   # ""=none
+  company_sid:  str @index @ref(crm:Company)  # ""=none
+}

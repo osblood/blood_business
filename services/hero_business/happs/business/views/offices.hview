@@ -1,0 +1,134 @@
+# Physical locations. Occupancy comes from the employees assigned to an office.
+view offices "Offices"
+
+import "widgets/frame"
+
+use hero_business.hr
+
+query offices = hero_business.hr.office_list_full()
+query employees = hero_business.hr.employee_list_full()
+query ccs = hero_business.hr.cost_center_list_full()
+
+state editing: bool = false
+state f_sid: string = ""
+state f_name: string = ""
+state f_city: string = ""
+state f_country: string = ""
+state f_address: string = ""
+state f_capacity: int = 0
+state f_opened: string = ""
+state f_notes: string = ""
+state tried: bool = false
+state form_error: string = ""
+
+fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
+
+let emps = employees.?value.orValue([])
+let cc_rows = ccs.?value.orValue([])
+let rows = offices.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), name=o.name, city=o.city, country=o.country, address=o.address, capacity=o.capacity, opened=o.opened_date, notes=o.notes, staff=emps.filter(e, e.?office_sid.orValue("") == o.?sid.orValue("0000") && string(e.status) == "active").size(), ccn=cc_rows.filter(c, c.?office_sid.orValue("") == o.?sid.orValue("0000")).size()})
+let total_cap = math.sum(rows.map(r, r.capacity))
+let total_staff = math.sum(rows.map(r, r.staff))
+let name_error = f_name.trim() == "" ? "Name is required" : ""
+
+action save = rpc(service="hero_business", domain="hr", method="office_set", params=json.encode({data={sid=f_sid, name=f_name.trim(), city=f_city.trim(), country=f_country.trim().upperAscii(), address=f_address.trim(), capacity=f_capacity, opened_date=at(f_opened), notes=f_notes}}))
+    on ok
+        set editing = false
+        toast success ("Saved " + f_name.trim())
+        reload offices
+    on err: set form_error = err.message
+
+action remove(s: string, n: string) = call hero_business.hr.office_delete(sid=s)
+    confirm {title="Delete the office " + n + "?", effect="Employees and cost centers pointing at it keep a dangling link. This cannot be undone.", object=[["Office", n]], verb="Delete"}
+    on ok
+        toast success ("Deleted " + n)
+        reload offices
+    on err: toast danger err.message
+
+BizFrame active="offices" title="Offices"
+    PageHead "Offices" sub=(offices.?value.hasValue() ? string(size(rows)) + " locations · " + string(total_staff) + " people of " + string(total_cap) + " desks" : "")
+        Button "Add office" tone=primary icon="plus"
+            on click
+                set f_sid = ""
+                set f_name = ""
+                set f_city = ""
+                set f_country = ""
+                set f_address = ""
+                set f_capacity = 0
+                set f_opened = ""
+                set f_notes = ""
+                set tried = false
+                set form_error = ""
+                set editing = true
+    LoadError of=offices method="hero_business.hr.office_list_full" retry=true
+        on retry: reload offices
+    if offices.loading && !offices.?value.hasValue()
+        Skeleton rows=4
+    elif offices.?value.hasValue()
+        Table rows as o key=o.sid
+            Col "Office" by=o.name
+                El o.name tag="b"
+            Col "City" width="140px" by=o.city
+                Text o.city
+            Col "Country" width="130px" by=o.country filter=true
+                Text o.country
+            Col "Address" by=o.address
+                Text o.address tone=mut
+            Col "Occupancy" width="150px" by=o.staff
+                Text (string(o.staff) + " / " + string(o.capacity) + " desks")
+            Col "Cost centers" width="110px" by=o.ccn
+                Text string(o.ccn)
+            Col "Opened" width="110px" by=o.opened
+                Text day_s(day_of(o.opened)) tone=mut
+            Col "" width="48px" sort=false
+                MenuButton icon="menu" size=sm title=("Actions for " + o.name)
+                    menu
+                        MenuItem "Edit"
+                            on click
+                                set f_sid = o.sid
+                                set f_name = o.name
+                                set f_city = o.city
+                                set f_country = o.country
+                                set f_address = o.address
+                                set f_capacity = o.capacity
+                                set f_opened = day_of(o.opened)
+                                set f_notes = o.notes
+                                set tried = false
+                                set form_error = ""
+                                set editing = true
+                        MenuSeparator
+                        MenuItem "Delete…" tone=danger
+                            on click: remove(s=o.sid, n=o.name)
+            empty
+                EmptyState "No offices yet: a remote-first company is fine too." icon="pin"
+    Modal (f_sid == "" ? "New office" : "Edit office") open=editing width=560
+        on close: set editing = false
+        Form gap=3
+            Field "Name" error=(tried ? name_error : "")
+                TextInput value<=>f_name label="Name" placeholder="Ghent HQ"
+            Row gap=3
+                Field "City"
+                    TextInput value<=>f_city label="City"
+                Field "Country code"
+                    TextInput value<=>f_country label="Country code" placeholder="BE"
+            Field "Address"
+                TextInput value<=>f_address label="Address"
+            Row gap=3
+                Field "Desks"
+                    NumberInput value<=>f_capacity min=0 max=100000
+                Field "Opened"
+                    DateInput value<=>f_opened
+            Field "Notes"
+                TextArea value<=>f_notes rows=3
+            if form_error != ""
+                LoadError text=form_error title="Could not save the office" method="hero_business.hr.office_set"
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary disabled=save.running
+                on click
+                    set tried = true
+                    set form_error = ""
+                    if name_error == "": save()

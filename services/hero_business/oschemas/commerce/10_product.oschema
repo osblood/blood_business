@@ -1,0 +1,18 @@
+# hero_business.commerce — CommerceProduct
+
+ProductKind = "service" | "subscription" | "goods" | "other"
+
+# Only active is quoted; draft=unreleased, retired=legacy (kept for orders)
+ProductStatus = "active" | "draft" | "retired"
+
+# CommerceProduct [rootobject]
+CommerceProduct = {
+  sku:         str @index           # lookup key
+  name:        str
+  description: str
+  kind:        ProductKind @index
+  status:      ProductStatus @index # only active is quoted
+  price:       ocur
+  provider:    str                  # payment provider; ""=deployment default
+  note:        str
+}

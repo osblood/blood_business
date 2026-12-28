@@ -1,0 +1,16 @@
+# hero_business.capital — Transaction: money that moved under a contract
+
+# Transaction [rootobject]
+Transaction = {
+  contract_sid: str @index @ref(Contract, restrict)
+  kind:         TxKind @index
+  flow:         Flow
+  amount:       ocur                                       # >0; flow gives the direction
+  date:         otime                               # value date
+  reference:    str                                        # bank reference; ""=none
+  bank_account: str                                        # IBAN; ""=none
+  confirmed:    bool = false @index                        # matched to the bank statement
+  invoice_sid:  str @index @ref(finance:Invoice)           # settles; ""=none
+  memo:         str
+  tags:         [str]
+}

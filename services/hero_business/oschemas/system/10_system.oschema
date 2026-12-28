@@ -1,0 +1,42 @@
+# hero_business.system — health, counts, identity, demo data and admin for the Hero as a whole
+
+KindCount = {
+  domain: str
+  kind:   str                              # rootobject name
+  count:  u32
+}
+
+McpInfo = {
+  service:  str                            # "hero_business"
+  mcp_path: str                            # from the router origin; tools "<domain>__<tool>"
+  domains:  [str]
+}
+
+# Caller identity, admin status, and linked CRM Person sids for the current request.
+Whoami = {
+  key:         str                         # router-verified caller; ""=anonymous
+  username:    str                         # hero_proxy sign-in; ""=none
+  is_admin:    bool                        # the box or a name on its admin list: may use system_*
+  person_sids: [str]                       # crm:Person; the caller's own Person rows
+}
+
+# Summary of demo corpus rows seeded and accounting entries posted in a vault.
+DemoLoadResult = {
+  vault:          u32
+  counts:         [KindCount]              # corpus rows written, per kind
+  book_sid:       str                      # accounting:Book of the demo company
+  entries_posted: u32                      # journal entries posted into it
+  warnings:       [str]                    # ledger steps refused, with reason; []=all booked
+}
+
+MigrationLine = {
+  domain:    str
+  type_name: str                           # rootobject name; "<Type> <sid> skipped: <why>" for a row left behind
+  copied:    i64
+}
+
+MigrationResult = {
+  vault:   i64
+  lines:   [MigrationLine]
+  total:   i64
+}

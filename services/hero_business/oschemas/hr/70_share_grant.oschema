@@ -1,0 +1,20 @@
+# hero_business.hr — ShareGrant (HR-private equity grants)
+
+GrantKind = "options" | "shares" | "rsu"
+
+# Vesting cadence for a ShareGrant after any cliff period.
+VestFrequency = "monthly" | "quarterly" | "yearly"
+
+# ShareGrant [rootobject]
+ShareGrant = {
+  employee_sid:    str @index @ref(Employee)
+  kind:            GrantKind
+  quantity:        i64
+  strike:          ocur           # 0=RSU
+  granted_date:    otime          # vesting start
+  vest_years:      i64            # 0=fully vested
+  cliff_months:    i64            # 0=none
+  notes:           str
+  vest_frequency?: VestFrequency  # ?=monthly
+  exercised?:      i64            # ?=0
+}

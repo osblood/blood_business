@@ -1,0 +1,24 @@
+# hero_business.crm — Address (reusable postal address)
+
+AddressKind = "headquarters" | "registered" | "billing" | "shipping" | "office" | "home" | "postal" | "other"
+
+# Address [rootobject]
+Address = {
+  label:               str @index    # ""=none
+  kind:                [AddressKind]
+  recipient?:          str           # attention-of line
+  organization?:       str           # envelope org name
+  line1:               str           # street + house no. / PO box
+  line2?:              str           # building / floor / suite
+  line3?:              str
+  dependent_locality?: str           # district / suburb (UK/IE/CN/KR)
+  city:                str @index
+  region?:             str           # ISO 3166-2 subdivision ("ZH", "CA")
+  postal_code:         str @index
+  sorting_code?:       str           # CEDEX / sorting code
+  country?:            str @index    # envelope country name
+  country_code:        str @index    # ISO 3166-1 alpha-2 upper ("CH", "BE")
+  location?:           olocation     # ?=not geocoded
+  verified?:           bool
+  notes?:              str
+}

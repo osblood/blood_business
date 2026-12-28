@@ -1,0 +1,24 @@
+# hero_business.accounting — Account (chart of accounts)
+
+# asset/expense=debit-normal; liability/equity/revenue=credit-normal; off_balance=BE class 0 memo
+AccountKind = "asset" | "liability" | "equity" | "revenue" | "expense" | "off_balance"
+
+# other=plain account
+AccountRole = "cash" | "bank" | "receivable" | "payable" | "tax_receivable" | "tax_payable" | "inventory" | "fixed_asset" | "accumulated_depreciation" | "prepaid" | "accrued" | "loan" | "capital" | "retained_earnings" | "sales" | "other_income" | "cost_of_sales" | "payroll" | "depreciation" | "financial" | "income_tax" | "other"
+
+# Account [rootobject]
+Account = {
+  book_sid:        str @index @ref(Book, restrict)
+  code:            str @index @unique(book_sid)    # e.g. "400000", "1200"
+  name:            str @index
+  kind:            AccountKind @index
+  role:            AccountRole @index
+  parent_sid:      str @index @ref(Account)        # ""=top level
+  postable:        bool                            # false=header/group only
+  reconcile:       bool                            # open-item matching enabled
+  currency?:       str                             # force FX ocur code; ?=any
+  default_tax_sid: str @ref(TaxCode)               # ""=none
+  statutory_code?: str                             # NBB rubric or tax line ("1120:L1a"); ?=use code
+  active:          bool @index                     # false=closed to new postings
+  description?:    str
+}

@@ -1,0 +1,336 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "hub"
+summary = "Search over every record, timelines and links of a record, segments and the dashboard."
+source_hash = "sha256:de994673d1420a11eb9ff5ae8150cbfdc41c5be6796a8edd8644a87500d51535"
+
+purposes = [
+  "show me the dashboard KPIs",
+  "resolve the segment list of companies",
+  "delete the external link to planner project",
+  "Search the hub for deals related to Acme",
+  "How many pipeline deals are there in the hub",
+  "Can I see the company timeline in the hub",
+  "which external links are attached to that deal",
+  "The timeline for that deal is empty in the hub",
+  "the dashboard shows outdated values",
+  "I keep getting an error when searching the hub",
+  "I want the full list of external links",
+  "I need a list of all segments in the system",
+  "What's been happening in the hub with this company",
+  "Is this company linked to any project in the hub",
+  "Ping the hub to check if it's alive",
+  "Dump the hub data to disk for backup",
+  "Find all links to planner project P123",
+  "Apply the changes from the corpus directory",
+  "Check if segment sid abc123 exists",
+  "Run the seed command to load initial data",
+]
+
+[[method]]
+name    = "external_link_get"
+summary = "Load a single `ExternalLink` by SmartID"
+purposes = [
+  "Load the external link with id abc123",
+  "Retrieve the title of external link sid abc123",
+  "The external link abc123 is not showing its details",
+  "Fetch the complete external link for sid ghi",
+  "Can you get me the external link data for sid def456",
+]
+
+[[method]]
+name    = "external_link_set"
+summary = "Create or update a `ExternalLink` (upsert)"
+purposes = [
+  "I want to associate an external link with company comp789",
+  "Update the external link for deal sid d789",
+  "My attempt to save an external link failed",
+  "I need to create an external link for contract c123",
+  "Upsert external link with address https://example.com",
+]
+
+[[method]]
+name    = "external_link_delete"
+summary = "Delete a `ExternalLink` by SmartID"
+purposes = [
+  "Remove the external link to the planner project",
+  "Is there a way to delete an external link",
+  "The stale external link is still showing after I removed it",
+  "get rid of that stale link",
+  "Delete external link sid ghi789",
+]
+
+[[method]]
+name    = "external_link_list"
+summary = "Return an **array of strings, each a `ExternalLink` SmartID (sid)**"
+purposes = [
+  "List all external links in the system",
+  "How many external links are there",
+  "The list of all external links is empty even after I added some",
+  "I want a quick overview of all external links",
+  "Fetch the sids of external links tied to deals",
+]
+
+[[method]]
+name    = "external_link_list_full"
+summary = "Return every `ExternalLink` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me the full data of every external link",
+  "Can I get all external links with all fields",
+  "The external link summary doesn't have enough info",
+  "I need the complete list of external links for export",
+  "Retrieve every external link object",
+]
+
+[[method]]
+name    = "external_link_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if external link abc123 exists",
+  "Does an external link with that id exist",
+  "External link abc123 seems to be missing",
+  "Verify that the external link is still there",
+  "Test existence of external link sid xyz",
+]
+
+[[method]]
+name    = "external_link_find"
+summary = "Filter `ExternalLink` rows by field value"
+purposes = [
+  "Show external links whose target is planner",
+  "Find external links for company sid comp1",
+  "The filter for external links by target is not working",
+  "Get external links that reference person sid p456",
+  "Filter external links where target equals communicator",
+]
+
+[[method]]
+name    = "external_link_page"
+summary = "One WINDOW of `ExternalLink` SmartIDs"
+purposes = [
+  "Give me the first page of external links",
+  "How do I page through external links",
+  "I'd like to page through external links",
+  "I need the next 50 external links",
+  "What are the next 20 external links",
+]
+
+[[method]]
+name    = "external_link_page_full"
+summary = "One WINDOW of `ExternalLink` rows, hydrated"
+purposes = [
+  "Display the first page of complete external link records",
+  "Get a paginated list of full external link objects",
+  "I need the full details for a range of external links",
+  "I want to browse external links with all data",
+  "List external links with their details starting at 200",
+]
+
+[[method]]
+name    = "segment_get"
+summary = "Load a single `Segment` by SmartID"
+purposes = [
+  "Load the segment with id seg001",
+  "What is the name of that segment",
+  "Can you fetch the segment data for sid seg789",
+  "I need the full definition of a segment",
+  "Get segment sid seg456",
+]
+
+[[method]]
+name    = "segment_set"
+summary = "Create or update a `Segment` (upsert)"
+purposes = [
+  "Create a new segment for top customers",
+  "Can I update the segment query",
+  "I want to add a list of companies to a segment",
+  "Create or update a segment named VIP clients",
+]
+
+[[method]]
+name    = "segment_delete"
+summary = "Delete a `Segment` by SmartID"
+purposes = [
+  "Remove the segment for old deals",
+  "Is there a way to delete a segment",
+  "The segment is still visible after deletion",
+  "I need to clean up old segments",
+  "Delete segment sid seg789",
+]
+
+[[method]]
+name    = "segment_list"
+summary = "Return an **array of strings, each a `Segment` SmartID (sid)**"
+purposes = [
+  "List all segments in the system",
+  "How many segments do we have",
+  "The segment list is not showing all segments",
+  "I want an overview of all segments",
+]
+
+[[method]]
+name    = "segment_list_full"
+summary = "Return every `Segment` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me every segment with full details",
+  "Can I get all segments with all fields",
+  "Give me all segments with all properties",
+  "I need the complete data for all segments",
+  "Retrieve every segment object",
+]
+
+[[method]]
+name    = "segment_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if segment abc exists",
+  "Does a segment with that name exist",
+  "The segment is reported missing",
+  "Verify that the segment exists",
+  "Test existence of segment sid xyz",
+]
+
+[[method]]
+name    = "segment_find"
+summary = "Filter `Segment` rows by field value"
+purposes = [
+  "Find segments of kind company",
+  "I need to look up segments owned by person p1",
+  "The owner filter for segments is not working",
+  "Search for segments whose name begins with VIP",
+  "Filter segments where name starts with VIP",
+]
+
+[[method]]
+name    = "segment_page"
+summary = "One WINDOW of `Segment` SmartIDs"
+purposes = [
+  "Give me the first page of segments",
+  "How do I page through segments",
+  "I want to see segments in smaller groups",
+  "I need the next 20 segments",
+  "Get page of segments with offset 50",
+]
+
+[[method]]
+name    = "segment_page_full"
+summary = "One WINDOW of `Segment` rows, hydrated"
+purposes = [
+  "Give me the first 30 segments with their name and kind",
+  "Can I get a paged list of segments with all details",
+  "Show me segments with complete details, a page at a time",
+  "I want to browse segments with all fields",
+  "Can you show me segments with all details from offset 100",
+]
+
+[[method]]
+name    = "hub_ping"
+summary = "Liveness probe"
+purposes = [
+  "Test hub connectivity with a ping",
+  "Is the hub alive",
+  "The hub is not responding to requests",
+  "I need to verify hub is operational",
+  "Send a ping to hub and expect pong",
+]
+
+[[method]]
+name    = "item_search"
+summary = "Search across people, companies, deals, capital, and notes (admin)"
+purposes = [
+  "I need to search for Acme across every record type",
+  "How can I search across all record types in the hub",
+  "Why is my hub search returning empty when there are matches",
+  "Search for 'expansion' in all record types including notes",
+]
+
+[[method]]
+name    = "item_timeline"
+summary = "Chronological activity timeline for one item, newest first (admin)"
+purposes = [
+  "I need to see the timeline for the deal that just closed",
+  "What changes were made to the contract c789 last week?",
+]
+
+[[method]]
+name    = "item_links"
+summary = "List external links attached to a given item (admin)"
+purposes = [
+  "List all external links attached to this deal",
+  "What external links are connected to that company",
+  "The item details show no external links",
+  "Get all external links for this item",
+  "I need to see all external links tied to instrument i789",
+]
+
+[[method]]
+name    = "activity_recent"
+summary = "Recent activity across the whole vault, newest first (admin)"
+purposes = [
+  "I want to see what has changed recently in the whole system",
+  "Display the latest changes across the entire company",
+  "Show me the latest updates across all records",
+]
+
+[[method]]
+name    = "segment_resolve"
+summary = "Resolve a static or query segment into matching item refs (admin)"
+purposes = [
+  "Resolve segment seg001 to see its members",
+  "Which items are in that segment",
+  "The segment returns no members when it should",
+  "I need to get the list of people from that segment",
+  "I want to resolve segment seg005 to see its member companies",
+]
+
+[[method]]
+name    = "dashboard_get"
+summary = "Aggregate pipeline, capital, follow-up, and maturity KPIs (admin)"
+purposes = [
+  "Show me the weighted pipeline value",
+  "What is the current pipeline weighted value?",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "dump the entire hub to disk",
+  "backup all hub segments and links to a folder",
+  "I want to save all hub links and segments",
+  "write the hub segments and links to my project folder",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "restore hub from a saved corpus",
+  "how do I import hub data?",
+  "Bring back my deleted segments from the backup",
+  "need to reload hub from a backup",
+  "recover hub segments from the backup directory",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "sync hub from the corpus",
+  "my custom segment vanished after the hub sync",
+  "a link I created was removed by the hub sync",
+  "update hub to match the corpus",
+  "run the hub convergence with the official corpus",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "I want to see what the hub convergence would delete before applying",
+  "Check if the hub sync will remove any segments I created",
+  "this preview says it will remove a segment I didn't expect",
+  "Run a dry run of the hub update to ensure my links are kept",
+]

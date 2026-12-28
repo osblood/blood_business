@@ -1,0 +1,136 @@
+# Chart of accounts of one book: every account by kind with its balance today. A row opens its ledger.
+view chart "Chart of accounts"
+
+import "widgets/frame"
+
+use hero_business.accounting
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
+
+state bookpick: string = ""
+state ran: int = 0
+state editing: bool = False
+state form_error: string = ""
+state draft: Account = {book_sid="", code="", name="", kind="asset", role="other", parent_sid="", postable=True, reconcile=False, default_tax_sid="", active=True}
+
+query books = hero_business.accounting.book_list_full()
+query accounts = hero_business.accounting.account_list_full()
+query taxes = hero_business.accounting.tax_code_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book)
+# The balances come from the ledger report, debit-positive: a credit balance is shown negative.
+action trial() = call hero_business.accounting.report_trial_balance(req={book_sid=book, to=int(ui.now)})
+    on err: toast danger err.message
+
+# Once, as soon as the book is known.
+every 1s
+    if ran == 0 && book != "0000"
+        set ran = 1
+        trial()
+
+let bal = trial.?result.orValue([])
+let rows = alist.map(a, {sid=a.?sid.orValue("0000"), code=a.code, name=a.name, kind=string(a.kind), role=string(a.role), postable=a.postable, reconcile=a.reconcile, active=a.active, balance=bal.filter(r, r.account_sid == a.?sid.orValue("0000")).map(r, smoney(r.closing)).first().orValue("")})
+let pids = [""] + alist.filter(a, !a.postable).map(a, a.?sid.orValue("0000"))
+let plabels = ["Top level"] + alist.filter(a, !a.postable).map(a, a.code + " " + a.name)
+let tlist = taxes.?value.orValue([]).filter(t, t.book_sid == book)
+let tids = [""] + tlist.map(t, t.?sid.orValue("0000"))
+let tlabels = ["No default tax"] + tlist.map(t, t.code + " " + t.name)
+
+action save() = call hero_business.accounting.account_save(data=draft)
+    on ok
+        set editing = False
+        set form_error = ""
+        reload accounts
+        trial()
+        toast success "Account saved"
+    on err: set form_error = err.message
+
+action remove(sid: string) = call hero_business.accounting.account_remove(sid=sid)
+    confirm {title=("Delete account " + rows.filter(r, r.sid == sid).map(r, r.code + " " + r.name).join("") + "?"), effect="Only possible while no entry line, bank account, tax code or book default uses it. Otherwise close it to new postings instead.", verb="Delete"}
+    on ok
+        reload accounts
+        toast success "Account deleted"
+    on err: toast danger err.message
+
+BizFrame active="chart" title="Chart of accounts"
+    PageHead "Chart of accounts" sub="Every account of the book by kind. Add one, rename it, or close it to new postings; an account in use is never deleted."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "Refresh balances" icon="refresh" busy=trial.running disabled=(book == "0000")
+            on click: trial()
+        Button "Add account" tone=primary icon="plus"
+            disabled = book == "0000"
+            on click
+                set draft = {book_sid=book, code="", name="", kind="asset", role="other", parent_sid="", postable=True, reconcile=False, default_tax_sid="", active=True}
+                set form_error = ""
+                set editing = True
+    LoadError of=books title="Could not load the books" method="hero_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=accounts method="hero_business.accounting.account_list_full" retry=true
+            on retry: reload accounts
+        LoadError of=trial title="Could not load the balances" method="hero_business.accounting.report_trial_balance"
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet. Set one up under Ledger." icon="grid"
+    elif (books.loading && !books.?value.hasValue()) || (accounts.loading && !accounts.?value.hasValue())
+        Skeleton rows=8
+    elif book != "0000" && accounts.?value.hasValue()
+        Table rows as a key=a.sid page_size=100 clamp=true
+            on select: go account_ledger(sid=key)
+            Col "Number" width="110px" by=a.code
+                El a.code tag="b"
+            Col "Title" by=a.name
+                Text a.name
+            Col "Kind" width="110px" by=a.kind filter=true
+                Text a.kind tone=mut
+            Col "Role" width="160px" by=a.role
+                Text a.role tone=mut
+            Col "Postable" width="90px" by=(a.postable ? "yes" : "heading") filter=true
+                Text (a.postable ? "yes" : "heading") tone=mut
+            Col "Matched" width="90px" by=(a.reconcile ? "yes" : "no")
+                Text (a.reconcile ? "yes" : "") tone=mut
+            Col "Balance" width="150px" by=a.balance align=right
+                Text a.balance
+            Col "Status" width="90px" by=(a.active ? "active" : "closed") filter=true
+                Badge (a.active ? "active" : "closed") tone=(a.active ? "success" : "neutral")
+            Col "" width="170px" sort=false
+                Row gap=1
+                    Button "Edit" size=sm
+                        on click
+                            set draft = accounts.?value.orValue([]).filter(x, x.?sid.orValue("0000") == a.sid).first().orValue(draft)
+                            set form_error = ""
+                            set editing = True
+                    Button "Delete" size=sm tone=danger busy=remove.running
+                        on click: remove(sid=a.sid)
+            empty
+                EmptyState "No account. A new book is set up with a starter chart on the Ledger page." icon="grid"
+    Modal (!draft.?sid.hasValue() ? "New account" : "Edit account") open=editing width=640
+        on close: set editing = False
+        Field "Under heading"
+            Select pids labels=plabels value<=>draft.parent_sid width="100%"
+        Field "Tax proposed on its lines"
+            Select tids labels=tlabels value<=>draft.default_tax_sid width="100%"
+        AutoForm type=Account value<=>draft mode=(!draft.?sid.hasValue() ? "create" : "edit") omit=["book_sid", "parent_sid", "default_tax_sid"] require=["code", "name"] submit_label="Save"
+            on submit: save()
+            on cancel: set editing = False
+        if form_error != ""
+            LoadError text=form_error title="Could not save the account" method="hero_business.accounting.account_save"

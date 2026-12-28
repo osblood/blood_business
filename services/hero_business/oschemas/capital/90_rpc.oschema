@@ -1,0 +1,28 @@
+# hero_business.capital — custom RPCs
+
+service CapitalService {
+  version:     "0.2.0"
+  description: "Instruments, contracts and their versions, money moved: cap tables, balances, positions, maturities, bank matching, FX."
+
+  capital_ping()                                    -> str @readonly # liveness probe; returns "pong"
+
+  # ── views ─────────────────────────────────────────────────────────────────
+  cap_table(company_sid: str)                       -> [CapRow]          @readonly # list holders of the issuer's instruments (admin)
+  contract_balance(contract_sid: str)               -> ContractBalance   @readonly # compute committed, paid-in, returned, and open loan balances for a contract (admin)
+  portfolio_positions(holder: hub:ItemRef)         -> [Position]        @readonly # aggregate investment positions per issuer for a holder (admin)
+  instrument_maturing(req: MaturingReq)             -> [Instrument]      @readonly # list instruments maturing within req.days, soonest first (admin)
+  fx_convert(req: FxReq)                            -> ocur              error: Refused | Forbidden | NotFound @readonly # no rate=Refused
+
+  # ── self-service ──────────────────────────────────────────────────────────
+  contract_list_mine()                              -> [Contract]        error: Refused | Forbidden | NotFound @readonly # caller is holder or signer
+  instrument_list_mine()                            -> [Instrument]      error: Refused | Forbidden | NotFound @readonly # under caller's contracts
+  contract_version_list_mine()                      -> [ContractVersion] error: Refused | Forbidden | NotFound @readonly # list contract versions where caller is holder or signer
+  contract_version_sign(sid: str)                   -> ContractVersion   error: Refused | Forbidden | NotFound # last signature activates the version
+
+  # ── actions (admin) ───────────────────────────────────────────────────────
+  contract_version_add(req: ContractVersionAddReq)  -> ContractVersion   error: Refused | Forbidden | NotFound # append new version to contract, activating immediately if signers empty (admin)
+  instrument_convert(instrument_sid: str)           -> Instrument        error: Refused | Forbidden | NotFound # SAFE | convertible → equity instrument + holder contracts
+  transaction_confirm(transaction_sid: str)         -> Transaction       error: Refused | Forbidden | NotFound # mark a pending capital transaction as confirmed (admin)
+  bank_match(req: BankImportReq)                    -> [BankLine]        error: Refused | Forbidden | NotFound @readonly # parse and propose; nothing is written
+  rate_fetch()                                      -> u32               error: Refused | Forbidden | NotFound # fetch ECB daily FX rates for known currencies; returns rows added (SLOW)
+}

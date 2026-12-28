@@ -1,0 +1,19 @@
+# hero_business.capital — Currency and ExchangeRate
+
+# Currency [rootobject]
+Currency = {
+  code:     str @nonblank @index @unique(fold)            # ISO 4217 or ticker: EUR, USD, TFT
+  name:     str
+  symbol:   str
+  decimals: u8 = 2
+  base:     bool = false @index                           # exactly one; every total is in it
+}
+
+# ExchangeRate [rootobject]
+# micro-units of currency per 1 base-currency unit: EUR base, USD=1100000 → 1 EUR = 1.10 USD
+ExchangeRate = {
+  currency_sid: str @index @ref(Currency, restrict)
+  rate_micro:   i64
+  date:         otime
+  source:       str                                       # ecb | feed name; ""=typed by hand
+}

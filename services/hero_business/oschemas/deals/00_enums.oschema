@@ -1,0 +1,6 @@
+# hero_business.deals — enums
+
+DealStage = "lead" | "qualified" | "proposal" | "negotiation" | "diligence" | "closing" | "won" | "lost"
+
+# investment=we put money in | fundraise=we take money in | exit=we sell a stake
+DealKind = "investment" | "fundraise" | "sale" | "partnership" | "acquisition" | "exit" | "other"

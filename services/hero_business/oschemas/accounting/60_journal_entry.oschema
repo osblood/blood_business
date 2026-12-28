@@ -1,0 +1,45 @@
+# hero_business.accounting — JournalEntry & EntryLine (immutable once posted)
+
+EntryStatus = "draft" | "posted" | "reversed"
+
+# What source_sid points to
+EntrySource = "manual" | "invoice" | "bank" | "asset" | "tax" | "opening" | "closing" | "reversal" | "import" | "payroll"
+
+# Exactly one of debit/credit non-zero, both in book currency
+EntryLine = {
+  account_sid:      str    # postable Account
+  description?:     str    # ?=entry description
+  debit:            ocur   # 0=credit line
+  credit:           ocur   # 0=debit line
+  amount_currency?: ocur   # original FX amount; ?=book currency
+  rate?:            i64    # book per 1 FX in micro-units (1_000_000=1.0); ?=book currency
+  partner_sid?:     str    # ?=none
+  tax_sid?:         str    # TaxCode (on base or tax line); ?=untaxed
+  tax_base?:        ocur   # on tax line: base in book currency; ?=not tax line
+  grids?:           [str]  # stamped by entry_post
+  cost_center_sid?: str    # hr:CostCenter; ?=none
+  due_date?:        otime  # open-item due date; ?=none
+  match_sid?:       str    # full Reconciliation sid; ?=open
+  matched?:         ocur   # partial settled amount in book currency; ?=0
+}
+
+# JournalEntry [rootobject]
+JournalEntry = {
+  book_sid:       str @index @ref(Book, restrict)
+  journal_sid:    str @index @ref(Journal, restrict)
+  number:         str @index                        # gapless at posting; ""=draft
+  date:           otime                             # midnight UTC; determines period
+  period:         str @index                        # stamped at posting; ""=draft
+  status:         EntryStatus @index
+  source:         EntrySource @index
+  source_sid:     str @index                        # ""=none
+  reference:      str @index                        # external doc no.; ""=none
+  description:    str
+  partner_sid:    str @index @ref(Partner)          # ""=none
+  document_date?: otime                             # ?=same as date
+  lines:          [EntryLine]                       # >=2 lines; sum(debit)==sum(credit)
+  reversal_of:    str @index @ref(JournalEntry)     # ""=not a reversal
+  reversed_by:    str @ref(JournalEntry)            # ""=not reversed
+  posted_at?:     otime                             # ?=draft
+  posted_by:      str                               # ""=draft
+}

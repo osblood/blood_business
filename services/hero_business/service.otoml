@@ -1,0 +1,21 @@
+O:
+format      = "hero.service/1"
+name        = "hero_business"
+title       = "Hero Business"
+line        = "Run a company: customers, deals, capital, finance, accounting, people and notes"
+description = "Hero Business backend — OSIS-backed OpenRPC service generated from oschema. 13 domains: system, hub, crm, deals, capital, business, finance, accounting, hr, calendar, contacts, notes, commerce."
+status      = "ok"
+
+[[programs]]
+name = "hero_business"
+kind = "daemon"
+dir  = "crates/hero_business_server"
+
+[[uis]]
+name  = "ui"
+kind  = "dioxus"
+dir   = "crates/hero_business_ui"
+title = "Hero Business"
+
+[run]
+args        = ["--server"]

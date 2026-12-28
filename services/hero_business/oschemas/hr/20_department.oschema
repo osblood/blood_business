@@ -1,0 +1,9 @@
+# hero_business.hr — Department
+
+# Department [rootobject]
+Department = {
+  name:        str @index
+  lead_sid:    str @ref(Employee)    # ""=none
+  parent_sid:  str @ref(Department)  # ""=top level
+  description: str
+}

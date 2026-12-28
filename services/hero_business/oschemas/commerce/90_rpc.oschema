@@ -1,0 +1,49 @@
+# hero_business.commerce — custom RPCs (quotes & sales summary)
+
+# on_sale=false if sku missing/non-active; price 0 with on_sale=true is allowed
+ProductQuote = {
+  on_sale:     bool
+  sku:         str
+  sid:         str   # ""=none
+  name:        str   # ""=none
+  description: str   # ""=none
+  amount:      ocur  # ["", 0]=none
+  amount_text: str   # decimal string, no trailing ".0"; ""=none
+  currency:    str   # upper ISO 4217; ""=none
+  provider:    str   # ""=deployment default
+}
+
+SalesLine = {
+  orders: u64   # paid count
+  gross:  ocur  # single currency
+}
+
+# Paid order count and gross revenue for one SKU and currency.
+SalesProductLine = {
+  sku:    str
+  name:   str   # newest order snapshot; ""=unknown
+  orders: u64   # paid count
+  gross:  ocur  # single currency (1 row per sku+currency)
+}
+
+# Aggregated commerce sales counts, currency totals, per-product breakdown, and recent orders.
+SalesReport = {
+  orders:     u64
+  paid:       u64
+  pending:    u64
+  failed:     u64
+  refunded:   u64
+  totals:     [SalesLine]
+  by_product: [SalesProductLine] # sorted gross desc
+  recent:     [CommerceOrder]    # newest first, max 50
+}
+
+service CommerceService {
+  version:     "0.1.0"
+  description: "hero_business commerce — the price list and the sales ledger: what the company sells, what it costs, and what has been sold. Takes no money and grants no access."
+
+  commerce_ping()                 -> str @readonly # liveness probe; returns "pong"
+  product_quote(sku: str)         -> ProductQuote error: Refused | Forbidden | NotFound @readonly # return active SKU price quote, on_sale=false if missing or inactive (public)
+  commerce_sales()                -> SalesReport  error: Refused | Forbidden | NotFound @readonly # compute aggregated order counts, gross totals, and recent orders (admin)
+  commerce_product_save(data: CommerceProduct) -> CommerceProduct error: Refused | Forbidden | NotFound   # upsert product enforcing unique sku; commerce_product_set refused (admin)
+}

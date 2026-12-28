@@ -1,0 +1,462 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "calendar"
+summary = "hero_business calendar — the company's shared calendars, events (recurring, linked to CRM companies and opportunities), attendees, bookable resources, free/busy and iCalendar exchange."
+source_hash = "sha256:0560f079073d82dcd9fd7823303586cdb81074914eed4919a0b62b783532a6cd"
+
+purposes = [
+  "Establish a new shared calendar for the engineering team",
+  "Add a recurring event for the weekly standup",
+  "Register a new meeting room as a resource",
+  "Apply the calendar configuration from the directory",
+  "How does one find a calendar by its owner?",
+  "Can I see all events for next week?",
+  "Which method exports a calendar to iCal?",
+  "The event I created is not showing up in the calendar",
+  "The resource 'Projector A' is listed but cannot be booked",
+  "I can't delete the calendar, it says forbidden",
+  "I require the details of the marketing calendar",
+  "Check the meeting room resource availability for 2pm",
+  "Plan the initial calendar data import from seed directory",
+  "Add a new equipment resource for the lab",
+  "List all equipment resources",
+  "Seed the calendar corpus",
+  "Remove the sales calendar entirely",
+  "Import the ICS file for the public holidays into the calendar",
+  "Plan the export of the Sales calendar to ICS",
+  "Run plan on the restore directory before applying",
+]
+
+[[method]]
+name    = "calendar_get"
+summary = "Load a single `Calendar` by SmartID"
+purposes = [
+  "Retrieve the sales calendar object",
+  "Access the sales calendar record",
+  "Fetch the owner of the marketing calendar to confirm it",
+  "Pull the sales calendar from storage",
+]
+
+[[method]]
+name    = "calendar_set"
+summary = "Create or update a `Calendar` (upsert)"
+purposes = [
+  "Add a calendar for the design team",
+  "Change the timezone of the sales calendar to America/New_York",
+  "Change the name of the sales calendar to Sales Team Events",
+  "Save the calendar for the finance team",
+]
+
+[[method]]
+name    = "calendar_delete"
+summary = "Delete a `Calendar` by SmartID"
+purposes = [
+  "Delete the old project calendar",
+  "May I remove the calendar named 'Test'?",
+  "I cannot delete the calendar, it says forbidden",
+  "Need to erase the deprecated calendar",
+  "Erase the sales calendar",
+]
+
+[[method]]
+name    = "calendar_list"
+summary = "Return an **array of strings, each a `Calendar` SmartID (sid)**"
+purposes = [
+  "I need the list of every calendar in the company",
+  "Output all calendar identifiers",
+  "The calendar list only returns one ID but I have five calendars",
+  "Obtain the list of calendar identifiers",
+  "Fetch all calendar IDs for the backup script",
+]
+
+[[method]]
+name    = "calendar_list_full"
+summary = "Return every `Calendar` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve all calendar objects fully",
+  "Fetch the full objects of all calendars",
+  "The complete calendar list returns incomplete data",
+  "Request the complete set of calendar data",
+  "Get me every calendar object fully hydrated for the archive",
+]
+
+[[method]]
+name    = "calendar_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Does the project calendar exist?",
+  "Is the sales calendar present in the system?",
+  "The calendar existence check returns false unexpectedly",
+  "Verify that the calendar is in the database",
+  "Check if the training calendar is available before saving",
+]
+
+[[method]]
+name    = "calendar_find"
+summary = "Filter `Calendar` rows by field value"
+purposes = [
+  "Filter calendars by the person who owns them",
+  "What is the way to search for calendars with a specific name?",
+  "The calendar search returned too many results",
+  "I'd like to filter calendars by department",
+  "Search for calendars named 'Marketing' using prefix",
+]
+
+[[method]]
+name    = "calendar_page"
+summary = "One WINDOW of `Calendar` SmartIDs"
+purposes = [
+  "I need to browse calendar identifiers with pagination",
+  "Can I have the next page of calendar identifiers?",
+  "The calendar page returns fewer results than requested",
+  "Give me a paginated list of calendar IDs",
+  "The pagination of calendar IDs stopped at offset 200 even though there are more",
+]
+
+[[method]]
+name    = "calendar_page_full"
+summary = "One WINDOW of `Calendar` rows, hydrated"
+purposes = [
+  "Get a window of complete calendar objects",
+  "I want a slice of calendars with all their data",
+  "Load a portion of calendars with full details",
+  "I need a window of 80 calendars with complete data starting at offset 100",
+]
+
+[[method]]
+name    = "event_get"
+summary = "Load a single `Event` by SmartID"
+purposes = [
+  "I want to see the attendees and documents for the Q4 review event",
+  "Fetch the event with the ID for the quarterly review including its docs",
+  "Fetch the complete details of the project event",
+  "Retrieve the full event object for the engineering standup",
+]
+
+[[method]]
+name    = "event_set"
+summary = "Create or update a `Event` (upsert)"
+purposes = [
+  "Create an event for the product launch with urgent priority",
+  "Add a new event for the project review and set its priority to urgent",
+]
+
+[[method]]
+name    = "event_delete"
+summary = "Delete a `Event` by SmartID"
+purposes = [
+  "Delete the cancelled training event from the system",
+  "Deleting the event for the project kickoff returned an error",
+  "I tried to delete an old event but got a not found error",
+  "Purge the project kickoff event from the database",
+]
+
+[[method]]
+name    = "event_list"
+summary = "Return an **array of strings, each a `Event` SmartID (sid)**"
+purposes = [
+  "Give me all event identifiers in the database",
+  "What is the method to get all event IDs?",
+  "The list of event IDs shows nothing, but events exist",
+  "Request the event ID list",
+  "Collect all event identifiers for the data migration",
+]
+
+[[method]]
+name    = "event_list_full"
+summary = "Return every `Event` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve all event objects with full details",
+  "Can I obtain the complete data of every event?",
+  "The full event data request returned incomplete records",
+  "I want the complete event records for analysis",
+  "Obtain all events with attendee details",
+]
+
+[[method]]
+name    = "event_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if the event for the Q4 review still exists before I update it",
+  "Verify that the event for the client presentation is still stored before adding attendees",
+  "The existence check for the weekly standup event says it is missing, but I know it was created",
+  "I need to confirm that the marketing event still exists in the system",
+  "Before updating the engineering standup event, check that it is still present",
+]
+
+[[method]]
+name    = "event_find"
+summary = "Filter `Event` rows by field value"
+purposes = [
+  "Search for events with status cancelled in the marketing calendar",
+  "Searching for events with title 'Meeting' returned too many matches, need to narrow down",
+  "Get all events that use the conference room resource",
+  "Search for events with title containing 'Review'",
+]
+
+[[method]]
+name    = "event_page"
+summary = "One WINDOW of `Event` SmartIDs"
+purposes = [
+  "I need the first 500 event IDs for a report, but the limit is 1000",
+  "After getting the first 200 event IDs, I need the next page",
+  "The event page with limit 200 returned only 150 items, why",
+  "I want to walk through events in pages of 500 IDs each",
+  "I need the first 300 event IDs for a migration script",
+]
+
+[[method]]
+name    = "event_page_full"
+summary = "One WINDOW of `Event` rows, hydrated"
+purposes = [
+  "Retrieve 50 full events from the engineering calendar starting at offset 100",
+  "The event page full returned only 30 events but I expected 100",
+  "The events in the full page are not in creation order",
+  "Load the next 100 events with full data starting from the last one",
+  "Retrieve 150 events with complete details from the event list",
+]
+
+[[method]]
+name    = "resource_get"
+summary = "Load a single `Resource` by SmartID"
+purposes = [
+  "Load the full information of the Board Room resource",
+  "The resource data for the whiteboard is not showing when I fetch it",
+  "Fetch the equipment resource for the whiteboard",
+]
+
+[[method]]
+name    = "resource_set"
+summary = "Create or update a `Resource` (upsert)"
+purposes = [
+  "Make a new resource for the projector",
+  "Change the name of the resource Projector to Projector B",
+  "Set the resource 'Projector B' as not bookable for maintenance",
+  "Upsert the resource 'Projector A' with new description",
+]
+
+[[method]]
+name    = "resource_delete"
+summary = "Delete a `Resource` by SmartID"
+purposes = [
+  "Remove the broken conference room resource from the system",
+  "I need to delete the resource Projector C because it was replaced",
+  "I want to erase the resource that is no longer needed in the office",
+  "Delete the equipment resource that was sold last month",
+]
+
+[[method]]
+name    = "resource_list"
+summary = "Return an **array of strings, each a `Resource` SmartID (sid)**"
+purposes = [
+  "Show me every resource available in the system",
+  "Can you give me the identifiers of all resources?",
+  "When I request all resource IDs, I get an empty array even though I have rooms configured",
+  "I require a list of all resource IDs",
+  "I need the list of resource IDs for the quarterly inventory",
+]
+
+[[method]]
+name    = "resource_list_full"
+summary = "Return every `Resource` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve all resource objects with full details",
+  "Is there a call to get all resources fully?",
+  "The full resource list returned objects without the tags field",
+  "List all resources fully to see which ones have no tags",
+  "Load every resource object with all its fields for the report",
+]
+
+[[method]]
+name    = "resource_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify if the resource for the whiteboard exists before booking",
+  "I need to check if the resource for the lab equipment still exists before scheduling",
+  "The existence check for the resource Board Room returned false but I know it was created",
+  "Verify that the resource for the vehicle is still present before the trip",
+  "Check that the conference room resource exists before the meeting",
+]
+
+[[method]]
+name    = "resource_find"
+summary = "Filter `Resource` rows by field value"
+purposes = [
+  "I searched for resource name conference but it returned nothing, maybe it is case sensitive",
+  "Get all resource IDs where kind equals equipment",
+  "I need the IDs of resources that have capacity above 20",
+]
+
+[[method]]
+name    = "resource_page"
+summary = "One WINDOW of `Resource` SmartIDs"
+purposes = [
+  "Get resource IDs for equipment kind on page 2 with limit 100",
+  "The resource page shows total 200 resources, I need to paginate through all",
+  "When I request resource IDs with no filter, the page limit is 1000 but I need more",
+  "I want to browse all equipment resources in pages of 100",
+  "I need resource IDs for page 4, limit 100, but the total is 350",
+]
+
+[[method]]
+name    = "resource_page_full"
+summary = "One WINDOW of `Resource` rows, hydrated"
+purposes = [
+  "Fetch the first 50 full resources that are bookable and in the Boston office",
+  "I need the second page of resources with kind vehicle and full details",
+]
+
+[[method]]
+name    = "calendar_ping"
+summary = "Liveness probe"
+purposes = [
+  "ping the calendar service",
+  "Is the hero_business calendar service running?",
+  "After the deployment, confirm the calendar service is operational",
+  "Check if the calendar service is up and responding",
+  "Test the calendar service connectivity",
+]
+
+[[method]]
+name    = "calendar_get_ics"
+summary = "VCALENDAR text"
+purposes = [
+  "export the team calendar as an ics file",
+  "can I download the ics for calendar abc123",
+  "I want the raw iCalendar data for the events",
+  "Get the VCALENDAR export of my personal events",
+  "Download the ICS file for the company holiday calendar",
+]
+
+[[method]]
+name    = "calendar_import_ics"
+summary = "Upsert VEVENTs by UID"
+purposes = [
+  "import this ics file into the marketing calendar",
+  "how do I upload an ical to a calendar",
+  "I uploaded an ICS file but the calendar still shows the old events",
+  "I imported an ICS file but some events were updated instead of created, why",
+  "Upload the ICS data to the team calendar",
+]
+
+[[method]]
+name    = "event_get_in_range"
+summary = "Expanded, start asc"
+purposes = [
+  "Show me all events in the HR calendar for next week",
+  "List all occurrences of the recurring event Team Standup until June",
+  "I need events from today 00:00 to tomorrow 00:00 UTC",
+]
+
+[[method]]
+name    = "event_get_busy"
+summary = "Start asc"
+purposes = [
+  "Check whether the conference room and the CEO are free tomorrow at 10am",
+  "Find out when the main conference room is occupied on Friday afternoon",
+  "Check busy times for the CEO but exclude the all-hands event",
+  "find a time when both Alice and the projector are available next Monday",
+  "show the occupied times for Sarah and the video conferencing system on Thursday",
+]
+
+[[method]]
+name    = "event_get_due_reminders"
+summary = "Remind_at asc"
+purposes = [
+  "list all reminders that are due in the next hour",
+  "what reminders will fire before noon",
+  "the reminder for the all-hands meeting should have gone out ten minutes ago",
+  "I need to send out reminders for upcoming events",
+  "Show the event alerts that will be sent within the next hour",
+]
+
+[[method]]
+name    = "event_get_pending_invites"
+summary = "Person sid or email"
+purposes = [
+  "pull up the events I still need to reply to for the month",
+  "which events have I not responded to",
+  "Show me the events that require my RSVP",
+  "I need to see all events I'm invited to but haven't replied",
+]
+
+[[method]]
+name    = "event_skip_occurrence"
+summary = "Appends to series exdates"
+purposes = [
+  "Exclude the July 4th occurrence of the holiday schedule series",
+  "how do I cancel just one instance of a recurring event",
+  "the recurring event still shows an occurrence I cancelled",
+  "The team standup series has a duplicate entry on next Monday that needs to be removed",
+  "Remove the upcoming Saturday occurrence from the weekly report meeting series",
+]
+
+[[method]]
+name    = "event_add_attendee"
+summary = "Add internal or external attendee to event"
+purposes = [
+  "add my colleague from finance to the budget review event",
+  "Invite an external consultant with no account to the project kickoff meeting",
+  "make the CEO a mandatory participant for the strategy session",
+  "include the project manager in the planning meeting as a required guest",
+]
+
+[[method]]
+name    = "event_remove_attendee"
+summary = "Remove attendee from event by person sid or email"
+purposes = [
+  "Uninvite the former team member from the all-hands meeting",
+  "how do I uninvite someone from an event",
+  "I tried to remove an attendee twice and got an error the second time",
+  "I need to take a person off the invite list",
+  "Remove the external attendee with email temp@consultant.com from the strategy meeting",
+]
+
+[[method]]
+name    = "event_update_attendee_status"
+summary = "Appends AttendeeLog"
+purposes = [
+  "Mark the external attendee as declined for the webinar",
+  "switch my response for the offsite to tentative",
+  "Change my response for the offsite to accepted and add a note",
+  "change the response of the external speaker to declined for the webinar",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "create a snapshot of every calendar and resource for disaster recovery",
+  "write all my calendar configurations to a folder for migration",
+  "I need a full backup of all calendars, events and resources",
+  "save all calendar records to /backup/calendars/2025-04",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "load the saved calendar corpus back into the system",
+  "Restore the calendar data from the backup taken last week",
+  "Move the calendar corpus from the staging environment to production",
+  "feed the corpus from /data/cal-backup into the calendar service",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "how do I synchronize the calendar with the source of truth",
+  "I need to make the calendar match the exported state exactly",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "list the events that would be inserted or removed by the upcoming sync",
+  "List the events that would be added by the upcoming apply",
+  "What events will be added or removed if I run the calendar convergence now",
+]

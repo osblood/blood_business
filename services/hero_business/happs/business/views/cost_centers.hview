@@ -1,0 +1,161 @@
+# Spend attribution units. Payroll flows in from HR; a cost center can map to an office.
+view cost_centers "Cost centers"
+
+import "widgets/frame"
+
+use hero_business.hr
+use hero_business.crm
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+query ccs = hero_business.hr.cost_center_list_full()
+query employees = hero_business.hr.employee_list_full()
+query depts = hero_business.hr.department_list_full()
+query offices = hero_business.hr.office_list_full()
+query people = hero_business.crm.person_list_full()
+
+state editing: bool = false
+state draft: CostCenter = {code="", name="", department_sid="", owner_sid="", monthly_budget=["eur", 0], description=""}
+state f_sid: string = ""
+state f_code: string = ""
+state f_name: string = ""
+state f_dept: string = ""
+state f_owner: string = ""
+state f_office: string = ""
+state f_cur: string = "eur"
+state f_budget: int = 0
+state f_desc: string = ""
+state tried: bool = false
+state form_error: string = ""
+
+let emps = employees.?value.orValue([])
+let ds = depts.?value.orValue([])
+let os = offices.?value.orValue([])
+let ps = people.?value.orValue([])
+let emp_name = emps.map(e, {sid=e.?sid.orValue("0000"), name=ps.filter(p, p.?sid.orValue("0000") == e.person_sid).map(p, p.name).join("")})
+let rows = ccs.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), code=c.code, name=c.name, dept_sid=c.department_sid, dept=ds.filter(d, d.?sid.orValue("0000") == c.department_sid).map(d, d.name).join(""), owner_sid=c.owner_sid, owner=emp_name.filter(e, e.sid == c.owner_sid).map(e, e.name).join(""), office_sid=c.?office_sid.orValue(""), office=os.filter(o, o.?sid.orValue("0000") == c.?office_sid.orValue("")).map(o, o.name).join(""), cur=c.monthly_budget[0], budget=double(c.monthly_budget[1]) / 1000000.0, desc=c.description, staff=emps.filter(e, e.cost_center_sid == c.?sid.orValue("0000") && string(e.status) == "active").size()})
+let curs = rows.map(r, r.cur).sortBy(x, x)
+let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first().orValue("eur") in curs.slice(0, i))).map(i, curs.slice(i, i + 1).first().orValue("eur"))
+let budget_line = cur_names.map(c, money_u(c, double(math.sum(rows.filter(r, r.cur == c).map(r, r.budget)))) + "/month").join(" · ")
+let name_error = f_name.trim() == "" ? "Name is required" : ""
+let code_error = f_code.trim() == "" ? "Code is required" : ""
+
+action save = call hero_business.hr.cost_center_set(data={sid=draft.sid, code=f_code.trim(), name=f_name.trim(), department_sid=f_dept, owner_sid=f_owner, office_sid=f_office, description=f_desc, monthly_budget=[(f_cur.matches("^[a-z0-9]{1,5}$") ? f_cur : "eur"), f_budget * 1000000]})
+    on ok
+        set editing = false
+        toast success ("Saved " + f_name.trim())
+        reload ccs
+    on err: set form_error = err.message
+
+action remove(s: string, n: string) = call hero_business.hr.cost_center_delete(sid=s)
+    confirm {title="Delete the cost center " + n + "?", effect="Employees pointing at it keep a dangling link. This cannot be undone.", object=[["Cost center", n]], verb="Delete"}
+    on ok
+        toast success ("Deleted " + n)
+        reload ccs
+    on err: toast danger err.message
+
+BizFrame active="cost_centers" title="Cost centers"
+    PageHead "Cost centers" sub=(ccs.?value.hasValue() ? string(size(rows)) + " cost centers" + (budget_line != "" ? " · budget " + budget_line : "") : "")
+        Button "Add cost center" tone=primary icon="plus"
+            on click
+                set draft = {code="", name="", department_sid="", owner_sid="", monthly_budget=["eur", 0], description=""}
+                set f_sid = ""
+                set f_code = ""
+                set f_name = ""
+                set f_dept = ""
+                set f_owner = ""
+                set f_office = ""
+                set f_cur = "eur"
+                set f_budget = 0
+                set f_desc = ""
+                set tried = false
+                set form_error = ""
+                set editing = true
+    LoadError of=ccs method="hero_business.hr.cost_center_list_full" retry=true
+        on retry: reload ccs
+    if ccs.loading && !ccs.?value.hasValue()
+        Skeleton rows=4
+    elif ccs.?value.hasValue()
+        Table rows as c key=c.sid clamp=true
+            Col "Code" width="110px" by=c.code
+                Text c.code mono=true
+            Col "Name" by=c.name
+                El c.name tag="b"
+            Col "Department" width="170px" by=c.dept filter=true
+                Text c.dept
+            Col "Owner" width="160px" by=c.owner
+                Text c.owner
+            Col "Office" width="140px" by=c.office
+                Text c.office tone=mut
+            Col "People" width="80px" by=c.staff
+                Text string(c.staff)
+            Col "Monthly budget" width="160px" by=c.budget align="right"
+                Text (money_u(c.cur, double(c.budget)))
+            Col "" width="48px" sort=false
+                MenuButton icon="menu" size=sm title=("Actions for " + c.name)
+                    menu
+                        MenuItem "Edit"
+                            on click
+                                set draft = ccs.?value.orValue([]).filter(x, x.?sid.orValue("0000") == c.sid).first().orValue(draft)
+                                set f_sid = c.sid
+                                set f_code = c.code
+                                set f_name = c.name
+                                set f_dept = c.dept_sid
+                                set f_owner = c.owner_sid
+                                set f_office = c.office_sid
+                                set f_cur = c.cur
+                                set f_budget = int(c.budget)
+                                set f_desc = c.desc
+                                set tried = false
+                                set form_error = ""
+                                set editing = true
+                        MenuSeparator
+                        MenuItem "Delete…" tone=danger
+                            on click: remove(s=c.sid, n=c.name)
+            empty
+                EmptyState "No cost centers yet." icon="grid"
+    Modal (f_sid == "" ? "New cost center" : "Edit cost center") open=editing width=600
+        on close: set editing = false
+        Form gap=3
+            Row gap=3
+                Field "Code" error=(tried ? code_error : "")
+                    TextInput value<=>f_code label="Code" placeholder="CC-ENG" mono=true
+                Field "Name" error=(tried ? name_error : "")
+                    TextInput value<=>f_name label="Name"
+            Row gap=3
+                Field "Department"
+                    Select ([""] + ds.map(d, d.?sid.orValue("0000"))) labels=(["Company-wide"] + ds.map(d, d.name)) value<=>f_dept
+                Field "Owner"
+                    Select ([""] + emp_name.map(e, e.sid)) labels=(["None"] + emp_name.map(e, e.name)) value<=>f_owner
+            Field "Office"
+                Select ([""] + os.map(o, o.?sid.orValue("0000"))) labels=(["None"] + os.map(o, o.name)) value<=>f_office
+            Row gap=3
+                Field "Currency"
+                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>f_cur
+                Field "Monthly budget (whole units)"
+                    NumberInput value<=>f_budget min=0 max=1000000000 step=1000
+            Field "Description"
+                TextArea value<=>f_desc rows=3
+            if form_error != ""
+                LoadError text=form_error title="Could not save the cost center" method="hero_business.hr.cost_center_set"
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary disabled=save.running
+                on click
+                    set tried = true
+                    set form_error = ""
+                    if name_error == "" && code_error == "": save()

@@ -1,0 +1,20 @@
+# hero_business.accounting — TaxReturn
+
+TaxReturnStatus = "draft" | "filed" | "paid"
+
+# TaxReturn [rootobject]
+TaxReturn = {
+  book_sid:             str @index @ref(Book, restrict)
+  kind:                 TaxKind @index
+  jurisdiction:         str @index                      # e.g. "BE", "US-CA"; ""=book country
+  period_start:         otime                           # inclusive
+  period_end:           otime                           # inclusive
+  grids:                {str: SignedAmount}             # box→total
+  payable:              SignedAmount                    # positive=due, negative=refund
+  status:               TaxReturnStatus @index
+  filed_date?:          otime                           # ?=not filed
+  reference:            str                             # filing/ack no.; ""=none
+  settlement_entry_sid: str @ref(JournalEntry)          # ""=not booked
+  payment_entry_sid?:   str                             # ?=not booked
+  notes?:               str
+}

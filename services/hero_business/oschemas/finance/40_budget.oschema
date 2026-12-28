@@ -1,0 +1,11 @@
+# hero_business.finance — Budget
+
+# Budget [rootobject]
+Budget = {
+  name:            str @index
+  cost_center_sid: str @index @ref(hr:CostCenter)
+  period_start:    otime       # First day of the first month the budget covers.
+  period_end:      otime       # First day of the last month the budget covers (inclusive): a budget for 2026 ends on 2026-12-01, not 2027-01-01.
+  planned:         ocur        # prorated by days in report_budget_vs_actual
+  notes:           str
+}

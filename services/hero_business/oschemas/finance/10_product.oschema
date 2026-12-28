@@ -1,0 +1,17 @@
+# hero_business.finance — Product
+
+BillingModel = "onetime" | "monthly" | "yearly" | "usage"
+
+# Commercial availability status of a finance Product.
+ProductStatus = "active" | "beta" | "sunset"
+
+# Product [rootobject]
+Product = {
+  name:        str @index
+  sku:         str @index
+  category:    str           # e.g. "cloud", "services"
+  description: str
+  price:       ocur          # list price per billing period/unit
+  billing:     BillingModel
+  status:      ProductStatus
+}

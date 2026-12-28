@@ -1,0 +1,35 @@
+# hero_business.crm — Quote & QuoteLine
+
+QuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "expired"
+
+# Single priced line item on a CRM Quote.
+QuoteLine = {
+  product_sid?:  str   # finance:Product; ""=free text
+  description:   str
+  quantity:      f64
+  unit_price:    ocur  # quote currency
+  discount_pct?: f64   # %; 0=none
+  tax_pct?:      f64   # %; 0=none
+  amount:        ocur  # excl. tax, after discount
+}
+
+# Quote [rootobject]
+Quote = {
+  number:       str @nonblank @index                 # e.g. "Q-2026-0042"
+  name:         str @index
+  company_sid:  str @index @ref(Company)             # ""=none
+  person_sid:   str @index @ref(Person)              # ""=none
+  deal_sid:     str @index @ref(deals:Deal)          # ""=none
+  status:       QuoteStatus @index
+  issue_date:   otime
+  valid_until?: otime
+  lines:        [QuoteLine]
+  subtotal:     ocur                                 # sum(lines.amount), excl. tax
+  tax:          ocur
+  total:        ocur                                 # subtotal+tax
+  terms:        str
+  notes:        str
+  owner_sid:    str @index @ref(Person)              # ""=unassigned
+  contract_sid: str @ref(capital:Contract)           # ""=none
+  invoice_sid:  str @ref(finance:Invoice)            # ""=none
+}

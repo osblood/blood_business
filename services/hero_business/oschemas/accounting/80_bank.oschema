@@ -1,0 +1,49 @@
+# hero_business.accounting — BankAccount & BankStatement
+
+# BankAccount [rootobject]
+BankAccount = {
+  book_sid:        str @index @ref(Book, restrict)
+  name:            str @index
+  bank_name:       str
+  iban?:           str                             # ?=non-IBAN
+  bic?:            str
+  account_number?: str                             # US/local no.; ?=IBAN only
+  routing_number?: str                             # US ABA; ?=n/a
+  currency:        str                             # ocur code
+  account_sid:     str @ref(Account)               # role="bank"
+  journal_sid:     str @ref(Journal)               # bank journal
+  active:          bool @index
+}
+
+# Origin format of an imported bank statement (manual entry or standard bank feed).
+StatementSource = "manual" | "coda" | "camt053" | "ofx" | "bai2" | "csv"
+
+# open=has unreconciled lines; reconciled=all lines posted to ledger entries.
+StatementStatus = "open" | "reconciled"
+
+# Single transaction line on a BankStatement before or after ledger posting.
+BankLine = {
+  date:                  otime
+  value_date?:           otime         # ?=same as date
+  amount:                SignedAmount  # account currency; positive=in
+  counterparty?:         str
+  counterparty_account?: str           # IBAN / account no.
+  communication?:        str           # remittance / BE structured ref
+  bank_reference?:       str           # bank tx id for dedupe
+  partner_sid?:          str           # ?=unknown
+  account_sid?:          str           # counter Account; ?=undecided
+  entry_sid?:            str           # posted JournalEntry; ?=unreconciled
+}
+
+# BankStatement [rootobject]
+BankStatement = {
+  book_sid:         str @index @ref(Book, restrict)
+  bank_account_sid: str @index @ref(BankAccount, restrict)
+  number:           str @index
+  date:             otime                                   # closing date
+  start_balance:    SignedAmount
+  end_balance:      SignedAmount                            # must equal start + sum(lines)
+  lines:            [BankLine]                              # bank order
+  source:           StatementSource
+  status:           StatementStatus @index
+}

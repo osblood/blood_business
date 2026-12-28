@@ -1,0 +1,13 @@
+# hero_business.hub — ExternalLink: records tied to another Hero tool
+
+# ExternalLink [rootobject]
+ExternalLink = {
+  target:          LinkTarget @index
+  address:         str @nonblank                         # per target: planner project sid | conversation id | repo path | url
+  title:           str                                   # ""=read live from the target
+  person_sids:     [str] @index @ref(crm:Person)
+  company_sids:    [str] @index @ref(crm:Company)
+  deal_sids:       [str] @index @ref(deals:Deal)
+  instrument_sids: [str] @index @ref(capital:Instrument)
+  contract_sids:   [str] @index @ref(capital:Contract)
+}

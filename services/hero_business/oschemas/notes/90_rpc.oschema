@@ -1,0 +1,9 @@
+# hero_business.notes — custom RPCs
+
+service NotesService {
+  version:     "0.2.0"
+  description: "hero_business notes — the company's shared notebooks and markdown notes, and what to remember about any record."
+
+  notes_ping()                   -> str @readonly # liveness probe; returns "pong"
+  item_notes(item: hub:ItemRef) -> [Note] @readonly       # list notes attached to an item, pinned first then newest first (admin)
+}

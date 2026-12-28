@@ -1,0 +1,12 @@
+# hero_business.crm — Affiliation: a person at a company, now or before; the only "who works where"
+
+# Affiliation [rootobject]
+Affiliation = {
+  person_sid:  str @index @ref(Person, restrict)
+  company_sid: str @index @ref(Company, restrict)
+  role:        PersonRole
+  title:       str
+  since?:      otime
+  until?:      otime                       # ?=current
+  primary:     bool = false                # the company shown next to the person
+}

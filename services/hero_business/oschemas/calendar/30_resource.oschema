@@ -1,0 +1,14 @@
+# hero_business.calendar — Resource
+
+ResourceKind = "room" | "equipment" | "vehicle" | "other"
+
+# Resource [rootobject]
+Resource = {
+  name:         str @index
+  kind:         ResourceKind
+  description?: str
+  office_sid:   str @index @ref(hr:Office)  # ""=none
+  capacity?:    u32                         # seats (room); ?=n/a
+  bookable:     bool                        # false=always busy
+  tags:         [str]
+}

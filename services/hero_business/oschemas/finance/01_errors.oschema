@@ -1,0 +1,16 @@
+# hero_business.finance — RPC errors (-32000..-32002)
+
+# Business rule refused (-32000).
+Refused = {
+  message: str
+}
+
+# Admin-only or not owner (-32001).
+Forbidden = {
+  message: str
+}
+
+# Missing sid (-32002).
+NotFound = {
+  message: str
+}

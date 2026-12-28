@@ -1,0 +1,16 @@
+# hero_business.crm — RPC inputs
+
+PersonMergeReq = {
+  keep_sid: str
+  drop_sid: str               # refs move to keep_sid, then deleted
+}
+
+FollowupReq = {
+  days:      u32 = 7                       # due within; 0=overdue only
+  owner_sid: str                           # crm:Person; ""=everyone's
+}
+
+CompanyConflictCopy = {
+  file:    str                             # the copy's Foundry path
+  company: Company                         # that version of the company
+}

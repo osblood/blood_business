@@ -1,0 +1,49 @@
+# hero_business.hr — PayRun & Payslip
+
+PayRunStatus = "draft" | "approved" | "paid" | "cancelled"
+
+# earning=gross, deduction=withheld, employer_contribution=company-paid on top, reimbursement=expense payback
+PayslipLineKind = "earning" | "deduction" | "employer_contribution" | "reimbursement"
+
+# Single earning, deduction, employer contribution, or reimbursement line on a Payslip.
+PayslipLine = {
+  kind:               PayslipLineKind
+  label:              str
+  amount:             ocur            # always positive
+  expense_claim_sid?: str             # ""=none
+}
+
+# PayRun [rootobject]
+PayRun = {
+  period_start:      otime
+  period_end:        otime
+  pay_date:          otime
+  book_sid:          str @index          # accounting:Book; ""=unbooked
+  status:            PayRunStatus @index
+  gross:             ocur
+  deductions:        ocur
+  employer_cost:     ocur
+  reimbursements:    ocur
+  net:               ocur                # gross-deductions+reimbursements
+  source:            str                 # "hero" or external provider
+  approved_by?:      str
+  approved_at?:      otime
+  journal_entry_sid: str                 # ""=unbooked; set by pay_run_approve
+  notes:             str
+  bank_account_sid?: str                 # ?=Book's sole active BankAccount
+  payment_entry_sid?: str                # ?=unbooked; set by pay_run_mark_paid
+}
+
+# Payslip [rootobject]
+Payslip = {
+  pay_run_sid:    str @index @ref(PayRun)
+  employee_sid:   str @index @ref(Employee)
+  person_sid:     str @index @ref(crm:Person)
+  lines:          [PayslipLine]
+  gross:          ocur
+  deductions:     ocur
+  employer_cost:  ocur
+  reimbursements: ocur
+  net:            ocur            # gross-deductions+reimbursements
+  document_sid:   str @ref(business:Attachment) # ""=none
+}

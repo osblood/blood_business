@@ -1,0 +1,21 @@
+# hero_business.capital — Instrument: the terms a company issues money under; held through contracts
+
+# Instrument [rootobject]
+Instrument = {
+  name:            str @nonblank @index
+  kind:            InstrumentKind @index
+  issuer_sid:      str @index @ref(crm:Company)           # ""=none yet
+  state:           InstrumentState = "draft" @index
+  size?:           ocur                                   # round or facility; ?=open-ended
+  currency:        str                                    # ISO 4217 / ticker of the terms
+  start?:          otime
+  maturity?:       otime
+  interest_pct?:   f64                                    # per year; loan, convertible
+  repayment?:      Repayment                              # loan
+  valuation_cap?:  ocur                                   # safe, convertible
+  discount_pct?:   f64                                    # safe, convertible
+  price_per_unit?: ocur                                   # equity, options, warrant
+  converted_sid:   str @index @ref(Instrument)            # state=converted: the equity it became; ""=none
+  deal_sid:        str @index @ref(deals:Deal)            # ""=none
+  terms:           str
+}

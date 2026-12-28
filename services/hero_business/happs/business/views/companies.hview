@@ -1,0 +1,100 @@
+# Every company in the CRM. A row opens the company; New company adds one.
+view companies "Companies"
+
+import "widgets/frame"
+
+use hero_business.crm
+
+# What may be saved as an e-mail address and as a phone number; empty is fine.
+fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
+fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
+
+query companies = hero_business.crm.company_list_full()
+
+state creating: bool = false
+state draft: Company = {name="-", legal_name="", about="", industry="", website="", emails=[], phone="", country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]}
+state f_name: string = ""
+state f_email: string = ""
+state f_types: [string] = ["prospect"]
+state tried: bool = false
+
+let rows = companies.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), industry=c.industry, country=c.country, stage=(has(c.stage) ? string(c.?stage.orValue("seed")) : ""), kind=c.types.map(k, string(k)).join(", "), active=c.active})
+let kinds = ["ours", "fund", "holding", "portfolio", "prospect", "partner", "investor", "customer", "supplier", "service_provider"]
+
+action create() = call hero_business.crm.company_set(data=draft)
+    on ok
+        set creating = false
+        toast success ("Added " + string(draft.name))
+        reload companies
+        go company(sid=result)
+    on err: toast danger err.message
+
+BizFrame active="companies" title="Companies"
+    PageHead "Companies" sub=(companies.?value.hasValue() ? string(size(rows)) + " in the CRM" : "")
+        Button "New company" tone=primary icon="plus"
+            on click
+                set draft = {name="-", legal_name="", about="", industry="", website="", emails=[], phone="", country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]}
+                set f_name = ""
+                set f_email = ""
+                set f_types = ["prospect"]
+                set tried = false
+                set creating = true
+    LoadError of=companies method="hero_business.crm.company_list_full" retry=true
+        on retry: reload companies
+    if companies.loading && !companies.?value.hasValue()
+        Skeleton rows=6
+    elif companies.?value.hasValue()
+        Table rows as c key=c.sid
+            on select: go company(sid=key)
+            Col "Company" by=c.name
+                El c.name tag="b"
+            Col "Industry" width="160px" by=c.industry filter=true
+                Text c.industry tone=mut
+            Col "Type" width="150px" by=c.kind
+                Text c.kind tone=mut
+            Col "Country" width="140px" by=c.country filter=true
+                Text c.country
+            Col "Stage" width="110px" by=c.stage
+                Text c.stage tone=mut
+            Col "Active" width="90px" by=(c.active ? "yes" : "no") filter=true
+                Badge (c.active ? "active" : "inactive") tone=(c.active ? "success" : "neutral")
+            empty
+                EmptyState "No companies yet" icon="grid"
+    Modal "New company" open=creating width=520
+        on close: set creating = false
+        Form gap=3
+            on submit
+                set tried = true
+                if f_name.trim() != "" && mail_ok(f_email) && phone_ok(draft.phone):
+                    set draft = json.decode(json.encode({name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name=draft.legal_name, about=draft.about, industry=draft.industry, website=draft.website, emails=[f_email.trim()].filter(e, e != ""), phone=draft.phone, country=draft.country, vat_number=draft.vat_number, registration_number=draft.registration_number, parent_sid=draft.parent_sid, owner_sid=draft.owner_sid, address_sids=draft.address_sids, tags=draft.tags, active=draft.active, types=f_types}), Company).orValue(draft)
+                    create()
+            Field "Name" error=(tried && f_name.trim() == "" ? "Give the company a name." : "")
+                TextInput value<=>f_name placeholder="Company name"
+            Row gap=3
+                Field "Industry"
+                    TextInput value<=>draft.industry
+                Field "Country"
+                    TextInput value<=>draft.country placeholder="NL"
+            Row gap=3
+                Field "Email" error=(tried && !mail_ok(f_email) ? "Check the e-mail address: it should look like name@example.com." : "")
+                    TextInput value<=>f_email
+                Field "Phone" error=(tried && !phone_ok(draft.phone) ? "Check the phone number: digits, spaces and + only." : "")
+                    TextInput value<=>draft.phone
+            Field "Website"
+                TextInput value<=>draft.website placeholder="https://"
+            Field "Type"
+                Row gap=2 wrap=true
+                    for k in kinds key k max 12
+                        Chip k on=(k in f_types)
+                            on click: set f_types = (k in f_types ? (size(f_types) > 1 ? f_types.filter(x, x != k) : f_types) : f_types + [k])
+            Field "Description"
+                TextArea value<=>draft.about rows=3
+        slot actions
+            Button "Cancel"
+                on click: set creating = false
+            Button "Add company" tone=primary
+                on click
+                    set tried = true
+                    if f_name.trim() != "" && mail_ok(f_email) && phone_ok(draft.phone):
+                        set draft = json.decode(json.encode({name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name=draft.legal_name, about=draft.about, industry=draft.industry, website=draft.website, emails=[f_email.trim()].filter(e, e != ""), phone=draft.phone, country=draft.country, vat_number=draft.vat_number, registration_number=draft.registration_number, parent_sid=draft.parent_sid, owner_sid=draft.owner_sid, address_sids=draft.address_sids, tags=draft.tags, active=draft.active, types=f_types}), Company).orValue(draft)
+                        create()

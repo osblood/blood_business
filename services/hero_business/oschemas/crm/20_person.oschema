@@ -1,0 +1,19 @@
+# hero_business.crm — Person: anyone we deal with, joined to a Hero master account by pubkey
+
+# Person [rootobject]
+Person = {
+  name:         str @nonblank @index
+  email:        str @index                  # primary; ""=none
+  emails:       [str]                       # besides email
+  phone:        str
+  pubkey:       str @index                  # master-account key (X-Hero-Person); maps the caller to *_mine records; ""=not on Hero
+  username:     str @index                  # hero_proxy sign-in; fallback when no key matches; ""=none
+  roles:        [PersonRole] @index
+  title:        str
+  country:      str                         # ISO 3166-1 alpha-2
+  about:        str
+  owner_sid:    str @index @ref(Person)     # keeps the relationship; ""=none
+  address_sids: [str] @ref(Address)
+  active:       bool = true
+  tags:         [str]
+}

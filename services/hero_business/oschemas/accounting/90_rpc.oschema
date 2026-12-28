@@ -1,0 +1,257 @@
+# hero_business.accounting — custom RPCs (ledger writes, fiscal calendar, bank/tax, reports)
+
+# be_pcmn=BE PCMN/MAR + VAT codes; us_gaap=US small-business chart
+ChartTemplate = "be_pcmn" | "us_gaap"
+
+BookSetupReq = {
+  book_sid: str           # skips existing codes
+  template: ChartTemplate
+}
+
+BookSetupResult = {
+  accounts:  u32
+  journals:  u32
+  tax_codes: u32
+}
+
+EntryReverseReq = {
+  entry_sid: str    # posted JournalEntry
+  date:      otime  # open period
+  reason:    str    # becomes reversal description
+}
+
+# Request to open a new fiscal year with contiguous monthly periods.
+FiscalYearOpenReq = {
+  book_sid: str
+  name:     str    # e.g. "FY2026"
+  start:    otime  # inclusive
+  months:   u32    # 1..24
+}
+
+PeriodReq = {
+  fiscal_year_sid: str
+  period:          str  # e.g. "2026-03"
+}
+
+ReconcileReq = {
+  book_sid: str
+  items:    [LineRef]  # posted open lines on one reconcile account
+  partial?: bool       # true=settle smaller side full, larger oldest-first; ?=exact match required
+}
+
+# Request to post tax return settlement (and optional bank payment) entries.
+TaxSettleReq = {
+  sid:               str    # filed or paid TaxReturn
+  date:              otime  # open period
+  pay:               bool   # true=also book bank payment & mark paid
+  bank_account_sid?: str    # ?=Book's sole active BankAccount
+}
+
+DepreciateReq = {
+  book_sid: str
+  until:    otime  # month end; depreciates all active assets up to date
+}
+
+ReportReq = {
+  book_sid: str
+  from?:    otime  # inclusive; ?=inception
+  to:       otime  # inclusive
+}
+
+# Filter parameters for the detailed general ledger report.
+LedgerReq = {
+  book_sid:     str
+  account_sid?: str    # ?=all
+  partner_sid?: str    # ?=all
+  from?:        otime  # inclusive; ?=inception
+  to:           otime  # inclusive
+}
+
+# Filter parameters for open receivable/payable ageing items as of a date.
+OpenItemsReq = {
+  book_sid:     str
+  account_sid?: str    # ?=all reconcile accounts
+  partner_sid?: str    # ?=all
+  as_of:        otime  # ageing reference date
+}
+
+# Single account line in a trial balance or financial statement.
+BalanceRow = {
+  account_sid: str
+  code:        str
+  name:        str
+  kind:        AccountKind
+  opening:     SignedAmount  # debit-positive before `from`
+  debit:       ocur
+  credit:      ocur
+  closing:     SignedAmount  # opening+debit-credit, debit-positive
+}
+
+# Totals use natural sign: total_assets == total_liabilities + total_equity + net_result
+Statement = {
+  book_sid:          str
+  from?:             otime         # ?=inception
+  to:                otime
+  currency:          str           # book ocur code
+  rows:              [BalanceRow]  # sorted by code; zero rows omitted
+  total_assets:      SignedAmount
+  total_liabilities: SignedAmount
+  total_equity:      SignedAmount
+  total_revenue:     SignedAmount
+  total_expense:     SignedAmount
+  net_result:        SignedAmount  # revenue-expense
+}
+
+# Single posted journal line with running debit-positive balance in a ledger report.
+LedgerRow = {
+  entry_sid:    str
+  number:       str
+  date:         otime
+  journal_sid:  str
+  account_sid:  str
+  partner_sid?: str
+  description:  str           # line memo else entry description
+  debit:        ocur
+  credit:       ocur
+  balance:      SignedAmount  # running debit-positive
+  match_sid?:   str
+}
+
+# Unsettled or partially settled receivable/payable line with overdue days.
+OpenItem = {
+  entry_sid:    str
+  line:         u32           # 0-based index
+  number:       str
+  reference:    str
+  date:         otime
+  due_date:     otime         # falls back to booking date
+  account_sid:  str
+  partner_sid?: str
+  amount:       SignedAmount  # open debit-credit at `as_of`
+  days_overdue: i64           # as_of-due_date; <=0 not due
+}
+
+RunwayReq = {
+  book_sid: str
+  as_of:    otime  # inclusive
+  months?:  u32    # trailing window; ?/0=3
+}
+
+# Monthly P&L and cash movement summary row for a date range.
+MonthRow = {
+  month:        str           # e.g. "2026-03"
+  start:        otime
+  end:          otime
+  revenue:      SignedAmount  # natural sign, excl. closing
+  expense:      SignedAmount  # excl. closing
+  net_result:   SignedAmount  # revenue-expense
+  cash_change:  SignedAmount
+  closing_cash: SignedAmount
+}
+
+# investing=fixed_asset/accum_depr; financing=capital/loan/retained_earnings/equity; operating=rest
+CashFlowSection = "operating" | "investing" | "financing"
+
+# Single cash-flow line grouped by operating, investing, or financing section.
+CashFlowLine = {
+  section:     CashFlowSection
+  account_sid: str
+  code:        str
+  name:        str
+  inflow:      ocur
+  outflow:     ocur
+  net:         SignedAmount  # inflow-outflow
+}
+
+# Direct-method cash flow; inter-cash transfers net to 0 and are omitted
+CashFlow = {
+  book_sid:     str
+  from?:        otime            # ?=inception
+  to:           otime
+  currency:     str
+  opening_cash: SignedAmount
+  operating:    SignedAmount
+  investing:    SignedAmount
+  financing:    SignedAmount
+  net_change:   SignedAmount     # operating+investing+financing
+  closing_cash: SignedAmount
+  lines:        [CashFlowLine]   # by section, code; zero lines omitted
+}
+
+# Cash runway projection derived from trailing monthly net cash burn.
+Runway = {
+  book_sid:         str
+  as_of:            otime
+  currency:         str
+  cash:             SignedAmount
+  months:           u32
+  window_from:      otime
+  net_change:       SignedAmount
+  avg_monthly_net:  SignedAmount
+  avg_monthly_burn: ocur          # -avg_monthly_net if negative, else 0
+  runway_months?:   f64           # 2 decimals; ?=not burning cash
+}
+
+# budget=finance:Budget prorated; monthly_budget=hr:CostCenter fallback; none=unplanned
+PlanSource = "budget" | "monthly_budget" | "none"
+
+# Planned vs actual expense comparison row for one cost center.
+BudgetRow = {
+  cost_center_sid: str           # ""=unattributed expenses
+  code:            str           # ""=none/unknown
+  name:            str
+  planned:         ocur
+  plan_source:     PlanSource
+  actual:          SignedAmount  # debit-credit
+  variance:        SignedAmount  # planned-actual (neg=over budget)
+  percent?:        f64           # actual/planned*100, 1 decimal; ?=unplanned
+}
+
+service AccountingService {
+  version:     "0.1.0"
+  description: "hero_business accounting — statutory double-entry ledger (BE/US): books, chart of accounts, journals, entries, VAT/sales tax, fiscal periods, bank, fixed assets, reconciliation and statements."
+
+  accounting_ping() -> str @readonly # liveness probe; returns "pong"
+
+  # ── books ─────────────────────────────────────────────────────────────────
+  book_setup(req: BookSetupReq) -> BookSetupResult error: Refused | Forbidden | NotFound  # seed chart, journals, and tax codes from template; skips existing codes
+  account_save(data: Account)   -> str             error: Refused | Forbidden | NotFound  # upsert account; restricts edits once posted
+  account_remove(sid: str)      -> bool            error: Refused | Forbidden | NotFound  # delete account only if unreferenced
+  tax_code_save(data: TaxCode)  -> str             error: Refused | Forbidden | NotFound  # upsert tax code; restricts edits once used
+  tax_code_remove(sid: str)     -> bool            error: Refused | Forbidden | NotFound  # delete tax code only if unused
+
+  # ── entries ───────────────────────────────────────────────────────────────
+  entry_save(entry: JournalEntry)     -> JournalEntry error: Refused | Forbidden | NotFound  # create or update draft entry ("" sid=create)
+  entry_discard(sid: str)             -> bool         error: Refused | Forbidden | NotFound  # delete draft entry only
+  entry_check(entry: JournalEntry)    -> [str]        error: Refused | Forbidden | NotFound @readonly # validate entry before posting; empty list means postable
+  entry_post(sid: str)                -> JournalEntry error: Refused | Forbidden | NotFound  # validates, numbers, stamps period/grids, freezes
+  entry_reverse(req: EntryReverseReq) -> JournalEntry error: Refused | Forbidden | NotFound  # posts mirror entry; returns mirror
+
+  # ── fiscal calendar ───────────────────────────────────────────────────────
+  fiscal_year_open(req: FiscalYearOpenReq) -> FiscalYear error: Refused | Forbidden | NotFound  # open fiscal year with monthly periods; refuses overlaps
+  period_lock(req: PeriodReq)              -> FiscalYear error: Refused | Forbidden | NotFound  # lock period against further postings; logged
+  period_unlock(req: PeriodReq)            -> FiscalYear error: Refused | Forbidden | NotFound  # unlock period in an open year only; logged
+  fiscal_year_close(sid: str)              -> FiscalYear error: Refused | Forbidden | NotFound  # posts closing entry, locks all periods
+
+  # ── reconciliation and bank ───────────────────────────────────────────────
+  reconciliation_make(req: ReconcileReq) -> Reconciliation error: Refused | Forbidden | NotFound  # match open debit/credit lines on a reconcile account
+  reconciliation_undo(sid: str)          -> bool           error: Refused | Forbidden | NotFound  # undo match; refuses if later match settled a line
+  bank_statement_post(sid: str)          -> BankStatement  error: Refused | Forbidden | NotFound  # posts lines with account & no entry
+
+  # ── fixed assets and tax ──────────────────────────────────────────────────
+  asset_depreciate(req: DepreciateReq) -> [str]     error: Refused | Forbidden | NotFound  # post depreciation entries up to date; returns created entry sids
+  tax_return_compute(sid: str)         -> TaxReturn error: Refused | Forbidden | NotFound  # compute tax return grid totals from posted entries; draft only
+  tax_return_settle(req: TaxSettleReq) -> TaxReturn error: Refused | Forbidden | NotFound  # post settlement (and optional payment) entry once
+
+  # ── reports ───────────────────────────────────────────────────────────────
+
+  report_trial_balance(req: ReportReq)    -> [BalanceRow] error: Refused | Forbidden | NotFound @readonly  # per-account opening, debit, credit, closing balances for period
+  report_balance_sheet(req: ReportReq)    -> Statement    error: Refused | Forbidden | NotFound @readonly  # balance sheet statement with natural-sign totals at req.to
+  report_profit_loss(req: ReportReq)      -> Statement    error: Refused | Forbidden | NotFound @readonly  # income statement (revenue, expense, net result) for period
+  report_ledger(req: LedgerReq)           -> [LedgerRow]  error: Refused | Forbidden | NotFound @readonly  # chronological posted lines with running balance per account/partner
+  report_open_items(req: OpenItemsReq)    -> [OpenItem]   error: Refused | Forbidden | NotFound @readonly  # unsettled receivable/payable lines; as_of filters later matches
+  report_monthly(req: ReportReq)          -> [MonthRow]   error: Refused | Forbidden | NotFound @readonly  # monthly revenue, expense, net result, and cash change breakdown
+  report_cash_flow(req: ReportReq)        -> CashFlow     error: Refused | Forbidden | NotFound @readonly  # direct-method cash flow by operating, investing, financing sections
+  report_runway(req: RunwayReq)           -> Runway       error: Refused | Forbidden | NotFound @readonly  # cash runway months from trailing average monthly burn
+  report_budget_vs_actual(req: ReportReq) -> [BudgetRow]  error: Refused | Forbidden | NotFound @readonly  # cost-center planned vs actual expenses; req.from required
+}

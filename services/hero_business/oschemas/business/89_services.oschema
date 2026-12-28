@@ -1,0 +1,87 @@
+# hero_business.business — marketplace types (ProfService, ServiceRequest, ServiceBooking, Sla, ServiceAvailability)
+
+ProfServiceStatus = "active" | "paused" | "archived"
+
+# Lifecycle state of a customer ServiceRequest from submission to completion or cancellation.
+ServiceRequestStatus = "pending" | "accepted" | "in_progress" | "completed" | "cancelled" | "rejected"
+
+# Lifecycle state of a scheduled ServiceBooking.
+ServiceBookingStatus = "pending" | "confirmed" | "in_progress" | "completed" | "cancelled"
+
+# Lifecycle state of a service-level agreement (SLA).
+SlaStatus = "draft" | "active" | "expired" | "suspended"
+
+# Relative urgency level for a ServiceRequest.
+ServicePriority = "low" | "medium" | "high" | "urgent"
+
+# ProfService [rootobject]
+ProfService = {
+  owner_email:   str @index
+  name:          str @index
+  description?:  str
+  category:      str @index
+  price:         ocur
+  hourly_rate:   ocur
+  availability:  str
+  status:        ProfServiceStatus @index
+  rating:        f64                       # 0..5
+  clients:       u32
+  total_hours:   u32
+  total_revenue: ocur
+  tags:          [str]
+}
+
+# ServiceRequest [rootobject]
+ServiceRequest = {
+  provider_email:      str @index
+  customer_email:      str @index
+  service_sid:         str @index             # ProfService
+  description?:        str
+  status:              ServiceRequestStatus @index
+  estimated_hours:     u32
+  hourly_rate:         ocur
+  total_cost:          ocur
+  progress_percentage: u32                    # 0..100
+  priority:            ServicePriority
+  notes?:              str
+  start_date?:         otime
+  due_date?:           otime
+  completed_date?:     otime
+}
+
+# ServiceBooking [rootobject]
+ServiceBooking = {
+  provider_email:  str @index
+  customer_email:  str @index
+  service_sid:     str @index             # ProfService
+  description?:    str
+  status:          ServiceBookingStatus @index
+  estimated_hours: u32
+  hourly_rate:     ocur
+  total_cost:      ocur
+  booking_date:    otime
+  notes?:          str
+}
+
+# Sla [rootobject]
+Sla = {
+  owner_email:             str @index
+  name:                    str @index
+  description?:            str
+  service_sid?:            str @index       # ProfService; ""=none
+  response_time_hours:     u32
+  resolution_time_hours:   u32
+  availability_percentage: f64              # e.g. 99.9
+  support_hours:           str              # e.g. "24/7"
+  status:                  SlaStatus @index
+  penalties?:              str
+}
+
+# ServiceAvailability [rootobject]
+ServiceAvailability = {
+  owner_email:  str @index  # 1 record per provider
+  available:    bool
+  weekly_hours: u32
+  timezone?:    str
+  notes?:       str
+}

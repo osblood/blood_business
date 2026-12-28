@@ -1,0 +1,218 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "deals"
+summary = "One pipeline for every kind of deal: stages, moves, won and lost."
+source_hash = "sha256:cfd927e5e89c0b4638bfa01bd579adcf7183f5f0b5f69e7c75324b2662aa68ba"
+
+purposes = [
+  "Create a new fundraise deal",
+  "Is deal 456 in the system?",
+  "My deal disappeared after I updated it",
+  "Get the full details of every deal",
+  "List all deal sids",
+  "Backup all deals to an encrypted archive",
+  "Restore deals from the disaster recovery backup",
+  "Synchronize the deals corpus with the production source",
+  "Ping the deals service",
+  "Run a full apply of the deals staging directory",
+  "Export all deals to /backup/deals",
+  "Save the partnership deal to files",
+  "Exporting deals to files",
+  "Check if the deals service is reachable",
+  "Automate deal seeding in CI",
+  "Seed deals from a compressed backup file",
+  "Summarize deals by pipeline stage",
+  "Run apply in deployment",
+  "What would the apply command do?",
+  "Preview the apply operation for deals",
+]
+
+[[method]]
+name    = "deal_get"
+summary = "Load a single `Deal` by SmartID"
+purposes = [
+  "I need to audit the deal 123 record",
+  "Why is the deal 456 not showing all its fields?",
+  "The deal page shows no data when I look up sid 789",
+  "Can you pull up the full deal object for sid 789?",
+  "Fetch the deal record to check the tags",
+]
+
+[[method]]
+name    = "deal_set"
+summary = "Create or update a `Deal` (upsert)"
+purposes = [
+  "Create a new deal with all required fields",
+  "Can I update the deal value using this form?",
+  "Update the value of deal 789",
+  "I want to upsert a deal record",
+  "Register a new deal for the upcoming acquisition",
+]
+
+[[method]]
+name    = "deal_delete"
+summary = "Delete a `Deal` by SmartID"
+purposes = [
+  "Delete the deal for the failed acquisition",
+  "Is there a way to remove a stale deal?",
+  "The delete operation returned false but the deal is gone",
+  "I need to purge the duplicate deal entry",
+  "Erase the deal that was created by mistake",
+]
+
+[[method]]
+name    = "deal_list"
+summary = "Return an **array of strings, each a `Deal` SmartID (sid)**"
+purposes = [
+  "Give me the sids of every deal to process them",
+  "Retrieve the sids of all deals",
+  "Retrieve all deal sids for cross-reference check",
+  "Export the list of deal sids for audit",
+  "Download the list of deal sids for analysis",
+]
+
+[[method]]
+name    = "deal_list_full"
+summary = "Return every `Deal` **fully hydrated** (the whole object each)"
+purposes = [
+  "Need the full deal data for all deals to run a report",
+  "Get complete deal records for compliance check",
+  "I want the full objects of all deals not just sids",
+  "Retrieve all deals to transfer to another system",
+  "Load complete deal records for the quarterly report",
+]
+
+[[method]]
+name    = "deal_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Confirm that deal 999 is present before updating",
+  "I want to know if the deal I'm looking at still exists",
+  "The system says deal does not exist but I just created it",
+  "Double-check that the deal is still in the database before I proceed",
+  "Test existence of deal 123 in the database",
+]
+
+[[method]]
+name    = "deal_find"
+summary = "Filter `Deal` rows by field value"
+purposes = [
+  "Search for deals that are linked to campaign xyz",
+  "Find all exit deals that are in diligence",
+  "My deal search by campaign sid gave no matches",
+  "Find all partnership deals that are in negotiation",
+]
+
+[[method]]
+name    = "deal_page"
+summary = "One WINDOW of `Deal` SmartIDs"
+purposes = [
+  "Load the first page of deals",
+  "How do I get the next page of deals?",
+  "The paginated results for deals are incomplete",
+  "Show me deals in increments of 20",
+  "Skip the first 50 deals and show me the rest",
+]
+
+[[method]]
+name    = "deal_page_full"
+summary = "One WINDOW of `Deal` rows, hydrated"
+purposes = [
+  "Fetch the next 100 deals with all details",
+  "Give me a block of deals fully loaded",
+  "Get first 200 deals with all fields from the store",
+]
+
+[[method]]
+name    = "deals_ping"
+summary = "Liveness probe"
+purposes = [
+  "Ping the deals service",
+  "Is the deals service alive?",
+  "The deals ping returns nothing",
+  "I want to check if the deals module is running",
+  "Send a liveness check to deals",
+]
+
+[[method]]
+name    = "deal_pipeline"
+summary = "Summarize open deals grouped by pipeline stage (admin)"
+purposes = [
+  "Give me the count of deals per stage",
+  "What is the pipeline status for all deals?",
+  "The deal pipeline totals don't match the actual deals",
+  "Show me the stage distribution of deals",
+  "Get pipeline data for fundraise deals only",
+]
+
+[[method]]
+name    = "deal_move"
+summary = "Advance or move deal to an open stage"
+purposes = [
+  "Move deal 123 to negotiation stage",
+  "Can I advance a deal to the next stage?",
+  "Progress the deal 789 to the next stage",
+  "I want to progress the deal through the pipeline",
+  "Advance the Acme deal from lead to qualified",
+]
+
+[[method]]
+name    = "deal_close"
+summary = "Close deal as won or lost and optionally link resulting instrument (admin)"
+purposes = [
+  "Close deal 456 as won",
+  "The close operation did not update the deal",
+  "Mark deal 123 as won",
+  "Finalize the investment deal as won and link instrument xyz",
+]
+
+[[method]]
+name    = "deal_stale"
+summary = "List open deals with no interaction for at least req.days (admin)"
+purposes = [
+  "List deals that are inactive for 45 days",
+  "Which deals have been stale for over a week?",
+  "The stale deal list is empty but we have inactive ones",
+  "Find deals that haven't had any update in a while",
+  "Get stale deals since 2024-01-01",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Backup deals to an external drive",
+  "How do I write deal records to files?",
+  "I need to backup the deal data to disk",
+  "Write deals to /tmp/backup/deals",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Restore deals from a backup directory",
+  "Can I load deals from a backup folder?",
+  "I want to restore deals from a previous export",
+  "Load deals from /data/corpus/deals",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Bring deals in line with the source files",
+  "Make deals match the source directory",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Show the differences between deals and the source",
+  "List what changes apply will make to deals",
+  "Simulate the apply operation on deals without writing",
+  "Do a what-if analysis of apply on deals",
+]

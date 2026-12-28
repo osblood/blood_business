@@ -1,0 +1,11 @@
+# hero_business.finance — Valuation
+
+# Valuation [rootobject]
+Valuation = {
+  date:       otime
+  basis:      str   # e.g. "Seed round", "Series A", "internal mark"
+  pre_money:  ocur
+  raised:     ocur  # 0=internal mark
+  post_money: ocur
+  notes:      str
+}

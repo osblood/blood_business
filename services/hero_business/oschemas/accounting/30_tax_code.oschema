@@ -1,0 +1,29 @@
+# hero_business.accounting — TaxCode (VAT / sales & use tax)
+
+# use_tax=self-assessed US untaxed purchases (booked like reverse charge)
+TaxKind = "vat" | "sales_tax" | "use_tax" | "withholding"
+
+# Whether a tax code applies to sales, purchases, or both.
+TaxScope = "sale" | "purchase" | "both"
+
+# TaxCode [rootobject]
+TaxCode = {
+  book_sid:            str @index @ref(Book, restrict)
+  code:                str @index @unique(book_sid)    # e.g. "V21", "V0-ICL", "CA-SF"
+  name:                str
+  kind:                TaxKind @index
+  scope:               TaxScope @index
+  rate:                f64                             # %; rounded to currency cent
+  price_included:      bool                            # true=tax included in line amount
+  account_sid:         str @ref(Account)               # due/deductible tax account; ""=0% unbooked
+  reverse_charge:      bool                            # booked both due and deductible
+  reverse_account_sid: str @ref(Account)               # due side for reverse charge; ""=none
+  deductible_pct:      f64                             # % recoverable on purchases (rest→cost)
+  base_grids:          [str]                           # return boxes for base; []=none
+  tax_grids:           [str]                           # return boxes for tax; []=none
+  reverse_grids:       [str]                           # return boxes for reverse-charge due; []=none
+  jurisdiction?:       str                             # e.g. "US-CA-San Francisco"; ?=book country
+  valid_from?:         otime                           # inclusive; ?=always
+  valid_to?:           otime                           # inclusive; ?=open
+  active:              bool @index
+}

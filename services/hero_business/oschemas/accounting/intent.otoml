@@ -1,0 +1,1551 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "accounting"
+summary = "hero_business accounting — statutory double-entry ledger (BE/US): books, chart of accounts, journals, entries, VAT/sales tax, fiscal periods, bank, fixed assets, reconciliation and statements."
+source_hash = "sha256:9db9ac0b481e1de918a0a668c77d9737df19ec8c2ab27c7183f37bea07423de7"
+
+purposes = [
+  "set up a new chart of accounts for my company",
+  "post the depreciation entries for all fixed assets",
+  "reconcile the bank statement with the ledger",
+  "close the fiscal year and lock periods",
+  "how do I open a new fiscal year?",
+  "show the trial balance for my accounting book last month",
+  "which journal entries are still drafts?",
+  "the trial balance for my accounting book does not balance",
+  "my VAT return shows wrong amounts",
+  "I can't post an entry because the period is locked",
+  "pull the balance sheet for my company's book at quarter end",
+  "match all open invoices with payments in the accounts receivable ledger",
+  "how to add a bank account in the accounting system?",
+  "what is a journal entry and how do I create one?",
+  "run the fixed asset depreciation batch for December",
+  "push the VAT settlement to the tax authority",
+  "import a CODA bank statement file for the main current account",
+  "the fiscal year FY2025 has overlapping periods",
+  "check if any entries are still draft for period 2025-01",
+  "trigger the tax return computation for book BE001",
+]
+
+[[method]]
+name    = "account_get"
+summary = "Load a single `Account` by SmartID"
+purposes = [
+  "I need the full details for account 7500 in the chart",
+  "what is the balance on account 1200?",
+  "give me the details of account 6100",
+]
+
+[[method]]
+name    = "account_set"
+summary = "Create or update a `Account` (upsert)"
+purposes = [
+  "create a new account with code 7000 and name Sales",
+  "update the account 4000 to set its role to sales",
+  "create a new account for rent expenses",
+  "reassign account 5000 to a different parent account",
+]
+
+[[method]]
+name    = "account_delete"
+summary = "Delete a `Account` by SmartID"
+purposes = [
+  "remove account 9999 from the chart",
+  "erase the test account with code 0002 from the chart",
+  "the account 5500 is a duplicate of 5510, remove it",
+  "account 8999 has no entries, remove it",
+]
+
+[[method]]
+name    = "account_list"
+summary = "Return an **array of strings, each a `Account` SmartID (sid)**"
+purposes = [
+  "get all account sids",
+  "my account list query returned zero sids",
+  "retrieve the sids of all accounts with role bank",
+  "give me all account sids for expense accounts",
+]
+
+[[method]]
+name    = "account_list_full"
+summary = "Return every `Account` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me every account object in the system",
+  "can you show me every account object?",
+  "the complete account export is taking too long, need a smaller batch",
+  "need the complete account data for export",
+  "retrieve all account records as objects",
+]
+
+[[method]]
+name    = "account_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if account 3000 exists",
+  "does the account with code 4000 exist?",
+  "verify that account 2300 is still present before I post this entry",
+  "confirm that the account with code 5100 is registered in the system",
+  "test existence of account 8000 before posting",
+]
+
+[[method]]
+name    = "account_find"
+summary = "Filter `Account` rows by field value"
+purposes = [
+  "find accounts where the kind is liability and the role is payable",
+  "list the account sids for every account that is classified as liability",
+  "find the sids of all accounts that have the postable flag set to false",
+  "get the sids of all accounts belonging to book US Main",
+]
+
+[[method]]
+name    = "account_page"
+summary = "One WINDOW of `Account` SmartIDs"
+purposes = [
+  "load a window of 100 account sids",
+  "show me the next batch of account sids after the first 100",
+  "walk through account sids from offset 200 with a page size of 50",
+  "list the earliest 120 account sids",
+  "request accounts after the 300th sid",
+]
+
+[[method]]
+name    = "account_page_full"
+summary = "One WINDOW of `Account` rows, hydrated"
+purposes = [
+  "deliver a page of account objects for the ledger review",
+  "the full account data page is slow, maybe filter by active accounts only",
+  "return a page of full account objects for the controller",
+  "request account page full with filter on kind",
+]
+
+[[method]]
+name    = "bank_account_get"
+summary = "Load a single `BankAccount` by SmartID"
+purposes = [
+  "show me the bank account details for IBAN NL50INGB0001234567",
+  "can you tell me the currency of bank account BNK01?",
+  "the bank account BNK01 is missing from the list",
+  "read the bank account object for the trust account",
+  "open the bank account named Business Checking to see its currency",
+]
+
+[[method]]
+name    = "bank_account_set"
+summary = "Create or update a `BankAccount` (upsert)"
+purposes = [
+  "add a bank account called 'Main Account'",
+  "can I update the IBAN of bank account BNK01?",
+  "correct the IBAN on bank account BNK02 to the new one",
+  "modify the bank account BNK02 to set its currency to USD",
+  "set bank account BNK01 active status",
+]
+
+[[method]]
+name    = "bank_account_delete"
+summary = "Delete a `BankAccount` by SmartID"
+purposes = [
+  "remove bank account BNK03 from the system",
+  "is it okay to delete bank account BNK04?",
+  "I can't delete bank account BNK01 because it has transactions",
+  "need to remove the unused bank account BNK99",
+  "erase the bank account Temporary that was never used",
+]
+
+[[method]]
+name    = "bank_account_list"
+summary = "Return an **array of strings, each a `BankAccount` SmartID (sid)**"
+purposes = [
+  "collect the bank account identifiers",
+  "obtain all bank account identifiers",
+  "retrieve the identifiers of all bank accounts that are still in use",
+]
+
+[[method]]
+name    = "bank_account_list_full"
+summary = "Return every `BankAccount` **fully hydrated** (the whole object each)"
+purposes = [
+  "get all bank accounts with full details",
+  "is there a way to get full bank account objects?",
+  "export all bank account objects",
+  "require all bank account records",
+  "retrieve all bank account records as objects",
+]
+
+[[method]]
+name    = "bank_account_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if bank account BNK01 exists",
+  "does the bank account with IBAN ... exist?",
+  "the system says bank account BNK02 is not found",
+  "is there a bank account called Emergency Fund?",
+  "confirm bank account BNK04 exists",
+]
+
+[[method]]
+name    = "bank_account_find"
+summary = "Filter `BankAccount` rows by field value"
+purposes = [
+  "find all bank accounts with active flag true",
+  "which bank accounts are linked to journal BNKJ?",
+  "find bank accounts that use USD as currency",
+  "get the bank account sids where active is false",
+  "search bank accounts linked to book US Sub",
+]
+
+[[method]]
+name    = "bank_account_page"
+summary = "One WINDOW of `BankAccount` SmartIDs"
+purposes = [
+  "walk through the bank accounts in windows of 75",
+  "continue browsing the bank account list from the last record I saw",
+  "the paged list of bank accounts is short",
+  "I need the initial 60 bank account identifiers in creation order",
+  "retrieve the bank account window that begins after the first 150 entries",
+]
+
+[[method]]
+name    = "bank_account_page_full"
+summary = "One WINDOW of `BankAccount` rows, hydrated"
+purposes = [
+  "retrieve the first 50 bank accounts fully",
+  "send a window of bank account records",
+  "the operation to fetch full bank account windows is slow, maybe reduce the batch size",
+  "produce a page of bank account records for the statement",
+]
+
+[[method]]
+name    = "bank_statement_get"
+summary = "Load a single `BankStatement` by SmartID"
+purposes = [
+  "retrieve the bank statement with number STMT-001",
+  "can you give me the ending balance of statement STMT-001?",
+  "the bank statement STMT-001 is missing lines",
+  "fetch the bank statement object to check its status before reconciling",
+  "inspect the bank statement for the main account",
+]
+
+[[method]]
+name    = "bank_statement_set"
+summary = "Create or update a `BankStatement` (upsert)"
+purposes = [
+  "insert a bank statement for January 2026",
+  "adjust the lines of an unposted bank statement before finalizing",
+  "update the bank statement STMT-001 with the correct closing balance",
+  "modify the bank statement number",
+  "set bank statement status to reconciled",
+]
+
+[[method]]
+name    = "bank_statement_delete"
+summary = "Delete a `BankStatement` by SmartID"
+purposes = [
+  "remove bank statement STMT-003",
+  "erase the bank statement that was imported yesterday",
+  "the system refuses to delete statement STMT-001",
+  "discard the empty bank statement STMT-005",
+  "delete the bank statement for the Main account from last month",
+]
+
+[[method]]
+name    = "bank_statement_list"
+summary = "Return an **array of strings, each a `BankStatement` SmartID (sid)**"
+purposes = [
+  "give me the sids of all bank statements in book BE01",
+  "how many open bank statements are there?",
+  "no bank statements found in this book",
+  "fetch all bank statement sids",
+  "provide bank statement sids for reconciled ones",
+]
+
+[[method]]
+name    = "bank_statement_list_full"
+summary = "Return every `BankStatement` **fully hydrated** (the whole object each)"
+purposes = [
+  "load all bank statements with full details",
+  "does a method exist to get full bank statement objects?",
+  "loading all bank statements fully is slow",
+  "need all bank statement records",
+  "request all bank statement records as objects",
+]
+
+[[method]]
+name    = "bank_statement_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "test if bank statement STMT-001 exists",
+  "verify that bank statement number 2025-01 exists in the system",
+  "the error indicates bank statement STMT-002 is not found",
+  "make sure the bank statement I am about to reconcile is still present",
+  "does bank statement STMT-004 exist?",
+]
+
+[[method]]
+name    = "bank_statement_find"
+summary = "Filter `BankStatement` rows by field value"
+purposes = [
+  "find bank statements for the 'Main' book",
+  "which bank statements are still open?",
+  "search for bank statements that belong to the Savings account",
+  "give me the list of bank statements whose status is reconciled",
+  "get bank statements where status eq 'open'",
+]
+
+[[method]]
+name    = "bank_statement_page"
+summary = "One WINDOW of `BankStatement` SmartIDs"
+purposes = [
+  "get the next 30 bank statement sids",
+  "what is the next offset for bank statements?",
+  "I only got 20 bank statement IDs, I need to see the next 20",
+  "iterate over all bank statement sids without loading them all at once",
+  "from offset 100, fetch 50 bank statement sids",
+]
+
+[[method]]
+name    = "bank_statement_page_full"
+summary = "One WINDOW of `BankStatement` rows, hydrated"
+purposes = [
+  "show me the next 20 bank statements with all details",
+  "load complete bank statement records in batches of 100",
+  "the bank statement list is too large, I need it in chunks",
+  "I need to load bank statements in pages of 50",
+  "fetch the first 200 bank statements with all fields for export",
+]
+
+[[method]]
+name    = "book_get"
+summary = "Load a single `Book` by SmartID"
+purposes = [
+  "show me the details of the book named Main",
+  "what is the framework of book 'Main'?",
+  "locate the book for the UK office",
+  "fetch the book object for the Belgian entity",
+  "bring the book object for the company",
+]
+
+[[method]]
+name    = "book_set"
+summary = "Create or update a `Book` (upsert)"
+purposes = [
+  "I want to add a book for the new branch in Germany",
+  "can I update the legal name of book 'Main'?",
+  "the book 'Main' has the wrong country code",
+  "change the country code of book Main",
+  "upsert book with name 'Test' and country 'BE'",
+]
+
+[[method]]
+name    = "book_delete"
+summary = "Delete a `Book` by SmartID"
+purposes = [
+  "remove the book with sid 'temp123'",
+  "can I delete the 'Test' book?",
+  "the book 'Old' is no longer needed",
+  "I need to delete the archived book 'FY2020'",
+  "delete book sid 'def456'",
+]
+
+[[method]]
+name    = "book_list"
+summary = "Return an **array of strings, each a `Book` SmartID (sid)**"
+purposes = [
+  "list all book sids",
+  "enumerate all book sids",
+  "no book sids were returned from the list",
+  "I need the sids of every book",
+  "generate the book sids list",
+]
+
+[[method]]
+name    = "book_list_full"
+summary = "Return every `Book` **fully hydrated** (the whole object each)"
+purposes = [
+  "receive all book objects",
+  "can I get the full list of books?",
+  "access the complete book records",
+  "acquire the complete book objects for the archive",
+  "fetch every book object",
+]
+
+[[method]]
+name    = "book_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if book 'Main' exists",
+  "is there a book with sid 'book123'?",
+  "confirm the book with name Main is present in the database",
+  "I need to verify book existence before deletion",
+  "does book sid 'abc' exist?",
+]
+
+[[method]]
+name    = "book_find"
+summary = "Filter `Book` rows by field value"
+purposes = [
+  "discover active books in Switzerland",
+  "show me all books that are currently active",
+  "list all books that have been archived",
+]
+
+[[method]]
+name    = "book_page"
+summary = "One WINDOW of `Book` SmartIDs"
+purposes = [
+  "get the next 50 book sids",
+  "how many books are there in total according to the page results",
+  "the book page returned only 100 items, but I know there are more",
+  "show me the books in pages of 50 sids at a time",
+  "from offset 200, fetch 100 book sids",
+]
+
+[[method]]
+name    = "book_page_full"
+summary = "One WINDOW of `Book` rows, hydrated"
+purposes = [
+  "retrieve the first 30 books with complete details",
+  "I need to retrieve books in groups of 50 full objects each",
+  "the book collection is too big to load entirely, I need it in chunks",
+  "page through books in groups of 50",
+  "I need to load books in pages of 100 to avoid timeout",
+]
+
+[[method]]
+name    = "fiscal_year_get"
+summary = "Load a single `FiscalYear` by SmartID"
+purposes = [
+  "get the fiscal year with sid 'fy2025'",
+  "what is the status of fiscal year 'FY2026'?",
+  "I can't load the fiscal year 'FY2024'",
+  "load the fiscal year data to verify the period dates",
+  "download the fiscal year object for FY2025",
+]
+
+[[method]]
+name    = "fiscal_year_set"
+summary = "Create or update a `FiscalYear` (upsert)"
+purposes = [
+  "create a new fiscal year 'FY2027'",
+  "can I update the end date of fiscal year 'FY2026'?",
+  "the fiscal year 'FY2025' has wrong start date",
+  "I need to change the name of fiscal year 'FY2026'",
+  "upsert fiscal year with name 'FY2027' and start 2027-01-01",
+]
+
+[[method]]
+name    = "fiscal_year_delete"
+summary = "Delete a `FiscalYear` by SmartID"
+purposes = [
+  "delete the fiscal year with sid 'fy2020'",
+  "can I remove the fiscal year 'FY2019'?",
+  "the fiscal year 'FY2018' is no longer needed",
+  "I need to delete the test fiscal year",
+  "remove fiscal year sid 'test-fy'",
+]
+
+[[method]]
+name    = "fiscal_year_list"
+summary = "Return an **array of strings, each a `FiscalYear` SmartID (sid)**"
+purposes = [
+  "compile the fiscal year sids",
+  "how many fiscal years exist?",
+  "I see no fiscal years in the book",
+  "catalog the fiscal year IDs",
+  "show me the reference numbers for all fiscal years",
+]
+
+[[method]]
+name    = "fiscal_year_list_full"
+summary = "Return every `FiscalYear` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me all fiscal years with periods",
+  "can I get the full list of fiscal years?",
+  "I only have sids, I need the full fiscal year data",
+  "output the full fiscal year list",
+  "fetch every fiscal year object",
+]
+
+[[method]]
+name    = "fiscal_year_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if fiscal year 'FY2026' exists",
+  "is there a fiscal year with sid 'fy2025'?",
+  "I'm not sure if fiscal year 'FY2027' was created",
+  "I need to verify fiscal year before opening another",
+  "does fiscal year sid 'abc' exist?",
+]
+
+[[method]]
+name    = "fiscal_year_find"
+summary = "Filter `FiscalYear` rows by field value"
+purposes = [
+  "find fiscal years for book 'Main'",
+  "which fiscal years are open?",
+  "I can't find any fiscal years for book 'comp1'",
+  "search for fiscal years with status closed",
+  "get fiscal years where status eq 'open'",
+]
+
+[[method]]
+name    = "fiscal_year_page"
+summary = "One WINDOW of `FiscalYear` SmartIDs"
+purposes = [
+  "get the next 30 fiscal year sids",
+  "what is the total number of fiscal years?",
+  "I only got 10 fiscal years but there are more",
+  "supply fiscal year IDs in groups of 95",
+  "from offset 50, fetch 100 fiscal year sids",
+]
+
+[[method]]
+name    = "fiscal_year_page_full"
+summary = "One WINDOW of `FiscalYear` rows, hydrated"
+purposes = [
+  "show me the first 20 fiscal years with details",
+  "can I get fiscal years in pages of 50?",
+  "I need to load fiscal years in batches because there are too many",
+  "Process fiscal years in batches of 100",
+  "show me the first 50 fiscal years with all their fields",
+]
+
+[[method]]
+name    = "fixed_asset_get"
+summary = "Load a single `FixedAsset` by SmartID"
+purposes = [
+  "get the fixed asset with sid 'fa2026'",
+  "I need to see the depreciation method for fixed asset FA-789",
+  "I can't load the fixed asset 'FA-002'",
+  "load the fixed asset record so I can verify its cost and method",
+  "Get the fixed asset details for asset abc-def",
+]
+
+[[method]]
+name    = "fixed_asset_set"
+summary = "Create or update a `FixedAsset` (upsert)"
+purposes = [
+  "create a new fixed asset 'Server'",
+  "can I update the cost of asset 'FA-001'?",
+  "the salvage value of asset 'FA-002' is wrong",
+  "I need to change the depreciation method of asset 'FA-003'",
+  "upsert fixed asset with code 'FA-2026-008'",
+]
+
+[[method]]
+name    = "fixed_asset_delete"
+summary = "Delete a `FixedAsset` by SmartID"
+purposes = [
+  "remove the fixed asset with sid 'fa-old'",
+  "can I delete the asset 'FA-001'?",
+  "the asset 'FA-002' is disposed and should be removed",
+  "I need to delete the test fixed asset",
+  "delete fixed asset sid 'disposed-asset'",
+]
+
+[[method]]
+name    = "fixed_asset_list"
+summary = "Return an **array of strings, each a `FixedAsset` SmartID (sid)**"
+purposes = [
+  "List fixed asset sids",
+  "What fixed asset IDs are in the system?",
+  "I cannot see any fixed asset references",
+  "Need the list of fixed asset identifiers",
+  "Get fixed asset sids for batch export",
+]
+
+[[method]]
+name    = "fixed_asset_list_full"
+summary = "Return every `FixedAsset` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all fixed asset details",
+  "Can you give me every fixed asset record?",
+  "I want to see all fixed assets with every field populated",
+  "Fetch complete fixed asset records",
+  "Export full fixed asset records for backup",
+]
+
+[[method]]
+name    = "fixed_asset_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if fixed asset with code FA-123 exists",
+  "Does fixed asset FA-456 exist in the system?",
+  "verify that a fixed asset with a given identifier is present before proceeding",
+  "Is fixed asset FA-789 still in the system?",
+  "Test existence of fixed asset sid abc123",
+]
+
+[[method]]
+name    = "fixed_asset_find"
+summary = "Filter `FixedAsset` rows by field value"
+purposes = [
+  "Find fixed assets by category",
+  "Which fixed assets are in the computer equipment category?",
+  "I cannot filter fixed assets by status",
+  "Search for fixed assets with code prefix FA-",
+  "Filter fixed assets active true and category Vehicles",
+]
+
+[[method]]
+name    = "fixed_asset_page"
+summary = "One WINDOW of `FixedAsset` SmartIDs"
+purposes = [
+  "Show first page of fixed assets, limit 50",
+  "How many fixed assets on next page?",
+  "Too many fixed assets to load at once",
+  "Page through fixed assets with offset 100",
+  "List fixed asset IDs from book BE01, first 50",
+]
+
+[[method]]
+name    = "fixed_asset_page_full"
+summary = "One WINDOW of `FixedAsset` rows, hydrated"
+purposes = [
+  "Display page 2 of fixed assets with all fields",
+  "Could I see the next page of full fixed asset records?",
+  "I need the full fixed asset details in the page results",
+  "Fetch the complete fixed asset details for the next 200",
+  "Load the next chunk of fixed asset records with all columns",
+]
+
+[[method]]
+name    = "journal_get"
+summary = "Load a single `Journal` by SmartID"
+purposes = [
+  "get the journal details for the sales journal",
+  "What are the details of journal VEN?",
+  "Can you fetch the journal configuration for the bank journal?",
+  "Retrieve journal configuration for editing",
+  "look up the journal configuration for journal code VEN",
+]
+
+[[method]]
+name    = "journal_set"
+summary = "Create or update a `Journal` (upsert)"
+purposes = [
+  "Create a new journal named Sales",
+  "How do I update an existing journal?",
+  "I tried to change the journal prefix but it won't save",
+  "Save the journal with updated next number",
+  "Add a new journal for petty cash",
+]
+
+[[method]]
+name    = "journal_delete"
+summary = "Delete a `Journal` by SmartID"
+purposes = [
+  "Remove the journal with sid J-005",
+  "Can I delete a journal that has entries?",
+  "The journal is no longer needed but I cannot remove it",
+  "Permanently delete journal code OLD",
+  "Delete journal sid from the database",
+]
+
+[[method]]
+name    = "journal_list"
+summary = "Return an **array of strings, each a `Journal` SmartID (sid)**"
+purposes = [
+  "List all journal sids",
+  "What journals are available in this book?",
+  "I cannot find the list of journals",
+  "Get the list of journal IDs",
+  "Fetch journal sids for reporting",
+]
+
+[[method]]
+name    = "journal_list_full"
+summary = "Return every `Journal` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display all journal records",
+  "Could you show all journals?",
+  "The list lacks full journal data",
+  "Retrieve full journal list with codes and names",
+  "Export all journals to JSON",
+]
+
+[[method]]
+name    = "journal_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if journal with code SALES exists",
+  "Does journal PUR exist in the system?",
+  "verify that the sales journal still exists in the system",
+  "Is there a journal with code CASH?",
+  "test if the journal for purchases is present",
+]
+
+[[method]]
+name    = "journal_find"
+summary = "Filter `Journal` rows by field value"
+purposes = [
+  "Find journals by kind bank",
+  "Which journals are of kind sales?",
+  "I can't filter journals by book",
+  "Search for journals with code prefix VEN",
+  "Filter journals active=true in book sid X",
+]
+
+[[method]]
+name    = "journal_page"
+summary = "One WINDOW of `Journal` SmartIDs"
+purposes = [
+  "List the first 50 journal identifiers",
+  "I need the next set of journal identifiers",
+  "there are too many journals to load all at once, I need them in pages",
+  "filter journals for the Main book and show them page by page",
+]
+
+[[method]]
+name    = "journal_page_full"
+summary = "One WINDOW of `Journal` rows, hydrated"
+purposes = [
+  "I need the third batch of journals with all columns",
+  "filter journals by kind general and show them in pages",
+  "load journal page full with a limit of 100 and order by code",
+  "Load journal page full, order by name",
+]
+
+[[method]]
+name    = "journal_entry_get"
+summary = "Load a single `JournalEntry` by SmartID"
+purposes = [
+  "Get journal entry with number JE-2026-001",
+  "Describe journal entry E-123",
+  "I cannot load the full journal entry details",
+  "Retrieve a specific journal entry by sid",
+  "Pull journal entry sid for invoice inv-456",
+]
+
+[[method]]
+name    = "journal_entry_set"
+summary = "Create or update a `JournalEntry` (upsert)"
+purposes = [
+  "Add a new draft journal entry",
+  "Can I update a journal entry?",
+  "Save the draft journal entry again after fixing validation errors",
+  "Save journal entry with debit and credit lines",
+  "Upsert journal entry for opening balance",
+]
+
+[[method]]
+name    = "journal_entry_delete"
+summary = "Delete a `JournalEntry` by SmartID"
+purposes = [
+  "Delete the draft journal entry with sid D-001",
+  "Can I remove a posted journal entry?",
+  "The journal entry won't delete because it's posted",
+  "Remove an unwanted journal entry",
+  "Erase the journal entry that was posted by accident",
+]
+
+[[method]]
+name    = "journal_entry_list"
+summary = "Return an **array of strings, each a `JournalEntry` SmartID (sid)**"
+purposes = [
+  "Give me all journal entry sids for the whole book",
+  "What journal entries exist in this period?",
+  "Why are no journal entries returned for this book?",
+  "I require journal entry sids",
+  "Obtain journal entry sids for period 2026-03",
+]
+
+[[method]]
+name    = "journal_entry_list_full"
+summary = "Return every `JournalEntry` **fully hydrated** (the whole object each)"
+purposes = [
+  "Output all journal entries with full details",
+  "Could you list all journal entries fully?",
+  "I need all journal entry objects for the audit trail",
+  "Get complete journal entries",
+  "Download all journal entries for backup",
+]
+
+[[method]]
+name    = "journal_entry_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check whether a specific journal entry number is valid",
+  "Is there a journal entry with reference INV-456 in the system?",
+  "The system says a journal entry is missing, verify it",
+  "Before attaching a document, confirm the journal entry is real",
+  "Probe journal entry sid for validity",
+]
+
+[[method]]
+name    = "journal_entry_find"
+summary = "Filter `JournalEntry` rows by field value"
+purposes = [
+  "find journal entries that have status draft in period 2026-04",
+  "Show me all journal entries for period 2026-03",
+  "Unable to filter journal entries by source",
+  "Look up journal entries with reference ABC",
+  "Filter journal entries by partner sid X",
+]
+
+[[method]]
+name    = "journal_entry_page"
+summary = "One WINDOW of `JournalEntry` SmartIDs"
+purposes = [
+  "Get the opening page of journal entries with a limit of 50",
+  "How many journal entries on next page?",
+  "paginate through journal entries with a filter on source manual",
+  "Skip the first 50 journal entries and show the next batch",
+  "Get a filtered batch of journal entry IDs",
+]
+
+[[method]]
+name    = "journal_entry_page_full"
+summary = "One WINDOW of `JournalEntry` rows, hydrated"
+purposes = [
+  "Display page 3 of journal entries with all fields",
+  "Show me the next set of journal entries with all line details",
+  "Load the complete journal entry rows for the next window",
+  "Get a page of complete journal entries",
+  "Get a batch of journal entries with all their lines for the audit",
+]
+
+[[method]]
+name    = "partner_get"
+summary = "Load a single `Partner` by SmartID"
+purposes = [
+  "Show me the details for partner ID 123, including payment terms",
+  "I need the payment terms for partner xyz",
+  "Get the partner's default accounts for matching payments",
+]
+
+[[method]]
+name    = "partner_set"
+summary = "Create or update a `Partner` (upsert)"
+purposes = [
+  "change the payment days for vendor 456 to 45",
+  "create a new supplier record for TechWorld",
+]
+
+[[method]]
+name    = "partner_delete"
+summary = "Delete a `Partner` by SmartID"
+purposes = [
+  "Delete the partner record that is no longer doing business with us",
+  "Purge a partner that was never used in any transaction",
+  "this partner is a duplicate, need to purge it",
+  "Remove all partners that are marked as inactive for over a year",
+  "Eliminate the partner named Old Supplier Inc",
+]
+
+[[method]]
+name    = "partner_list"
+summary = "Return an **array of strings, each a `Partner` SmartID (sid)**"
+purposes = [
+  "list all partners in the accounting book",
+  "Give me the count of all partners in the system",
+  "Retrieve all partner references for integration",
+]
+
+[[method]]
+name    = "partner_list_full"
+summary = "Return every `Partner` **fully hydrated** (the whole object each)"
+purposes = [
+  "give me all partners with their full data",
+  "Extract the full partner database into a report",
+  "I need all partner names and roles at once",
+  "pull the full partner list for a report",
+  "Get every partner from the main book for consolidation",
+]
+
+[[method]]
+name    = "partner_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Does partner 005 exist in the system?",
+  "Check if partner ID 'xyz' is registered",
+  "check if partner 005 exists before assigning it",
+  "Confirm the customer exists as a partner before invoicing",
+  "Probe the database for a partner with ID 002",
+]
+
+[[method]]
+name    = "partner_find"
+summary = "Filter `Partner` rows by field value"
+purposes = [
+  "find partners with role 'customer' in book BE01",
+  "Search for a partner by the name 'Globex'",
+  "Get partners with country code BE",
+  "List partners whose tax ID starts with DE",
+]
+
+[[method]]
+name    = "partner_page"
+summary = "One WINDOW of `Partner` SmartIDs"
+purposes = [
+  "can I paginate through partners 100 at a time?",
+  "break the partner list into pages of 50 for easier loading",
+  "Navigate partner pages using an offset of 100 and limit 30",
+]
+
+[[method]]
+name    = "partner_page_full"
+summary = "One WINDOW of `Partner` rows, hydrated"
+purposes = [
+  "how do I get a batch of partner objects?",
+  "Fetch partner details in smaller batches to improve performance",
+  "retrieve 20 partners at a time with all fields",
+  "get a filtered page of partners that are active",
+]
+
+[[method]]
+name    = "reconciliation_get"
+summary = "Load a single `Reconciliation` by SmartID"
+purposes = [
+  "Display the matched items for reconciliation number 123",
+  "what lines are matched in this reconciliation?",
+  "I need to see the details of a specific reconciliation",
+  "get the reconciliation data for audit",
+  "Pull the reconciliation details for audit trail",
+]
+
+[[method]]
+name    = "reconciliation_set"
+summary = "Create or update a `Reconciliation` (upsert)"
+purposes = [
+  "can I update the amount on an existing reconciliation?",
+  "the reconciliation has wrong items, need to correct it",
+  "Create a reconciliation for these two entries",
+  "Save a new reconciliation linking two ledger lines",
+]
+
+[[method]]
+name    = "reconciliation_delete"
+summary = "Delete a `Reconciliation` by SmartID"
+purposes = [
+  "Remove a reconciliation that was incorrectly applied",
+  "can I undo a reconciliation permanently?",
+  "this reconciliation was created by mistake, remove it",
+  "Undo a reconciliation that was done by mistake",
+  "Erase the reconciliation between account 4000 and supplier XYZ",
+]
+
+[[method]]
+name    = "reconciliation_list"
+summary = "Return an **array of strings, each a `Reconciliation` SmartID (sid)**"
+purposes = [
+  "list all reconciliations in this book",
+  "how many reconciliations have been done?",
+  "I need a quick index of all reconciliation IDs",
+  "Fetch all reconciliation identifiers",
+  "Can you output all reconciliation IDs so I can feed them into another tool",
+]
+
+[[method]]
+name    = "reconciliation_list_full"
+summary = "Return every `Reconciliation` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all reconciliations including those still open with full info",
+  "can I export all reconciliations?",
+  "I need to examine the full set of reconciliations for any errors",
+  "pull full reconciliation data for analysis",
+  "Export all reconciliations with full details",
+]
+
+[[method]]
+name    = "reconciliation_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "I need to confirm that reconciliation number R123 is still in the system",
+  "The reconciliation record I was working on seems to be missing can you check if it is still there",
+  "Check if reconciliation R123 still exists",
+  "verify a reconciliation ID before proceeding",
+  "Confirm the reconciliation ID from the report is valid",
+]
+
+[[method]]
+name    = "reconciliation_find"
+summary = "Filter `Reconciliation` rows by field value"
+purposes = [
+  "I need all reconciliations that involve the trade receivables account",
+  "Show me all reconciliations for supplier Acme Corp",
+  "Look up reconciliations involving partner XYZ",
+  "search reconciliations by partner or account",
+  "Get reconciliations for AR account in US book",
+]
+
+[[method]]
+name    = "reconciliation_page"
+summary = "One WINDOW of `Reconciliation` SmartIDs"
+purposes = [
+  "show me the first 50 reconciliations",
+  "can I paginate through reconciliation IDs?",
+  "the reconciliation list is huge, need to browse in pages",
+  "My program needs to fetch reconciliations gradually to avoid timeouts give me the first page of IDs",
+  "Give me the first batch of reconciliation IDs I will ask for more as needed",
+]
+
+[[method]]
+name    = "reconciliation_page_full"
+summary = "One WINDOW of `Reconciliation` rows, hydrated"
+purposes = [
+  "give me a page of full reconciliation objects",
+  "how do I get a batch of reconciliations with details?",
+  "loading all reconciliations is too heavy, need paged details",
+  "retrieve 20 reconciliations at a time with all fields",
+  "I need a page of full reconciliations that involve a specific supplier",
+]
+
+[[method]]
+name    = "tax_code_get"
+summary = "Load a single `TaxCode` by SmartID"
+purposes = [
+  "show me the tax code with code V21",
+  "what is the rate for tax code V0-ICL?",
+  "I need the tax code details for a purchase invoice",
+  "get the tax code configuration for validation",
+  "Find the tax code applicable to CA sales",
+]
+
+[[method]]
+name    = "tax_code_set"
+summary = "Create or update a `TaxCode` (upsert)"
+purposes = [
+  "I need to change the rate of an existing tax code because the government updated it",
+  "can I add a new sales tax code for California?",
+  "I want to add a jurisdiction to an existing tax code to meet compliance",
+  "create a new use tax code with 0% deductible",
+  "San Francisco requires a sales tax code at 8.5 percent",
+]
+
+[[method]]
+name    = "tax_code_delete"
+summary = "Delete a `TaxCode` by SmartID"
+purposes = [
+  "remove the tax code with code V0-ICL",
+  "can I delete an unused tax code?",
+  "this tax code is obsolete, needs to be purged",
+  "clean up old tax codes no longer used",
+  "I want to delete the tax code that was mistakenly created for a different country",
+]
+
+[[method]]
+name    = "tax_code_list"
+summary = "Return an **array of strings, each a `TaxCode` SmartID (sid)**"
+purposes = [
+  "list all tax codes in the book",
+  "how many tax codes are active?",
+  "I need a quick list of tax code IDs for reference",
+  "Which tax codes are available before assigning them to products?",
+  "Show me all the tax codes in the main company book",
+]
+
+[[method]]
+name    = "tax_code_list_full"
+summary = "Return every `TaxCode` **fully hydrated** (the whole object each)"
+purposes = [
+  "give me all tax codes with their rates",
+  "can I export every tax code definition?",
+  "I need the full tax code table for compliance",
+  "pull all tax codes with scope and jurisdiction",
+  "Export every tax code definition for the US subsidiary",
+]
+
+[[method]]
+name    = "tax_code_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "I need to confirm that tax code V0-ICL is still in the system before I use it on an invoice",
+  "The tax code I want to use is not showing up in the dropdown is it still in the database",
+  "Verify that the tax code ID is still valid in the database",
+  "verify a tax code exists before assigning it",
+  "Please verify that the tax code with code EXEMPT exists in our records",
+]
+
+[[method]]
+name    = "tax_code_find"
+summary = "Filter `TaxCode` rows by field value"
+purposes = [
+  "Find tax codes with kind vat",
+  "Where can I look up a tax code by code name?",
+  "The search for tax codes returned no results",
+  "I need a list of all active sales tax codes",
+  "Find all active tax codes that apply to sales",
+]
+
+[[method]]
+name    = "tax_code_page"
+summary = "One WINDOW of `TaxCode` SmartIDs"
+purposes = [
+  "Show me the first page of tax codes",
+  "Can I paginate through tax codes?",
+  "I need to see tax codes one page at a time to avoid memory issues",
+  "Browse tax codes in batches of 50",
+  "Page through tax codes with limit 20",
+]
+
+[[method]]
+name    = "tax_code_page_full"
+summary = "One WINDOW of `TaxCode` rows, hydrated"
+purposes = [
+  "Give me a page of tax codes with all details",
+  "How do I get a paginated list of full tax code objects?",
+  "The tax code page full returned incomplete data",
+  "I want to retrieve a batch of tax codes with all their fields for offline analysis",
+  "Give me the initial set of tax codes with complete details for review",
+]
+
+[[method]]
+name    = "tax_return_get"
+summary = "Load a single `TaxReturn` by SmartID"
+purposes = [
+  "I need to see the details of the tax return that was filed last month",
+  "The filed tax return for April shows a different total than my records I need to inspect it",
+  "Review the line items on the draft tax return before filing",
+  "Retrieve the draft tax return saved last week",
+]
+
+[[method]]
+name    = "tax_return_set"
+summary = "Create or update a `TaxReturn` (upsert)"
+purposes = [
+  "How do I update the status of a tax return to filed?",
+  "The tax return set failed because the period overlaps",
+  "Mark the VAT return as filed on time",
+  "Set tax return with kind vat and status filed",
+]
+
+[[method]]
+name    = "tax_return_delete"
+summary = "Delete a `TaxReturn` by SmartID"
+purposes = [
+  "Delete a draft tax return for Q2",
+  "How do I remove a tax return I haven't filed yet?",
+  "The tax return delete failed because it's already filed",
+  "I need to discard a computed tax return that has errors",
+  "Remove the tax return that was mistakenly created for the wrong period",
+]
+
+[[method]]
+name    = "tax_return_list"
+summary = "Return an **array of strings, each a `TaxReturn` SmartID (sid)**"
+purposes = [
+  "List all tax returns for this book",
+  "I need to see a summary of all tax returns filed this year",
+  "The tax return list is empty but we have filed returns",
+  "List all tax returns ever created for this book",
+  "Give me the IDs of every tax return we have on record",
+]
+
+[[method]]
+name    = "tax_return_list_full"
+summary = "Return every `TaxReturn` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me all tax returns with full details",
+  "Can I get every tax return object at once?",
+  "Download all tax return objects for compliance software ingestion",
+  "List full tax returns for book main",
+]
+
+[[method]]
+name    = "tax_return_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a tax return for Q1 2025 exists",
+  "Is there a tax return already created for this period?",
+  "The existence check returned false but I know I filed one",
+  "I need to verify whether a tax return was computed before creating a new one",
+  "Exists tax return for book main kind vat period 2025-Q1",
+]
+
+[[method]]
+name    = "tax_return_find"
+summary = "Filter `TaxReturn` rows by field value"
+purposes = [
+  "Find all tax returns with status filed",
+  "I need to find all tax returns that are still in draft status for the current fiscal year",
+  "The search for tax returns returned too many results",
+  "Show me all tax returns that have a status of filed for the year 2025",
+  "Search for use tax returns filed in California",
+]
+
+[[method]]
+name    = "tax_return_page"
+summary = "One WINDOW of `TaxReturn` SmartIDs"
+purposes = [
+  "Show me tax returns page by page",
+  "How do I browse tax returns in chunks?",
+  "I need to view tax returns in small batches because the system is slow",
+  "Paginate through filed tax returns",
+  "Page tax returns with limit 30",
+]
+
+[[method]]
+name    = "tax_return_page_full"
+summary = "One WINDOW of `TaxReturn` rows, hydrated"
+purposes = [
+  "Give me a page of tax returns with all data",
+  "Can I get a paginated list of full tax return objects?",
+  "The page of tax returns returned empty but there should be records",
+  "I want to retrieve complete tax return records in chunks of 10 for offline processing",
+  "Give me the first 25 complete tax return records for analysis",
+]
+
+[[method]]
+name    = "accounting_ping"
+summary = "Liveness probe"
+purposes = [
+  "Check if the accounting service is alive",
+  "I want to test if the accounting module is reachable before I start my daily tasks",
+  "Is the accounting service responding? The ping returned no output",
+  "Verify the accounting service is online before generating reports",
+  "Please tell me if the accounting service is running so I can proceed with data entry",
+]
+
+[[method]]
+name    = "book_setup"
+summary = "Seed chart, journals, and tax codes from template"
+purposes = [
+  "Initialize a new accounting book using the BE PCMN chart template",
+  "How do I seed a book with default accounts and tax codes?",
+  "Book setup rejected the unknown chart template",
+  "I need to initialize a US GAAP book for a new company",
+  "Create an IFRS book for the Canadian branch",
+]
+
+[[method]]
+name    = "account_save"
+summary = "Upsert account"
+purposes = [
+  "The account code 4000 is already taken when I try to save",
+  "Save account with code 6000 and kind expense",
+]
+
+[[method]]
+name    = "account_remove"
+summary = "Delete account only if unreferenced"
+purposes = [
+  "I want to remove an old account that was never used",
+  "Delete the account that was accidentally created",
+  "Remove the account that has zero transactions",
+  "Eliminate the header account that is no longer part of the chart",
+  "Delete the account with code 9999 from our chart of accounts",
+]
+
+[[method]]
+name    = "tax_code_save"
+summary = "Upsert tax code"
+purposes = [
+  "I need to create a withholding tax code for contractor payments",
+  "Can I update the rate of an existing tax code?",
+  "save a tax code with code V21 and rate 21",
+  "Add a California sales tax code to the chart",
+  "Save tax code with code CA-SF and rate 8.5",
+]
+
+[[method]]
+name    = "tax_code_remove"
+summary = "Delete tax code only if unused"
+purposes = [
+  "Delete tax code V21",
+  "How do I remove a tax code that is no longer used?",
+  "The tax code I tried to delete is still referenced by accounts",
+  "I need to clean up old VAT codes",
+  "Remove tax code sid tax456",
+]
+
+[[method]]
+name    = "entry_save"
+summary = 'Create or update draft entry ("" sid=create)'
+purposes = [
+  "Create a new draft journal entry for March rent",
+  "Store a draft entry for the bank fee accrual",
+  "The entry save failed because the journal is inactive",
+  "Hold a draft entry for the audit adjustment",
+  "Save entry with journal sid jrnl456 and lines",
+]
+
+[[method]]
+name    = "entry_discard"
+summary = "Delete draft entry only"
+purposes = [
+  "Delete this draft journal entry",
+  "How do I discard an unsaved entry?",
+  "Erase the draft entry for the salary correction",
+  "I need to remove a draft entry I created by mistake",
+  "Discard entry sid draft456",
+]
+
+[[method]]
+name    = "entry_check"
+summary = "Validate entry before posting"
+purposes = [
+  "Validate this journal entry before posting",
+  "Validate the draft inventory adjustment entry before posting",
+  "check if the draft entry for the bank transfer is postable",
+  "I want to make sure the entry is postable before finalizing",
+  "validate that the inventory adjustment entry balances",
+]
+
+[[method]]
+name    = "entry_post"
+summary = "Validates, numbers, stamps period/grids, freezes"
+purposes = [
+  "Finalize the draft payroll expense entry by posting it",
+  "Convert the draft depreciation entry into a posted journal entry",
+  "Post the draft entry identified as draft-456",
+]
+
+[[method]]
+name    = "entry_reverse"
+summary = "Posts mirror entry"
+purposes = [
+  "Reverse journal entry JV-2025-050",
+  "How do I create a reversing entry for a posted mistake?",
+  "The entry I tried to reverse was already reversed",
+  "I need to cancel a posted entry and record the correction",
+  "Create a reversing entry for the incorrect journal entry posted last week",
+]
+
+[[method]]
+name    = "fiscal_year_open"
+summary = "Open fiscal year with monthly periods"
+purposes = [
+  "Open a new fiscal year 2027",
+  "How do I start a fiscal year with monthly periods?",
+  "The fiscal year open failed because FY2026 is already open",
+  "Open fiscal year FY2027 to enable posting for the new year",
+  "Start the new fiscal year 2027 for the main book",
+]
+
+[[method]]
+name    = "period_lock"
+summary = "Lock period against further postings"
+purposes = [
+  "Lock the March 2025 period so no more entries can be posted",
+  "Why is the 2025-03 period rejecting my journal entry",
+  "The system says period is locked when I try to post an entry",
+  "My goal is to stop anyone from adding entries to last month's period",
+  "Secure the April 2025 period during year-end closure",
+]
+
+[[method]]
+name    = "period_unlock"
+summary = "Unlock period in an open year only"
+purposes = [
+  "Unlock the 2025-03 period so I can post corrections",
+  "What's the way to reopen a locked period to add an entry",
+  "The period is locked and I need to post a late invoice",
+  "I want to enable posting to the locked March period again",
+  "Reopen the February 2025 period to allow correction postings",
+]
+
+[[method]]
+name    = "fiscal_year_close"
+summary = "Posts closing entry, locks all periods"
+purposes = [
+  "Close fiscal year 2026 now and generate the closing entry",
+  "Is the fiscal year ready to be closed after all entries are posted",
+  "The year-end closing entry hasn't been posted yet for FY2026",
+  "Finish the 2026 fiscal year and post the closing entry",
+  "At year-end close, close FY2026 for ACME US GAAP book",
+]
+
+[[method]]
+name    = "reconciliation_make"
+summary = "Match open debit/credit lines on a reconcile account"
+purposes = [
+  "Match the open debit and credit lines on account 4000",
+  "Tell me how to match two open items on a reconcile account",
+  "Link the payment entry to the invoice line on account 4000",
+  "Settle the open receivable line from entry sid entry-001 with the payment entry",
+  "Reconcile the open items for account 4000 in the nightly batch",
+]
+
+[[method]]
+name    = "reconciliation_undo"
+summary = "Undo match"
+purposes = [
+  "Undo the reconciliation for account 4000 lines",
+  "Is it possible to reverse a reconciliation that was done by mistake",
+  "The reconciliation matched the wrong debit and credit lines",
+  "Unmatch the two lines that were incorrectly reconciled last month",
+  "Undo the reconciliation rec-789 that was applied incorrectly",
+]
+
+[[method]]
+name    = "bank_statement_post"
+summary = "Posts lines with account & no entry"
+purposes = [
+  "Post the unreconciled lines from the bank statement to the ledger",
+  "post the unreconciled lines from bank statement to the ledger",
+  "Bank statement lines are stuck as unreconciled and not posted",
+  "Record last month's bank transactions from the statement into the ledger",
+  "During month-end, post bank statement BNK-2025-01 for checking",
+]
+
+[[method]]
+name    = "asset_depreciate"
+summary = "Post depreciation entries up to date"
+purposes = [
+  "Run depreciation for all fixed assets up to the end of this month",
+  "When was the last depreciation entry posted for asset FA-001",
+  "The accumulated depreciation on asset FA-001 hasn't been updated",
+  "My aim is to record the monthly depreciation expense for all assets",
+  "Depreciate all assets until 2025-03-31 for the main book",
+]
+
+[[method]]
+name    = "tax_return_compute"
+summary = "Compute tax return grid totals from posted entries"
+purposes = [
+  "Calculate the VAT return for Q1 2025",
+  "Determine the sales tax due for Q2 from the posted entries",
+  "Recalculate the VAT return grid totals because the amounts seem off",
+  "I require the computed VAT figures before filing",
+  "Compute tax return for period 2025-Q1 for ACME BE",
+]
+
+[[method]]
+name    = "tax_return_settle"
+summary = "Post settlement (and optional payment) entry once"
+purposes = [
+  "Post the tax settlement entry for the Q1 VAT return",
+  "Can I now book the tax payment after filing the return",
+  "The settlement entry is missing even though the return is filed",
+  "Record the tax settlement payment for the filed return",
+  "Settle return tax-789 with payment for book ACME",
+]
+
+[[method]]
+name    = "report_trial_balance"
+summary = "Per-account opening, debit, credit, closing balances for period"
+purposes = [
+  "Run a trial balance for the period January to March 2025",
+  "Display the trial balance for account 1200 for the period ending March",
+  "The trial balance doesn't balance between debits and credits",
+  "Show the account balances as of February 28",
+  "Get the trial balance for the ACME book for the first quarter",
+]
+
+[[method]]
+name    = "report_balance_sheet"
+summary = "Balance sheet statement with natural-sign totals at req.to"
+purposes = [
+  "Generate the balance sheet as of March 31, 2025",
+  "Report the total equity figure from the balance sheet",
+  "Generate the statement of financial position for 2025 annual report",
+  "Prepare the financial position report for ACME book as of March 31",
+]
+
+[[method]]
+name    = "report_profit_loss"
+summary = "Income statement (revenue, expense, net result) for period"
+purposes = [
+  "Show the profit and loss statement for Q1 2025",
+  "What's the net profit for the last quarter",
+  "The income statement for January shows a net loss, I need to verify",
+  "I want the income statement for the board meeting",
+  "Fetch the income statement for ACME book for Q1",
+]
+
+[[method]]
+name    = "report_ledger"
+summary = "Chronological posted lines with running balance per account/partner"
+purposes = [
+  "Print the general ledger for account 4000 from January to March",
+  "Show the detailed ledger for account 1200 during March 2025",
+  "The ledger for account 2000 is missing February entries",
+  "I need a detailed audit trail for account 4000",
+  "Ledger report for ACME account 4000 from 2025-01-01 to 2025-03-31",
+]
+
+[[method]]
+name    = "report_open_items"
+summary = "Unsettled receivable/payable lines"
+purposes = [
+  "Show me the open items for supplier XYZ on account 2000 that are due this week",
+  "Find open items where the invoice is more than 60 days overdue",
+  "The aging report shows a high overdue amount for customer X",
+  "Find all open items on account 4000 as of March 31",
+  "Generate the open items list for ACME book for account 4000 at quarter end",
+]
+
+[[method]]
+name    = "report_monthly"
+summary = "Monthly revenue, expense, net result, and cash change breakdown"
+purposes = [
+  "Show the monthly financial summary for the last six months",
+  "I want the monthly net profit and cash change for the fiscal year 2025",
+  "I require the month-by-month breakdown of revenue and expenses",
+  "Give me the monthly revenue and cash change for the ACME book from April to September",
+]
+
+[[method]]
+name    = "report_cash_flow"
+summary = "Direct-method cash flow by operating, investing, financing sections"
+purposes = [
+  "Generate a cash flow statement for Q1 2025",
+  "What's the operating cash flow for the year",
+  "The cash flow shows a large financing outflow but no investing",
+  "Analyze the movement of cash in Q1 to understand the decrease despite profit",
+  "Create the statement of cash flows for ACME book Q1",
+]
+
+[[method]]
+name    = "report_runway"
+summary = "Cash runway months from trailing average monthly burn"
+purposes = [
+  "Calculate how many months of cash we have left",
+  "What is our cash runway based on the last three months",
+  "Our cash balance is dropping fast, I need to know how long it will last",
+  "I'm after the cash runway projection for the board",
+  "Calculate the cash runway for the ACME book using the last six months of data",
+]
+
+[[method]]
+name    = "report_budget_vs_actual"
+summary = "Cost-center planned vs actual expenses"
+purposes = [
+  "Review the budget versus actual for the R&D cost center",
+  "Assess the budget compliance for all cost centers this quarter",
+  "The marketing cost center exceeded its monthly budget, I need the variance report",
+  "Generate the budget variance analysis for every cost center in the company",
+  "I need the budget variance for the sales department in February",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Save the complete accounting dataset to /backup/accounting",
+  "How can I create a backup of the entire accounting domain",
+  "Back up the accounting domain before the migration to the new server",
+  "My plan is to dump all accounting objects to files for safekeeping",
+  "Archive the accounting domain data to the backup directory every night",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Import the initial accounting configuration from the corpus folder",
+  "Re-import the accounting tax codes from the corpus after a mistake",
+  "Set up the accounting domain from scratch using the corpus template",
+  "Populate the accounting domain with the default chart of accounts from the template",
+  "Load the accounting backup from the April 1st corpus into the system",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Converge the accounting domain on the corpus data now",
+  "Bring the accounting domain in line with the master corpus after manual edits",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "What accounts and tax codes would the accounting corpus create if applied?",
+  "Which existing accounts or tax codes would be removed by the accounting corpus?",
+  "List all accounting records that would be modified by the corpus",
+]

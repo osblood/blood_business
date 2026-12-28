@@ -1,0 +1,21 @@
+# hero_business.crm — Campaign
+
+CampaignKind = "email" | "event" | "webinar" | "ads" | "social" | "referral" | "content" | "other"
+
+# Execution lifecycle state of a marketing Campaign.
+CampaignStatus = "planned" | "active" | "completed" | "cancelled"
+
+# Campaign [rootobject]
+Campaign = {
+  name:              str @nonblank @index
+  kind:              CampaignKind
+  status:            CampaignStatus @index
+  start_date?:       otime
+  end_date?:         otime
+  budget?:           ocur
+  actual_cost?:      ocur
+  expected_revenue?: ocur
+  owner_sid:         str @index @ref(Person)   # ""=unassigned
+  description:       str
+  tags:              [str]
+}

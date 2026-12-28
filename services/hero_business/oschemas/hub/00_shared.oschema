@@ -1,0 +1,19 @@
+# hero_business.hub — value types shared by every domain
+
+# every kind search, timelines and segments can name
+ItemKind = "person" | "company" | "affiliation" | "interaction" | "deal" | "instrument" | "contract" | "transaction" | "segment" | "note"
+
+# a pointer used in RPC inputs and computed views only; stored rows use typed *_sids @ref fields
+ItemRef = {
+  kind: ItemKind
+  sid:  str
+}
+
+# seen from us: inbound=they reached us
+Direction = "inbound" | "outbound"
+
+# planner=Planner project sid | communicator=conversation id | foundry=repo path | url=web link
+LinkTarget = "planner" | "communicator" | "foundry" | "url"
+
+# Entity type grouped by a saved hub Segment.
+SegmentKind = "person" | "company" | "deal"

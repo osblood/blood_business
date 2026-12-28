@@ -1,0 +1,24 @@
+# hero_business.capital — enums
+
+InstrumentKind = "equity" | "loan" | "convertible" | "safe" | "grant" | "warrant" | "options"
+
+# open=taking commitments | converted=became equity, see converted_sid
+InstrumentState = "draft" | "open" | "active" | "converted" | "repaid" | "written_off" | "expired"
+
+# Debt principal/interest repayment schedule cadence (bullet=lump sum at maturity).
+Repayment = "bullet" | "monthly" | "quarterly" | "yearly"
+
+# Lifecycle state of a capital Contract.
+ContractState = "draft" | "signed" | "active" | "completed" | "terminated" | "disputed"
+
+# Signature and activation state of a ContractVersion.
+ContractVersionState = "draft" | "out_for_signature" | "signed" | "superseded"
+
+# conversion, writeoff: no cash moves
+TxKind = "investment" | "repayment" | "interest" | "dividend" | "fee" | "conversion" | "exit" | "writeoff"
+
+# to_issuer=holder pays the issuer | to_holder=issuer pays the holder
+Flow = "to_issuer" | "to_holder"
+
+# Supported bank statement file format for capital bank matching.
+BankFormat = "csv" | "camt053"

@@ -1,0 +1,14 @@
+# hero_business.hub — custom RPCs
+
+service HubService {
+  version:     "0.2.0"
+  description: "Search over every record, timelines and links of a record, segments and the dashboard."
+
+  hub_ping()                             -> str @readonly # liveness probe; returns "pong"
+  item_search(req: SearchReq)             -> [SearchHit]    @readonly                     # search across people, companies, deals, capital, and notes (admin)
+  item_timeline(item: ItemRef)            -> [TimelineRow]  @readonly                     # chronological activity timeline for one item, newest first (admin)
+  item_links(item: ItemRef)               -> [ExternalLink] @readonly                     # list external links attached to a given item (admin)
+  activity_recent(req: ActivityReq)       -> [TimelineRow]  @readonly                     # recent activity across the whole vault, newest first (admin)
+  segment_resolve(segment_sid: str)       -> [ItemRef]      @readonly                     # resolve a static or query segment into matching item refs (admin)
+  dashboard_get()                         -> Dashboard      @readonly                     # aggregate pipeline, capital, follow-up, and maturity KPIs (admin)
+}

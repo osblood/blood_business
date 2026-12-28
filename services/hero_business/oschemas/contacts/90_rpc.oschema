@@ -1,0 +1,28 @@
+# hero_business.contacts — custom RPCs (search, favorites, group membership)
+
+ContactsSearchReq = {
+  query:          str   # matches name, org, title, points; ""=all
+  favorites_only: bool
+  group_sid:      str   # ""=any
+}
+
+ContactFavoriteReq = {
+  contact_sid: str
+  favorite:    bool
+}
+
+GroupMembershipReq = {
+  group_sid:   str
+  contact_sid: str
+  member:      bool # true=add, false=remove
+}
+
+service ContactsService {
+  version:     "0.1.0"
+  description: "hero_business contacts — the company address book: contacts and groups, optionally linked to CRM people and companies."
+
+  contacts_ping()                                -> str @readonly # liveness probe; returns "pong"
+  contacts_search(req: ContactsSearchReq)        -> [Contact] error: Refused | Forbidden | NotFound @readonly # case-insensitive substring search across name, org, title, points; name-sorted
+  contact_set_favorite(req: ContactFavoriteReq)  -> Contact   error: Refused | Forbidden | NotFound              # set or clear favorite flag on a contact
+  group_set_membership(req: GroupMembershipReq)  -> Group     error: Refused | Forbidden | NotFound              # add or remove a contact from a group; idempotent
+}

@@ -1,0 +1,308 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "contacts"
+summary = "hero_business contacts — the company address book: contacts and groups, optionally linked to CRM people and companies."
+source_hash = "sha256:778f0d24a4b231c445b717908220e4d364c1105f9557db848d36d8f9a1e8e4a3"
+
+purposes = [
+  "Mark a contact as a favorite",
+  "Add a new contact for Jane Doe",
+  "Delete the group called old team",
+  "Export all contacts to a folder",
+  "How do I find a contact by email",
+  "Can I list all groups with their members",
+  "Which contacts are marked as favorites",
+  "I can't find the contact I just added",
+  "New contacts are not appearing in the list",
+  "Contacts are not showing up in search results",
+  "Look up the phone number for a contact",
+  "I need to remove a contact from the mailing group",
+  "Apply the new contact records from the sync folder",
+  "Synchronize group memberships from the backup",
+  "Ping contacts service",
+  "Seed contacts from backup",
+  "Apply the contact data from the backup directory",
+  "Plan the import of contacts from the new corpus",
+  "Export the contacts to a backup folder",
+  "Check the group exists before adding members",
+]
+
+[[method]]
+name    = "contact_get"
+summary = "Load a single `Contact` by SmartID"
+purposes = [
+  "Show the full details of contact sid 12345",
+  "What is the email address for contact sid def456",
+  "Retrieve the contact details for sid 12345",
+  "Look up the mailing address for contact sid 67890",
+  "Obtain the contact info for sid xyz789",
+]
+
+[[method]]
+name    = "contact_set"
+summary = "Create or update a `Contact` (upsert)"
+purposes = [
+  "Add a mailing address to the contact record for sid 333",
+  "Replace the avatar image for contact sid 777",
+  "Assign notes to contact sid 101",
+  "Set the birthday field for contact sid 222",
+]
+
+[[method]]
+name    = "contact_delete"
+summary = "Delete a `Contact` by SmartID"
+purposes = [
+  "Remove the contact sid abc123 from the system",
+  "Erase contact sid 333 from the system",
+  "Delete the duplicate contact sid 444",
+  "Remove the old contact sid 555",
+  "Delete contact sid def456 from the database",
+]
+
+[[method]]
+name    = "contact_list"
+summary = "Return an **array of strings, each a `Contact` SmartID (sid)**"
+purposes = [
+  "List all contact sids in the address book",
+  "Retrieve all contact sids from the system",
+  "Why is the contact sid list empty",
+  "Fetch all contact sids for an overview",
+  "Return the list of contact sids for processing",
+]
+
+[[method]]
+name    = "contact_list_full"
+summary = "Return every `Contact` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display every contact with all their attributes",
+  "Output the complete contact set including all fields",
+  "Fetch every contact with complete info for migration",
+  "Output the complete contact set for a report",
+  "Download the entire contact list with all fields populated",
+]
+
+[[method]]
+name    = "contact_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is contact sid 111 still in the contacts list?",
+  "Check if contact sid def456 exists",
+  "Why does the existence check for contact sid 222 return false after I created it?",
+  "Ensure contact sid ghi789 is present",
+  "Run an existence check on contact sid 999",
+]
+
+[[method]]
+name    = "contact_find"
+summary = "Filter `Contact` rows by field value"
+purposes = [
+  "Find contacts where last name is Smith",
+  "Filter contacts by company sid acme123",
+]
+
+[[method]]
+name    = "contact_page"
+summary = "One WINDOW of `Contact` SmartIDs"
+purposes = [
+  "Get the next window of contact sids",
+  "Request a window of contact SIDs with a defined size",
+  "Browse contacts in pages of 100 sids",
+  "I need a window of contact sids starting from offset 10",
+  "Get contact sid page with limit 50 and offset 100",
+]
+
+[[method]]
+name    = "contact_page_full"
+summary = "One WINDOW of `Contact` rows, hydrated"
+purposes = [
+  "Pull the third page of 30 contacts with all attributes for export",
+  "Retrieve a limited batch of fully detailed contacts",
+  "Split the full contact data into smaller pages",
+  "Fetch contacts in groups of complete records",
+  "Load the first 20 full contacts from the collection",
+]
+
+[[method]]
+name    = "group_get"
+summary = "Load a single `Group` by SmartID"
+purposes = [
+  "Show me the details of group sid grp123",
+  "Retrieve the metadata for the group called Marketing",
+  "What is the reason the group info for Marketing fails to appear",
+  "Display the full group object for sid grp456",
+  "Obtain the group info for sid 789",
+]
+
+[[method]]
+name    = "group_set"
+summary = "Create or update a `Group` (upsert)"
+purposes = [
+  "Create a group called 'Design' with a blue color and empty description",
+  "Update the color attribute for group sid 123",
+  "Modify the description for group sid 666 to 'For project Alpha'",
+  "Set the color of group sid 888 to 'green'",
+]
+
+[[method]]
+name    = "group_delete"
+summary = "Delete a `Group` by SmartID"
+purposes = [
+  "Delete group sid 111 that was created by mistake",
+  "Dispose of group sid 444",
+  "Remove the group sid 222 that has no members",
+  "Trash the obsolete group sid 666",
+  "Erase group sid 333 which is no longer needed",
+]
+
+[[method]]
+name    = "group_list"
+summary = "Return an **array of strings, each a `Group` SmartID (sid)**"
+purposes = [
+  "Enumerate all group identifiers",
+  "Can I get a list of all group IDs",
+  "Display all group identifiers to check if any exist",
+  "I need an index of all groups by their IDs",
+  "Provide the identifiers of all groups for the next operation",
+]
+
+[[method]]
+name    = "group_list_full"
+summary = "Return every `Group` **fully hydrated** (the whole object each)"
+purposes = [
+  "Present all groups with complete data",
+  "Fetch the complete group records including all attributes",
+  "Give me the complete group data",
+  "Generate a report of all groups",
+  "Obtain the complete group set with full details",
+]
+
+[[method]]
+name    = "group_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if group sid grp123 exists",
+  "Does group sid 789 exist",
+  "What prevents the group existence check from succeeding",
+  "Test group sid 333 existence",
+  "Existence check for group sid grp456",
+]
+
+[[method]]
+name    = "group_find"
+summary = "Filter `Group` rows by field value"
+purposes = [
+  "Find groups with the name containing sales",
+  "How do I filter groups by color",
+  "Query groups where name equals Engineering",
+  "Want to search for groups by their description",
+  "Search groups where name equals Support",
+]
+
+[[method]]
+name    = "group_page"
+summary = "One WINDOW of `Group` SmartIDs"
+purposes = [
+  "Load group sids in batches of 50 for processing",
+  "Obtain group sids with offset 200 and limit 100",
+  "Return only 100 group sids at a time, starting from the beginning",
+  "Give me group sids from offset 300 to 399",
+  "Request group sids with limit 30 at offset 0",
+]
+
+[[method]]
+name    = "group_page_full"
+summary = "One WINDOW of `Group` rows, hydrated"
+purposes = [
+  "Load groups 20-39 with full details",
+  "Load groups with all properties like name, color, and description in pages",
+  "I can't fetch all groups at once because of memory limits, need paged full details",
+  "Scan groups in sets of 30 complete records",
+  "Load groups 40-59 with all properties for the audit",
+]
+
+[[method]]
+name    = "contacts_ping"
+summary = "Liveness probe"
+purposes = [
+  "Ping the contacts backend to see if it's reachable",
+  "Is the contacts service responding",
+  "Is the contacts service reachable",
+  "I need to verify the contacts service is up",
+  "Send a ping to contacts endpoint",
+]
+
+[[method]]
+name    = "contacts_search"
+summary = "Case-insensitive substring search across name, org, title, points"
+purposes = [
+  "Find contacts where any contact point contains 'gmail'",
+  "Look up contacts with any contact point containing '555'",
+  "Lookup contacts with query 'marketing'",
+]
+
+[[method]]
+name    = "contact_set_favorite"
+summary = "Set or clear favorite flag on a contact"
+purposes = [
+  "Toggle favorite status on contact sid 222 is not working",
+  "Can I unmark a contact as favorite",
+  "Why doesn't the favorite status stick when I set it on a contact?",
+  "Mark contact sid 123 as a favorite",
+  "Clear the favorite flag on contact xyz",
+]
+
+[[method]]
+name    = "group_set_membership"
+summary = "Add or remove a contact from a group"
+purposes = [
+  "Add contact sid 666 to the group with sid 777",
+  "How do I remove a contact from a group",
+  "The contact is not showing up in the group members",
+  "Make contact sid 888 a member of the 'Sales' group",
+  "Remove contact sid def from group ghi",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Save a copy of all contacts and groups to disk",
+  "The backup process for contacts is throwing an error",
+  "I need to create a backup of the contacts database",
+  "Create a snapshot of the contacts database in /backups",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Restore the contacts database from the corpus directory",
+  "Import contacts from a corpus directory into the address book",
+  "Some contacts were skipped during the restore from backup",
+  "I want to restore contacts from a previous export",
+  "Initialize the contacts database with data from a corpus path",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the live contacts with the backup folder",
+  "Can I sync the address book from a directory?",
+  "Reconcile contacts with the snapshot directory",
+  "I want the address book to match the folder contents exactly",
+  "Execute the sync to align contacts with backups latest",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview the differences between the current contacts and the backup",
+  "What would happen if I import the contacts folder?",
+  "Will my favorite contacts be removed when I preview the import?",
+  "Need a dry run of the contact import",
+  "Check what would happen if I restore contacts from /tmp/backup",
+]

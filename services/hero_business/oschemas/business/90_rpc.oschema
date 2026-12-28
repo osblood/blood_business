@@ -1,0 +1,39 @@
+# hero_business.business — custom RPCs & shared change stream
+
+ChangeRequestFileReq = {
+  for_person_sid: str            # ""=caller's own Person
+  subject:        ChangeSubject  # none=about nothing in particular
+  subject_sid:    str            # sid of the subject record; ""=none
+  summary:        str            # required
+  proposed:       str            # JSON; ""=none
+  reason:         str
+}
+
+ChangeRequestDecideReq = {
+  sid:     str
+  approve: bool
+  note:    str
+}
+
+# Base64-encoded file upload payload attached to a business record.
+AttachmentUploadReq = {
+  kind:           AttachKind     # the record the file is kept on
+  record_sid:     str
+  name:           str
+  mime:           str
+  content_base64: str            # max 20 MiB decoded
+  note:           str
+}
+
+service BusinessService {
+  version:     "0.2.0"
+  description: "hero_business core — attachments, change requests, the professional-services marketplace; hosts the shared change stream."
+
+  business_ping()                                       -> str @readonly # liveness probe; returns "pong"
+  change_request_file(req: ChangeRequestFileReq)        -> ChangeRequest     error: Refused | Forbidden | NotFound                          # file self-service change request with status=pending
+  change_request_list_mine()                            -> [ChangeRequest]   error: Refused | Forbidden | NotFound @readonly # list change requests filed by or for the caller
+  change_request_withdraw(sid: str)                     -> ChangeRequest     error: Refused | Forbidden | NotFound                          # withdraw pending change request; asker only
+  change_request_decide(req: ChangeRequestDecideReq)    -> ChangeRequest     error: Refused | Forbidden | NotFound                          # approve or reject a pending change request with note (admin)
+  attachment_upload(req: AttachmentUploadReq)           -> Attachment        error: Refused | Forbidden | NotFound                          # store file attachment; member limited to own expense_claim
+  changes_watch()                                       -> str @sse(endpoint = "/api/business/events", emits = ["objects.changed", "changes.done"], done = "changes.done") @readonly # SSE stream of domain change notifications across hero_business
+}

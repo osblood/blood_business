@@ -1,0 +1,836 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "business"
+summary = "hero_business core — attachments, change requests, the professional-services marketplace; hosts the shared change stream."
+source_hash = "sha256:6a4562b3b44adf164271c838a29f17c242c028aef5443d3d27560ed68f6ce886"
+
+purposes = [
+  "Upload a file to a business record",
+  "Submit a change request for my employee record",
+  "List my pending service requests",
+  "Approve the change request for contract update",
+  "Save the scanned receipt as an attachment on expense claim 789",
+  "Can I see all change requests I filed",
+  "Is there a professional service for graphic design",
+  "The attachment I added to the company page disappeared",
+  "My change request is stuck in pending status",
+  "Service provider hasn't accepted my booking",
+  "I need to see the latest service bookings for my customers",
+  "I want to get all attachments linked to a specific company",
+  "Add the contract PDF as an attachment to the instrument record",
+  "Where can I request a change to my personal info",
+  "List my service bookings for this month",
+  "Get prof service by name UI Design",
+  "Save the final agreement as a file attachment on company 789",
+  "Search for professional services in the design category",
+  "Check the service availability for the graphic design provider",
+  "Submit a change request to update my contact info",
+]
+
+[[method]]
+name    = "attachment_get"
+summary = "Load a single `Attachment` by SmartID"
+purposes = [
+  "Show me the attachment with sid att001",
+  "Retrieve the upload date of attachment att001",
+  "I can't see the attachment details, it returns nothing",
+  "Fetch the complete attachment record for att001",
+  "Load attachment sid att001 from the system",
+]
+
+[[method]]
+name    = "attachment_set"
+summary = "Create or update a `Attachment` (upsert)"
+purposes = [
+  "Create a new attachment record for the deal",
+  "Add a description note to the attachment record att001",
+  "The attachment record isn't saving the new name",
+  "I want to upsert an attachment with the correct data",
+  "Save attachment with name invoice.pdf for person p001",
+]
+
+[[method]]
+name    = "attachment_delete"
+summary = "Delete a `Attachment` by SmartID"
+purposes = [
+  "Delete attachment att001 permanently",
+  "Is it possible to remove an attachment from a record",
+  "Remove the wrong attachment from the contract version",
+  "Purge attachments older than last month from the database",
+  "Erase attachment att002 that is linked to company c003",
+]
+
+[[method]]
+name    = "attachment_list"
+summary = "Return an **array of strings, each a `Attachment` SmartID (sid)**"
+purposes = [
+  "List all attachment sids",
+  "Retrieve the full list of attachment sids for audit purposes",
+  "Gather all attachment sids for a migration script",
+  "Retrieve every attachment ID currently stored",
+  "Return all attachment sids for bulk processing",
+]
+
+[[method]]
+name    = "attachment_list_full"
+summary = "Return every `Attachment` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me every attachment with full details",
+  "Can I get all attachments with their fields at once",
+  "Download all attachment objects with their complete data",
+  "Backup all attachments with their complete metadata",
+  "Export all attachments as full objects to my script",
+]
+
+[[method]]
+name    = "attachment_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if attachment att001 exists",
+  "Is there an attachment with sid att001",
+  "I get an error when trying to load attachment that might not exist",
+  "Verify that attachment att001 is still in the database",
+  "Does attachment att001 still exist in the system",
+]
+
+[[method]]
+name    = "attachment_find"
+summary = "Filter `Attachment` rows by field value"
+purposes = [
+  "Find attachments linked to person p001",
+  "Which attachments are associated with company c002",
+  "Look up attachments whose name contains 'report'",
+  "Look for attachments that have invoice in their name",
+  "Show all attachments associated with deal 123",
+]
+
+[[method]]
+name    = "attachment_page"
+summary = "One WINDOW of `Attachment` SmartIDs"
+purposes = [
+  "I need to fetch attachment sids in batches of 30",
+  "How can I paginate through attachment IDs",
+  "The list of attachments is too long, I need to page through them",
+  "Get a window of attachment sids starting from offset 50",
+  "Fetch the next batch of attachment sids after offset 150",
+]
+
+[[method]]
+name    = "attachment_page_full"
+summary = "One WINDOW of `Attachment` rows, hydrated"
+purposes = [
+  "Give me a page of full attachment objects",
+  "Can I get a bounded set of attachment records with all details",
+  "The attachment list is huge, I need to load them in chunks",
+  "I want to retrieve attachment details 50 at a time",
+  "Fetch attachments page 3 with 50 items each",
+]
+
+[[method]]
+name    = "change_request_get"
+summary = "Load a single `ChangeRequest` by SmartID"
+purposes = [
+  "Show me change request cr001",
+  "What is the status of change request cr002",
+  "I can't see the details of my change request",
+  "Fetch the full change request details for cr003",
+  "Get change request cr003 with all fields",
+]
+
+[[method]]
+name    = "change_request_set"
+summary = "Create or update a `ChangeRequest` (upsert)"
+purposes = [
+  "Create a new change request for my personal data",
+  "Can I update the summary of change request cr001",
+  "The change request I submitted is missing the reason field",
+  "I want to upsert a change request with all required fields",
+  "Save change request for employee emp123 with reason address update",
+]
+
+[[method]]
+name    = "change_request_delete"
+summary = "Delete a `ChangeRequest` by SmartID"
+purposes = [
+  "Delete change request cr001",
+  "Is it allowed to remove a pending change request",
+  "I need to remove a change request that was created by mistake",
+  "Remove all change requests that were created last year",
+  "Withdraw the change request related to the old contract",
+]
+
+[[method]]
+name    = "change_request_list"
+summary = "Return an **array of strings, each a `ChangeRequest` SmartID (sid)**"
+purposes = [
+  "List all change request sids",
+  "How many change requests are there in total",
+  "I need to see all change request IDs but there are too many",
+  "Get a full list of change request identifiers",
+  "Return all change request sids for audit",
+]
+
+[[method]]
+name    = "change_request_list_full"
+summary = "Return every `ChangeRequest` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me every change request with full details",
+  "Can I get all change requests with their fields",
+  "Retrieve all change requests with complete data",
+  "I want to export all change requests as full records",
+  "Download all change requests with all attributes",
+]
+
+[[method]]
+name    = "change_request_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if change request cr001 exists",
+  "Is there a change request with sid cr001",
+  "Check for any pending change request linked to my employee record",
+  "Verify that change request cr001 is still in the database",
+  "Verify that change request cr005 is still in the system",
+]
+
+[[method]]
+name    = "change_request_find"
+summary = "Filter `ChangeRequest` rows by field value"
+purposes = [
+  "Find change requests filed by user@example.com",
+  "List change requests that involve employee John",
+  "I can't find my pending change request among all",
+  "Search for change requests with status pending",
+  "Look up change requests concerning person 789",
+]
+
+[[method]]
+name    = "change_request_page"
+summary = "One WINDOW of `ChangeRequest` SmartIDs"
+purposes = [
+  "Fetch the initial page of change request identifiers",
+  "How can I paginate through change request IDs",
+  "Walk through change requests in chunks of 100",
+  "Fetch a page of change request sids starting at offset 10",
+  "Page through change requests with limit 50 starting at 100",
+]
+
+[[method]]
+name    = "change_request_page_full"
+summary = "One WINDOW of `ChangeRequest` rows, hydrated"
+purposes = [
+  "Give me a page of full change request objects",
+  "Can I get a bounded set of change requests with all details",
+  "The change request list is huge, I need to load in chunks",
+  "I want to retrieve change requests 20 at a time",
+  "Fetch change requests page 2 with 20 items each",
+]
+
+[[method]]
+name    = "prof_service_get"
+summary = "Load a single `ProfService` by SmartID"
+purposes = [
+  "Show me the professional service with sid ps001",
+  "What is the price of professional service ps002",
+  "Get the pricing and description of professional service ps005",
+  "Fetch the complete ProfService record for ps003",
+  "Open the professional service with id ps006",
+]
+
+[[method]]
+name    = "prof_service_set"
+summary = "Create or update a `ProfService` (upsert)"
+purposes = [
+  "Create a new professional service listing",
+  "Set the hourly rate of professional service ps001 to 150",
+  "The professional service I added is not showing the correct category",
+  "I want to upsert a professional service with all fields",
+  "Save professional service Web Development with hourly rate 100",
+]
+
+[[method]]
+name    = "prof_service_delete"
+summary = "Delete a `ProfService` by SmartID"
+purposes = [
+  "Delete professional service ps001",
+  "Is it possible to remove a service from the marketplace",
+  "Take down a professional service from the marketplace",
+  "Take down the professional service that is no longer active",
+  "Remove the professional service with id ps007",
+]
+
+[[method]]
+name    = "prof_service_list"
+summary = "Return an **array of strings, each a `ProfService` SmartID (sid)**"
+purposes = [
+  "List all professional service sids in the marketplace",
+  "Fetch a compact list of professional service sids",
+  "Show me all professional service sids for review",
+  "Return all prof service sids for indexing",
+]
+
+[[method]]
+name    = "prof_service_list_full"
+summary = "Return every `ProfService` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve the full set of professional service objects",
+  "Can I get all professional services with their fields",
+  "Obtain the full records of all professional services",
+  "Fetch all professional services with every field for analysis",
+  "Download all professional services with all attributes",
+]
+
+[[method]]
+name    = "prof_service_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if professional service ps001 exists",
+  "Is there a professional service with sid ps001",
+  "Verify the existence of professional service ps009",
+  "Does professional service ps001 exist in the system",
+  "Has professional service ps012 been deleted",
+]
+
+[[method]]
+name    = "prof_service_find"
+summary = "Filter `ProfService` rows by field value"
+purposes = [
+  "Display all ProfServices in consulting category",
+  "Look up all ProfServices offered by user@company.com",
+  "Only a few ProfServices show up, I know there are more with status active",
+  "I require listing of ProfServices with status paused",
+  "Search for professional services whose name begins with Consulting",
+]
+
+[[method]]
+name    = "prof_service_page"
+summary = "One WINDOW of `ProfService` SmartIDs"
+purposes = [
+  "Give me the first 10 ProfService sids sorted by name",
+  "Page through the first 20 ProfService sids for active services",
+  "The list of ProfServices is too long, I only want the first 200 sids",
+  "Retrieve 50 ProfService sids starting from offset 100",
+  "Browse ProfService sids in batches of 50 from the start",
+]
+
+[[method]]
+name    = "prof_service_page_full"
+summary = "One WINDOW of `ProfService` rows, hydrated"
+purposes = [
+  "Give me the full ProfService objects for the first 20 services",
+  "What is the next page of full ProfService objects for active services",
+  "Fetch the complete ProfService records for page 1",
+  "Fetch the first batch of complete ProfService records",
+  "Retrieve ProfService objects filtered by owner email",
+]
+
+[[method]]
+name    = "service_availability_get"
+summary = "Load a single `ServiceAvailability` by SmartID"
+purposes = [
+  "Get the availability settings for service provider abc",
+  "Does the availability record for sid xyz have notes",
+  "Get the availability record for provider 123 to check its contents",
+  "I want to see the complete availability settings for this sid",
+  "Fetch the ServiceAvailability record with sid 789",
+]
+
+[[method]]
+name    = "service_availability_set"
+summary = "Create or update a `ServiceAvailability` (upsert)"
+purposes = [
+  "Set my service availability to available with 40 hours per week",
+  "How do I create a new ServiceAvailability entry",
+  "My availability record is missing or outdated",
+  "Change the availability notes for my provider record",
+  "Create a ServiceAvailability record for owner user@domain.com with available true",
+]
+
+[[method]]
+name    = "service_availability_delete"
+summary = "Delete a `ServiceAvailability` by SmartID"
+purposes = [
+  "Remove the availability entry with sid abc",
+  "Can I delete my service availability record",
+  "There is an old availability entry that I want to get rid of",
+  "I must delete the availability for a provider who left",
+  "Delete ServiceAvailability sid 123",
+]
+
+[[method]]
+name    = "service_availability_list"
+summary = "Return an **array of strings, each a `ServiceAvailability` SmartID (sid)**"
+purposes = [
+  "Show me all service availability sids",
+  "What are the IDs of all availability records",
+  "No availability records appear in the system",
+  "I need a list of all service availability entries",
+  "List all ServiceAvailability sids",
+]
+
+[[method]]
+name    = "service_availability_list_full"
+summary = "Return every `ServiceAvailability` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display all availability records with full details",
+  "Export all availability settings including timezone",
+  "Retrieve the entire set of ServiceAvailability with all fields",
+  "I require full availability records including notes and timezone",
+  "Fetch every ServiceAvailability record with all attributes",
+]
+
+[[method]]
+name    = "service_availability_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a service availability record with sid abc exists",
+  "Does sid abc exist in the availability table",
+  "Can you verify that my availability entry with ID 789 is present in the system",
+  "I need verification that a specific availability record is in the database",
+  "Confirm that ServiceAvailability sid xyz exists",
+]
+
+[[method]]
+name    = "service_availability_find"
+summary = "Filter `ServiceAvailability` rows by field value"
+purposes = [
+  "Find all service availability records for owner bob@test.com",
+  "What availability records exist for the owner carol@co.com",
+  "Retrieve availability settings for the provider with email alice@domain.com",
+  "I need retrieve availability entries by provider email",
+  "Search for availability records for provider dave@example.com",
+]
+
+[[method]]
+name    = "service_availability_page"
+summary = "One WINDOW of `ServiceAvailability` SmartIDs"
+purposes = [
+  "Give first 50 availability sids sorted by owner email",
+  "Could I get a page of availability records filtered by owner alice",
+  "I need to get the first 20 availability sids for the provider with email support@myco.com sorted by weekly hours descending",
+  "I want to browse availability records in pages",
+  "Show me the first 20 availability IDs for the provider with email bob@test.com",
+]
+
+[[method]]
+name    = "service_availability_page_full"
+summary = "One WINDOW of `ServiceAvailability` rows, hydrated"
+purposes = [
+  "Load the first page of complete availability records for provider jane",
+  "Which is the next page of full availability objects for owner bob",
+  "Paginate through complete availability records for providers",
+  "Get a page of complete availability information for providers whose email starts with a",
+  "Get a batch of complete availability records for provider charlie@test.com",
+]
+
+[[method]]
+name    = "service_booking_get"
+summary = "Load a single `ServiceBooking` by SmartID"
+purposes = [
+  "Can you show me the details of booking ID 789",
+  "What is the current state of booking with ID abc",
+  "I cannot see the information for booking def456, please load it",
+  "Retrieve the total cost for booking with ID 123",
+  "Fetch the full object for booking 456abc",
+]
+
+[[method]]
+name    = "service_booking_set"
+summary = "Create or update a `ServiceBooking` (upsert)"
+purposes = [
+  "Create a booking for service ABC for customer jane@example.com next week",
+  "Can I update the notes on my existing booking",
+  "My booking information is incorrect",
+  "I want to update the estimated hours on booking xyz",
+  "Update the booking date for booking xyz",
+]
+
+[[method]]
+name    = "service_booking_delete"
+summary = "Delete a `ServiceBooking` by SmartID"
+purposes = [
+  "Cancel booking xyz and remove it",
+  "May I delete a booking that was cancelled",
+  "A duplicate booking exists that needs to be removed",
+  "I must delete a booking that is no longer valid",
+  "Remove the booking with ID 789 from the system",
+]
+
+[[method]]
+name    = "service_booking_list"
+summary = "Return an **array of strings, each a `ServiceBooking` SmartID (sid)**"
+purposes = [
+  "Compile a complete list of booking identifiers for a backup",
+  "Which booking IDs exist in the system",
+  "No bookings appear in the system",
+  "Give me all booking identifiers for my report",
+  "I want to see every booking ID that exists",
+]
+
+[[method]]
+name    = "service_booking_list_full"
+summary = "Return every `ServiceBooking` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display all bookings with full details",
+  "What are complete details of all bookings",
+  "I need the full booking records including all fields",
+  "Get all bookings with full details including notes and costs",
+  "Retrieve all booking objects",
+]
+
+[[method]]
+name    = "service_booking_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Confirm that booking 456 exists in the system",
+  "Prove that booking ID 789 is in the system",
+  "I am uncertain if my booking was created",
+  "Check if the booking for next Tuesday was saved successfully",
+  "Confirm that the booking with ID abc is in the database",
+]
+
+[[method]]
+name    = "service_booking_find"
+summary = "Filter `ServiceBooking` rows by field value"
+purposes = [
+  "Find all bookings for customer customer@test.com",
+  "What bookings does provider provider@test.com have",
+  "Find all bookings that are currently in progress",
+  "Search for bookings that were made for the service with ID svc123",
+  "List bookings that are marked as completed for provider alice",
+]
+
+[[method]]
+name    = "service_booking_page"
+summary = "One WINDOW of `ServiceBooking` SmartIDs"
+purposes = [
+  "I need a window of booking IDs sorted by the booking date",
+  "Could I have a page of bookings for provider alice@test.com",
+  "The page of bookings is too long, I need a page",
+  "Page through the list of bookings",
+  "Page through bookings with a filter on the customers email address",
+]
+
+[[method]]
+name    = "service_booking_page_full"
+summary = "One WINDOW of `ServiceBooking` rows, hydrated"
+purposes = [
+  "Load 20 complete booking records starting from the beginning",
+  "Which is the next page of full booking objects for customer bob",
+  "When I request a page of bookings, I need the complete records",
+  "Fetch the next 30 complete booking records after the 50th booking",
+  "Fetch a page of full booking records filtered by provider jane@test.com",
+]
+
+[[method]]
+name    = "service_request_get"
+summary = "Load a single `ServiceRequest` by SmartID"
+purposes = [
+  "Retrieve request by sid abc123",
+  "Retrieve the progress percentage of service request 456",
+  "Load the service request with sid 456 to check the priority level",
+  "Get the total cost of service request 789",
+  "Get the ServiceRequest with sid 123abc",
+]
+
+[[method]]
+name    = "service_request_set"
+summary = "Create or update a `ServiceRequest` (upsert)"
+purposes = [
+  "I need to submit a request for service ABC for my client",
+  "Set the priority of service request 123 to high",
+  "My service request status is wrong",
+  "Change the status of service request 123 to accepted",
+]
+
+[[method]]
+name    = "service_request_delete"
+summary = "Delete a `ServiceRequest` by SmartID"
+purposes = [
+  "Remove service request xyz",
+  "Is it possible to delete a service request that was rejected",
+  "A duplicate service request exists that needs to be removed",
+  "I must erase a service request that is no longer needed",
+  "Delete ServiceRequest sid abc",
+]
+
+[[method]]
+name    = "service_request_list"
+summary = "Return an **array of strings, each a `ServiceRequest` SmartID (sid)**"
+purposes = [
+  "list all service request IDs",
+  "what are the service request sids?",
+  "I only see sid strings for service requests",
+  "get just the IDs of every service request",
+  "give me service request sid list from script",
+]
+
+[[method]]
+name    = "service_request_list_full"
+summary = "Return every `ServiceRequest` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all service request details",
+  "can I see every service request with full info?",
+  "I need the complete data for all service requests",
+  "Download all service request records with every field",
+  "pull service request objects for my report",
+]
+
+[[method]]
+name    = "service_request_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Validate that service request 789 exists before sending notification",
+  "I need to confirm that service request 456 is recorded",
+  "Verify that a service request with this sid exists",
+  "find out if that service request is real",
+  "test existence of service request from script",
+]
+
+[[method]]
+name    = "service_request_find"
+summary = "Filter `ServiceRequest` rows by field value"
+purposes = [
+  "find service requests by provider email",
+  "List all service requests that are currently pending",
+  "Search for service requests with status in progress",
+  "get all service requests for customer x",
+  "Search for service requests related to service abc",
+]
+
+[[method]]
+name    = "service_request_page"
+summary = "One WINDOW of `ServiceRequest` SmartIDs"
+purposes = [
+  "Fetch the first 50 service request sids",
+  "I need to page through service requests to see the first 50",
+  "Browse service requests in pages of 100",
+  "Process service requests in batches of 50",
+  "Fetch service request IDs starting from the 50th record",
+]
+
+[[method]]
+name    = "service_request_page_full"
+summary = "One WINDOW of `ServiceRequest` rows, hydrated"
+purposes = [
+  "Display the following 20 service request records with all details",
+  "what is the third page of service requests?",
+  "I am only seeing partial service request data",
+  "I need to go through all service requests one page at a time, including full data",
+  "Load the second page of service requests with a limit of 200 per page",
+]
+
+[[method]]
+name    = "sla_get"
+summary = "Load a single `Sla` by SmartID"
+purposes = [
+  "I want to view the SLA with ID 123",
+  "what are the details of SLA abc?",
+  "Locate the SLA associated with service id x",
+  "retrieve the full SLA object",
+  "fetch SLA with id sla-001",
+]
+
+[[method]]
+name    = "sla_set"
+summary = "Create or update a `Sla` (upsert)"
+purposes = [
+  "create a new SLA for premium support",
+  "can I update the response time on SLA x?",
+  "Define a new SLA named Platinum with 1-hour response time",
+  "save the SLA with 99.9 percent availability",
+  "Register an SLA named Gold with a 4-hour response time",
+]
+
+[[method]]
+name    = "sla_delete"
+summary = "Delete a `Sla` by SmartID"
+purposes = [
+  "remove SLA sid 456",
+  "can I delete the outdated SLA?",
+  "this SLA is no longer valid",
+  "get rid of the old SLA",
+  "delete SLA with id sla-002 from database",
+]
+
+[[method]]
+name    = "sla_list"
+summary = "Return an **array of strings, each a `Sla` SmartID (sid)**"
+purposes = [
+  "list all SLA IDs",
+  "what are the sids of all SLAs?",
+  "I only see sid strings for SLAs",
+  "get just the SLA identifiers",
+  "fetch all SLA sid list",
+]
+
+[[method]]
+name    = "sla_list_full"
+summary = "Return every `Sla` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me all SLAs with details",
+  "can I see every SLA we have?",
+  "need a complete SLA report",
+  "export all SLA records",
+  "dump full SLA data for audit",
+]
+
+[[method]]
+name    = "sla_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if SLA sid exists",
+  "does SLA with id x exist?",
+  "I am getting a not found for that SLA",
+  "verify SLA is in the system",
+  "test existence of SLA sla-003",
+]
+
+[[method]]
+name    = "sla_find"
+summary = "Filter `Sla` rows by field value"
+purposes = [
+  "find SLAs by owner email",
+  "which SLAs are active?",
+  "need to search SLAs by status",
+  "get all SLAs for service abc",
+  "filter SLAs by name premium",
+]
+
+[[method]]
+name    = "sla_page"
+summary = "One WINDOW of `Sla` SmartIDs"
+purposes = [
+  "Display the first 100 SLA IDs sorted by name",
+  "how many SLAs are there?",
+  "Browse the SLA list by requesting each page of identifiers",
+  "Show me SLAs page by page",
+  "load SLA page with offset 100",
+]
+
+[[method]]
+name    = "sla_page_full"
+summary = "One WINDOW of `Sla` rows, hydrated"
+purposes = [
+  "show me page 3 of SLAs",
+  "what are the SLAs on the next page?",
+  "I am only getting partial SLA results",
+  "page through all SLAs with full data",
+  "Retrieve a window of 200 SLA records with complete details",
+]
+
+[[method]]
+name    = "business_ping"
+summary = "Liveness probe"
+purposes = [
+  "Test if the business service is responding with a ping",
+  "Probe the business backend to see if it answers",
+  "The business service appears to be down, can you test it",
+  "Make a liveness check on the business service",
+  "Get the liveness response from the business service",
+]
+
+[[method]]
+name    = "change_request_file"
+summary = "File self-service change request with status=pending"
+purposes = [
+  "Ask to update the instrument record by filing a change request",
+  "Submit a change request to fix my payslip for last month",
+  "modify my expense claim with a change request",
+]
+
+[[method]]
+name    = "change_request_list_mine"
+summary = "List change requests filed by or for the caller"
+purposes = [
+  "show my change requests",
+  "what change requests have I filed?",
+  "I need to see the status of my requests",
+  "get all change requests that involve me",
+  "list my change requests from the API",
+]
+
+[[method]]
+name    = "change_request_withdraw"
+summary = "Withdraw pending change request"
+purposes = [
+  "withdraw my change request sid 123",
+  "can I cancel a pending change request?",
+  "I filed a wrong change request and need to remove it",
+  "take back my change request before it is decided",
+  "cancel the change request about my employee contract",
+]
+
+[[method]]
+name    = "change_request_decide"
+summary = "Approve or reject a pending change request with note (admin)"
+purposes = [
+  "approve change request sid 456",
+  "should I approve or reject this change request?",
+  "reject the change request to modify contract",
+  "Rule on change request cr-002 and approve it",
+]
+
+[[method]]
+name    = "attachment_upload"
+summary = "Store file attachment"
+purposes = [
+  "Upload a signed agreement PDF as an attachment to the deal record",
+  "store a scanned receipt as attachment for my expense claim",
+  "save the product invoice as an attachment to the product record",
+  "attach the base64-encoded document to the person record",
+  "set a logo image as attachment for the company record",
+]
+
+[[method]]
+name    = "changes_watch"
+summary = "SSE stream of domain change notifications across hero_business"
+purposes = [
+  "establish a live feed of business changes",
+  "can I watch for changes in the business domain?",
+  "send me notifications whenever a business record is modified",
+  "watch for any update to attachments or change requests",
+  "start a real-time stream of business changes",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "download a snapshot of the entire business data",
+  "create a backup of the business domain to a local folder",
+  "Generate a snapshot of the business domain as files",
+  "copy the whole business data to the backup folder",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Initialize the business domain with data from the backup files",
+  "import the business domain from the exported files",
+  "Load the business corpus from the export directory into the domain",
+  "populate the business domain using the file set",
+  "restore the business domain from the backup directory",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "synchronize the business domain with the corpus directory",
+  "Converge the business domain with the corpus directory",
+  "Align the business domain with the corpus files",
+  "make the business domain identical to the saved corpus",
+  "update the business data using the corpus directory",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Simulate the sync and list the expected modifications to business records",
+  "Dry-run the business domain sync to see which business records change",
+  "Perform a dry run of the business domain sync to review changes",
+]

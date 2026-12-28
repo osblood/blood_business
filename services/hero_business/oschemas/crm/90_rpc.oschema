@@ -1,0 +1,22 @@
+# hero_business.crm — custom RPCs
+
+service CrmService {
+  version:     "0.2.0"
+  description: "hero_business CRM — companies, people and where they work, interactions, leads, activities, quotes, campaigns, support cases."
+
+  crm_ping()                              -> str @readonly # liveness probe; returns "pong"
+  person_me()                             -> [Person]      error: Refused | Forbidden | NotFound @readonly # caller's Person rows: pubkey = X-Hero-Person / peer key, username as fallback ([] if box/anonymous)
+  person_save(data: Person)               -> str           error: Refused | Forbidden | NotFound # upsert person enforcing unique case-folded username; person_set refused (admin)
+
+  # ── people & companies ────────────────────────────────────────────────────
+  company_people(company_sid: str)        -> [Person]      @readonly # list people currently affiliated with a company (admin)
+  company_tree(company_sid: str)          -> [Company]     @readonly # return company and all descendant subsidiaries below it (admin)
+  company_conflicts(company_sid: str)     -> [CompanyConflictCopy] @readonly # list Foundry conflict copies for a company (admin)
+  person_companies(person_sid: str)       -> [Company]     @readonly # list companies currently affiliated with a person, primary first (admin)
+  person_by_pubkey(pubkey: str)           -> [Person]      @readonly # look up CRM people matching an exact public key (admin)
+  person_merge(req: PersonMergeReq)       -> Person        error: Refused | Forbidden | NotFound # merge duplicate person record into target and re-link references (admin)
+
+  # ── interactions ──────────────────────────────────────────────────────────
+  interaction_followups(req: FollowupReq) -> [Interaction] @readonly # list open interaction follow-ups, soonest due first (admin)
+  interaction_done(interaction_sid: str)  -> Interaction   error: Refused | Forbidden | NotFound # mark an interaction follow-up as completed (admin)
+}

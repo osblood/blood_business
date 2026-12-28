@@ -1,0 +1,12 @@
+# hero_business.deals — custom RPCs
+
+service DealsService {
+  version:     "0.2.0"
+  description: "One pipeline for every kind of deal: stages, moves, won and lost."
+
+  deals_ping()                    -> str @readonly # liveness probe; returns "pong"
+  deal_pipeline(req: PipelineReq) -> [PipelineColumn] @readonly                                   # summarize open deals grouped by pipeline stage (admin)
+  deal_move(req: DealMoveReq)     -> Deal             error: Refused | Forbidden | NotFound       # advance or move deal to an open stage; use deal_close for won/lost (admin)
+  deal_close(req: DealCloseReq)   -> Deal             error: Refused | Forbidden | NotFound       # close deal as won or lost and optionally link resulting instrument (admin)
+  deal_stale(req: StaleReq)       -> [Deal]           @readonly                                   # list open deals with no interaction for at least req.days (admin)
+}

@@ -1,0 +1,272 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "notes"
+summary = "hero_business notes — the company's shared notebooks and markdown notes, and what to remember about any record."
+source_hash = "sha256:eeb46b25367829858202df38d986a892a853c5e63dcac4089424dab09e9badd7"
+
+purposes = [
+  "create a new notebook called 'Onboarding'",
+  "delete all archived notes",
+  "attach a note to the latest deal",
+  "rename the Temp notebook to Archive",
+  "how do I export all notes?",
+  "which notes are attached to the Smith deal?",
+  "what notes are pinned?",
+  "I can't find the note I wrote about the budget",
+  "the notes I attached to a contact are not showing up",
+  "a notebook I created is missing",
+  "run the seed operation to populate notes from a directory",
+  "I need to list all notebooks",
+  "the notes seed command keeps failing on a malformed record",
+  "does the seed operation also import notebooks from the corpus?",
+  "export notes to filesystem",
+  "seed notes from directory",
+  "simulate applying notes from '/data/notes' to preview changes",
+  "backup all notes to '/backups/notes'",
+  "apply notes from corpus '/corpus/notes' to synchronize",
+  "check notes ping returns pong before deploy",
+]
+
+[[method]]
+name    = "note_get"
+summary = "Load a single `Note` by SmartID"
+purposes = [
+  "pull up the note with the board meeting minutes",
+  "the note for the Johnson deal shows an empty body after saving",
+  "grab the text of the note for the Johnson account",
+  "load the note attached to the Smith contact for review",
+]
+
+[[method]]
+name    = "note_set"
+summary = "Create or update a `Note` (upsert)"
+purposes = [
+  "save a note about the vendor presentation and attach the company tag",
+  "link a note to the current deal",
+  "save the note with the project details and link it to the company",
+]
+
+[[method]]
+name    = "note_delete"
+summary = "Delete a `Note` by SmartID"
+purposes = [
+  "delete note xyz123",
+  "delete the note that has the title 'Old Project Plan'",
+  "I tried to delete note ghi but it still appears",
+  "remove note jkl from the system",
+  "remove the note linked to the defunct deal",
+]
+
+[[method]]
+name    = "note_list"
+summary = "Return an **array of strings, each a `Note` SmartID (sid)**"
+purposes = [
+  "I want the sids of all notes for a backup script",
+  "retrieve the full set of note sids",
+  "can I retrieve all note identifiers without the full objects?",
+  "list every note sid for a full export",
+  "fetch every note identifier for backup purposes",
+]
+
+[[method]]
+name    = "note_list_full"
+summary = "Return every `Note` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all notes with full details",
+  "can I get the full list of notes as objects?",
+  "give me the complete data of every note",
+  "load every note with all fields",
+  "get all note objects for backup",
+]
+
+[[method]]
+name    = "note_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "verify existence of the note titled 'Q1 summary'",
+  "check if the note for the Q2 review exists",
+  "is the note 'Customer Review March' still there?",
+]
+
+[[method]]
+name    = "note_find"
+summary = "Filter `Note` rows by field value"
+purposes = [
+  "locate notes that contain the keyword 'budget'",
+  "searching for notes titled 'budget' returns nothing",
+]
+
+[[method]]
+name    = "note_page"
+summary = "One WINDOW of `Note` SmartIDs"
+purposes = [
+  "give me the first 100 note sids in order",
+  "get the offset for the next note page",
+]
+
+[[method]]
+name    = "note_page_full"
+summary = "One WINDOW of `Note` rows, hydrated"
+purposes = [
+  "load a complete page of note records for the report",
+  "load a page of note objects for the report",
+  "I require a pre-loaded page of notes for the UI",
+]
+
+[[method]]
+name    = "notebook_get"
+summary = "Load a single `Notebook` by SmartID"
+purposes = [
+  "show the details of notebook abc",
+  "describe notebook def",
+  "the notebook I opened shows a different color",
+  "read the notebook's name and color",
+  "open the 'Finance' notebook details",
+]
+
+[[method]]
+name    = "notebook_set"
+summary = "Create or update a `Notebook` (upsert)"
+purposes = [
+  "make a new notebook called 'Training' with a green color",
+  "my new notebook is missing the description",
+  "I want to update the description of notebook def",
+  "paint the 'Support' notebook blue",
+]
+
+[[method]]
+name    = "notebook_delete"
+summary = "Delete a `Notebook` by SmartID"
+purposes = [
+  "delete notebook abc",
+  "was notebook def deleted successfully?",
+  "attempted removal of notebook ghi had no effect",
+  "remove notebook jkl from the system",
+  "erase notebook with sid mno",
+]
+
+[[method]]
+name    = "notebook_list"
+summary = "Return an **array of strings, each a `Notebook` SmartID (sid)**"
+purposes = [
+  "list all notebooks",
+  "show me every notebook sid",
+  "the notebook listing returns zero results despite having notebooks",
+  "enumerate all notebooks",
+  "give me all notebook identifiers",
+]
+
+[[method]]
+name    = "notebook_list_full"
+summary = "Return every `Notebook` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all notebooks with full details",
+  "may I see all notebooks with all fields?",
+  "I got all notebooks but descriptions are missing",
+  "load every notebook with all attributes",
+  "get all notebook objects for export",
+]
+
+[[method]]
+name    = "notebook_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "test if notebook abc exists",
+  "does notebook def exist?",
+  "I think notebook ghi is gone but I'm not sure",
+  "verify that notebook jkl is still there",
+  "check existence of notebook pqr",
+]
+
+[[method]]
+name    = "notebook_find"
+summary = "Filter `Notebook` rows by field value"
+purposes = [
+  "find notebooks by owner sid",
+  "which notebooks are owned by person abc?",
+  "looking up notebook by name gives no results",
+  "search for notebooks that are not assigned to anyone",
+  "find notebooks whose name starts with 'Sales'",
+]
+
+[[method]]
+name    = "notebook_page"
+summary = "One WINDOW of `Notebook` SmartIDs"
+purposes = [
+  "fetch the next batch of notebook identifiers",
+  "the notebook page response has fewer sids than expected",
+  "hand me a batch of notebook identifiers for the dropdown",
+  "fetch a window of notebook identifiers with a cap of 50",
+]
+
+[[method]]
+name    = "notebook_page_full"
+summary = "One WINDOW of `Notebook` rows, hydrated"
+purposes = [
+  "retrieve a page of notebooks with all fields",
+  "load a complete set of notebook objects in pages",
+  "request a batch of notebook objects with full data",
+  "fetch notebooks by owner, chunked",
+]
+
+[[method]]
+name    = "notes_ping"
+summary = "Liveness probe"
+purposes = [
+  "ping the notes service",
+  "is the notes service alive?",
+  "the notes service is not responding",
+  "verify notes service is up",
+  "call the notes ping method before health check",
+]
+
+[[method]]
+name    = "item_notes"
+summary = "List notes attached to an item, pinned first then newest first (admin)"
+purposes = [
+  "show the notes that are linked to contact 'John Doe'",
+  "can I see notes attached to company ghi?",
+  "notes I linked to a company are missing from the attachment list",
+  "retrieve all notes for an item",
+  "get notes for item person xyz",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "write all notes to a folder on disk",
+  "how do I save notes to a local directory?",
+  "dump of notes failed due to access rights",
+  "dump all notes to the filesystem",
+  "I tried to save notes to disk but got an error",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "recover the notes from the backup directory",
+  "recover notes from a snapshot folder",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "sync notes with the source directory",
+  "what does the synchronization do to notes?",
+  "synchronize the notes store with the source directory",
+  "perform the directory convergence for notes",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "show me which notes would be removed if I ran the apply",
+  "simulate the notes apply without making any changes",
+  "check what the notes apply would change without committing",
+]

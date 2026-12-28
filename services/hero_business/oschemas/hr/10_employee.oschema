@@ -1,0 +1,41 @@
+# hero_business.hr — Employee
+
+EmploymentType = "fulltime" | "parttime" | "contractor" | "intern"
+
+# Pay frequency for a salaried Employee.
+SalaryPeriod = "monthly" | "yearly"
+
+# Billing unit for a contractor's rate.
+RateUnit = "hour" | "day" | "month" | "fixed"
+
+# Billing schedule for contractor invoices.
+InvoicingCadence = "monthly" | "milestone" | "on_delivery"
+
+# Current employment status of an Employee.
+EmploymentStatus = "active" | "onleave" | "offboarded"
+
+# Employee [rootobject]
+Employee = {
+  person_sid:       str @index @ref(crm:Person)
+  employee_no:      str @index        # e.g. "E-0042"
+  position:         str
+  department_sid:   str @index @ref(Department)   # ""=none
+  cost_center_sid:  str @index @ref(CostCenter)   # ""=none
+  employment_type:  EmploymentType
+  status:           EmploymentStatus
+  start_date:       otime
+  end_date?:        otime             # ?=open
+  salary:           ocur              # gross per salary_period
+  salary_period:    SalaryPeriod
+  fte:              f64               # 1.0=full time
+  notes:            str               # HR-private
+  office_sid?:      str @index        # ""=remote/unassigned
+  leave_balance?:   f64               # days/yr; 0=untracked
+  rate?:            ocur              # contractor rate per rate_unit; ?=salaried
+  rate_unit?:       RateUnit
+  invoicing?:       InvoicingCadence
+  contract_sid?:    str @index        # capital:Contract; ""=none
+  payroll_book_sid?: str              # accounting:Book; ""=none
+  tax_residence?:   str               # ISO country
+  bank_iban?:       str               # HR-private
+}

@@ -1,0 +1,15 @@
+# hero_business.hr — CompensationChange (pay history)
+
+# CompensationChange [rootobject]
+CompensationChange = {
+  employee_sid:       str @index @ref(Employee)
+  effective_date:     otime
+  salary:             ocur         # 0=contractor
+  salary_period:      SalaryPeriod
+  rate?:              ocur         # ?=salaried
+  rate_unit?:         RateUnit
+  fte:                f64
+  reason:             str
+  change_request_sid: str @index @ref(business:ChangeRequest)   # ""=none
+  decided_by:         str          # service-set admin sign-in
+}

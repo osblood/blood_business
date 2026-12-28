@@ -1,0 +1,16 @@
+# hero_business.finance — Shareholder
+
+HolderType = "founder" | "investor" | "employee_pool" | "company" | "other"
+
+# Shareholder [rootobject]
+Shareholder = {
+  name:        str @index
+  holder_type: HolderType
+  person_sid:  str @ref(crm:Person)   # ""=none
+  company_sid: str @ref(crm:Company)  # ""=none
+  share_class: str         # e.g. "common", "preferred A"
+  shares:      i64
+  invested:    ocur        # 0=founder/pool
+  since:       otime
+  notes:       str
+}

@@ -1,0 +1,817 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "capital"
+summary = "Instruments, contracts and their versions, money moved: cap tables, balances, positions, maturities, bank matching, FX."
+source_hash = "sha256:0e6e0080d13c2c4f29f378a531e690004040e168aa8b3299031a59a5aceec1bb"
+
+purposes = [
+  "Show me the cap table for company ABC",
+  "I need to convert a SAFE instrument into equity shares for the cap table",
+  "Fetch the latest exchange rates from ECB",
+  "Match bank statement lines to transactions",
+  "How much capital have we committed this quarter?",
+  "Which instruments are maturing in the next 90 days?",
+  "What is the exchange rate from EUR to USD today?",
+  "The bank statement import doesn't recognize any transactions",
+  "The portfolio position numbers seem outdated",
+  "I can't see any contracts under my name",
+  "Show the total invested and returned amounts across all portfolio positions for each company",
+  "Confirm the batch of pending capital transactions before the audit",
+  "Display the cap table for our company showing each holder's ownership percentage",
+  "How do I add a new investment contract?",
+  "Update all currency exchange rates from the central bank feed",
+  "Apply the seed corpus to the capital domain",
+  "Delete all transactions older than 2023-01-01",
+  "Export capital data to /tmp/backup",
+  "Scheduled job: update exchange rates daily at 6am",
+  "CI pipeline: plan apply for capital domain before merge",
+]
+
+[[method]]
+name    = "contract_get"
+summary = "Load a single `Contract` by SmartID"
+purposes = [
+  "Load contract CON-2024-01 from the database",
+  "Show the full contract C-123 to the auditor",
+]
+
+[[method]]
+name    = "contract_set"
+summary = "Create or update a `Contract` (upsert)"
+purposes = [
+  "Save a new contract for the Series A investment round with holder details",
+  "Change the signers on contract Seed Round to include the new investor",
+  "After saving contract Bridge Note the updated maturity date is not showing",
+  "Update contract Loan B with the new interest rate and repayment schedule",
+  "Set contract 'Amended Note' with updated maturity date",
+]
+
+[[method]]
+name    = "contract_delete"
+summary = "Delete a `Contract` by SmartID"
+purposes = [
+  "Delete the entire contract NDA-001 including all versions",
+  "Can I delete a signed contract?",
+  "I tried to delete a contract but it still shows up",
+  "Wipe the loan contract from the database entirely",
+  "Remove the Marketing SLA contract from the capital database",
+]
+
+[[method]]
+name    = "contract_list"
+summary = "Return an **array of strings, each a `Contract` SmartID (sid)**"
+purposes = [
+  "List all contract sids in the system",
+  "Count the total number of contracts currently in the system",
+  "No contract sids are returned from the system",
+  "Give me just the sids of all contracts for a backup script",
+  "Get the list of contract sids for the export job",
+]
+
+[[method]]
+name    = "contract_list_full"
+summary = "Return every `Contract` **fully hydrated** (the whole object each)"
+purposes = [
+  "The dashboard needs the full contract objects for all investments",
+  "Generate a report with every contract full object for the board meeting",
+]
+
+[[method]]
+name    = "contract_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify that contract sid C-123 is present in the database",
+  "Does the contract sid 456 exist in the database?",
+  "Contract sid C-456 should exist but the existence check says false",
+  "Is the contract for John's Series A still in the database?",
+]
+
+[[method]]
+name    = "contract_find"
+summary = "Filter `Contract` rows by field value"
+purposes = [
+  "Find all contracts where the holder is person sid p123",
+  "Search for all active capital contracts",
+  "Searching capital contracts by name 'Series A' returned no results",
+  "Return the sids of all contracts that match the holder filter",
+  "Find capital contracts where the holder company is Acme Corp",
+]
+
+[[method]]
+name    = "contract_page"
+summary = "One WINDOW of `Contract` SmartIDs"
+purposes = [
+  "Fetch contract sids page by page starting from the beginning",
+  "Walk through contract sids with a page size of 50",
+  "Get the second page of contract sids where state is active",
+]
+
+[[method]]
+name    = "contract_page_full"
+summary = "One WINDOW of `Contract` rows, hydrated"
+purposes = [
+  "Show me a page of full contract objects",
+  "Retrieve a window of full contracts for the dashboard",
+  "I need a page of contract objects not just the sids for the dashboard",
+  "I want to browse contracts page by page with all fields visible",
+  "Get page 3 of full contracts filtered by kind",
+]
+
+[[method]]
+name    = "contract_version_get"
+summary = "Load a single `ContractVersion` by SmartID"
+purposes = [
+  "Retrieve the signatures in version 2 of contract Loan A",
+  "Load contract version V-2 of contract Bridge Note to see its signatures",
+  "Retrieve contract version ver-123 to check its summary and signatures",
+]
+
+[[method]]
+name    = "contract_version_set"
+summary = "Create or update a `ContractVersion` (upsert)"
+purposes = [
+  "Save a new version for contract abc123 with the signed terms",
+  "Add a contract version for the Bridge Note amendment",
+  "After saving contract version v3 the state is still draft instead of signed",
+  "Save a new version of contract Loan A with the executed signature document attached",
+  "Update the value field of contract version Amendment 3",
+]
+
+[[method]]
+name    = "contract_version_delete"
+summary = "Delete a `ContractVersion` by SmartID"
+purposes = [
+  "Delete version 2 of contract sid abc123",
+  "Can I remove a draft contract version?",
+  "I tried to delete a version but it says it's signed",
+  "Remove all draft versions from contract Bridge Note that are older than 2024",
+  "Delete version ver-456 from contract Series A permanently",
+]
+
+[[method]]
+name    = "contract_version_list"
+summary = "Return an **array of strings, each a `ContractVersion` SmartID (sid)**"
+purposes = [
+  "List all contract version sids",
+  "How many contract versions exist in total?",
+  "No contract version sids are returned for contract Loan A",
+  "Provide all version sids for contract Convertible Note for the compliance audit",
+  "Provide the sids of all contract versions for the backup job",
+]
+
+[[method]]
+name    = "contract_version_list_full"
+summary = "Return every `ContractVersion` **fully hydrated** (the whole object each)"
+purposes = [
+  "Get every version of contract Seed Round as full objects",
+  "Export all versions of the Series A contract as full objects for analysis",
+  "The version list for contract Loan B only shows sids I need the states and summaries of each version",
+  "I want to download all contract versions with signatures",
+  "Export all contract versions with complete data for the compliance check",
+]
+
+[[method]]
+name    = "contract_version_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if contract version sid xyz exists",
+  "Does version 3 of contract abc exist in the database?",
+  "Why does the existence check for contract version v2 return false when we just saved it",
+  "I need to verify that a specific contract version is present",
+  "Verify that contract version ver-789 exists",
+]
+
+[[method]]
+name    = "contract_version_find"
+summary = "Filter `ContractVersion` rows by field value"
+purposes = [
+  "Find all versions of contract sid abc123",
+  "Find all versions of any contract that are currently pending signature",
+  "Filtering contract versions by state signed returns an error instead of results",
+  "Return the sids of all signed versions for contract Bridge Note",
+  "Find contract versions that reference document doc-001",
+]
+
+[[method]]
+name    = "contract_version_page"
+summary = "One WINDOW of `ContractVersion` SmartIDs"
+purposes = [
+  "Give me the first page of contract version sids",
+  "Fetch the next 10 version sids for contract Seed Round after offset x",
+  "Paging through contract versions returns duplicates",
+  "Page through all versions of contract Series A with batches of 100 sids",
+  "Get page 4 of version sids for contract Convertible Note",
+]
+
+[[method]]
+name    = "contract_version_page_full"
+summary = "One WINDOW of `ContractVersion` rows, hydrated"
+purposes = [
+  "Show me a page of full contract version objects",
+  "Can I get the first 200 versions with all details?",
+  "The version page only gives sids I need the full version objects for each",
+  "I want to browse versions page by page with full info",
+  "Retrieve the first batch of contract versions with complete data for contract 'abc'",
+]
+
+[[method]]
+name    = "currency_get"
+summary = "Load a single `Currency` by SmartID"
+purposes = [
+  "Show me the details of currency sid cur-123",
+  "Fetch the currency object for EUR to check its symbol",
+  "I opened the currency but the decimals field is blank",
+  "Retrieve the currency record for CHF, the base flag is missing",
+  "Load currency sid 'cur-456' for the FX form",
+]
+
+[[method]]
+name    = "currency_set"
+summary = "Create or update a `Currency` (upsert)"
+purposes = [
+  "Create a new currency entry for the Brazilian Real",
+  "Change the decimals for the US Dollar currency from 2 to 4",
+  "I saved a currency but the base flag didn't stick",
+  "Upsert a currency record with the correct symbol for the Thai Baht",
+  "Set currency 'CHF' with base=false and decimals=2",
+]
+
+[[method]]
+name    = "currency_delete"
+summary = "Delete a `Currency` by SmartID"
+purposes = [
+  "Remove the currency with code XYZ from the system",
+  "Can I delete a base currency?",
+  "I tried to delete a currency but it says it's in use",
+  "Erase the currency for the German Mark, it's no longer needed",
+  "Delete currency sid 'cur-001' from the database",
+]
+
+[[method]]
+name    = "currency_list"
+summary = "Return an **array of strings, each a `Currency` SmartID (sid)**"
+purposes = [
+  "List all currency sids in the capital domain",
+  "Show me all the capital currency IDs we have",
+  "The dropdown requires a list of currency sids",
+  "Give me the currency sids so I can fetch each one",
+  "What are the sids of all currencies in the system",
+]
+
+[[method]]
+name    = "currency_list_full"
+summary = "Return every `Currency` **fully hydrated** (the whole object each)"
+purposes = [
+  "The compliance team needs all currency objects exported",
+  "Fetch the full currency records for the analytics dashboard",
+  "I want to download all currency records for the report",
+  "Export all currencies with codes and symbols",
+]
+
+[[method]]
+name    = "currency_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a currency with code EUR exists",
+  "Does the currency 'USD' exist in the capital module?",
+  "The currency lookup returns false but we imported it",
+  "I need to verify that the base currency is set up",
+  "Quick existence check for currency code 'GBP'",
+]
+
+[[method]]
+name    = "currency_find"
+summary = "Filter `Currency` rows by field value"
+purposes = [
+  "Find all currencies with base set to true",
+  "Which currencies have the code starting with US",
+  "List all base currencies' sids for the exchange rate setup",
+  "Show currencies whose code begins with 'A'",
+]
+
+[[method]]
+name    = "currency_page"
+summary = "One WINDOW of `Currency` SmartIDs"
+purposes = [
+  "Show me the first page of currencies",
+  "Walk through currencies one page at a time",
+  "Pagination is needed for the currency list to avoid timeouts",
+  "I need to paginate through all currencies",
+  "Give me page 2 of currencies with 50 per page",
+]
+
+[[method]]
+name    = "currency_page_full"
+summary = "One WINDOW of `Currency` rows, hydrated"
+purposes = [
+  "Give me the full details of the first 200 currencies",
+  "Can I get the first page of currency objects instead of just IDs",
+  "I need the names and symbols of currencies but only for the first few",
+  "Display the currency records page by page with all fields",
+  "Fetch the fourth set of currencies with complete object details",
+]
+
+[[method]]
+name    = "exchange_rate_get"
+summary = "Load a single `ExchangeRate` by SmartID"
+purposes = [
+  "Load the exchange rate record for USD/EUR from yesterday's data",
+  "Retrieve the exchange rate that was imported from the CSV bank file",
+  "Fetch the exchange rate entry for the currency with code JPY on 2025-02-28",
+  "Display the full details of the exchange rate that matches the manual entry I made",
+  "Open the exchange rate object that has the rate value 1.10 for EUR to USD",
+]
+
+[[method]]
+name    = "exchange_rate_set"
+summary = "Create or update a `ExchangeRate` (upsert)"
+purposes = [
+  "Add a new exchange rate for the EUR/GBP pair with today's ECB rate",
+  "Can I add a new exchange rate for GBP",
+  "Insert an exchange rate for AUD with rate 750000",
+  "Update the exchange rate for Canadian Dollar to the most recent published rate",
+  "Upsert exchange rate for CHF with date 2025-03-01 and rate 1050000",
+]
+
+[[method]]
+name    = "exchange_rate_delete"
+summary = "Delete a `ExchangeRate` by SmartID"
+purposes = [
+  "Delete the exchange rate for the Turkish Lira that is no longer used",
+  "How do I remove an old exchange rate",
+  "There is a wrong exchange rate that needs removal",
+  "I need to get rid of the exchange rate for a defunct currency",
+  "Remove the obsolete exchange rate for the Argentine Peso",
+]
+
+[[method]]
+name    = "exchange_rate_list"
+summary = "Return an **array of strings, each a `ExchangeRate` SmartID (sid)**"
+purposes = [
+  "List all exchange rate sids",
+  "Fetch all exchange rate sids",
+  "Display all exchange rate sids in the capital domain",
+  "Provide all exchange rate sids for the batch job",
+  "Get all exchange rate IDs",
+]
+
+[[method]]
+name    = "exchange_rate_list_full"
+summary = "Return every `ExchangeRate` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all exchange rates with full details",
+  "Can I get the full list of exchange rates",
+  "The exchange rate list is empty but I know there are some",
+  "I need to export all exchange rate records",
+  "Give me every exchange rate object",
+]
+
+[[method]]
+name    = "exchange_rate_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify that the exchange rate for EUR/USD is in the database",
+  "Check if there is an exchange rate record for GBP on 2025-01-01",
+  "Test whether an exchange rate for NZD exists",
+  "Does the exchange rate for CHF exist in the system",
+  "Confirm the exchange rate for AUD is stored",
+]
+
+[[method]]
+name    = "exchange_rate_find"
+summary = "Filter `ExchangeRate` rows by field value"
+purposes = [
+  "Find all exchange rates that are tied to the US Dollar",
+  "Retrieve all capital exchange rates for the Euro currency",
+  "I need to filter exchange rates by currency but cannot find them",
+  "Search for exchange rates for the British Pound",
+  "Get me the capital exchange rates associated with the Swiss Franc",
+]
+
+[[method]]
+name    = "exchange_rate_page"
+summary = "One WINDOW of `ExchangeRate` SmartIDs"
+purposes = [
+  "Show me page 1 of exchange rates",
+  "Fetch the first 50 exchange rate sids for the report",
+  "Page through exchange rate sids in sets of 50",
+  "I need to paginate through exchange rate IDs",
+  "Get exchange rate IDs page 3 with limit 50",
+]
+
+[[method]]
+name    = "exchange_rate_page_full"
+summary = "One WINDOW of `ExchangeRate` rows, hydrated"
+purposes = [
+  "Load the first 100 exchange rate records with all fields",
+  "Can I see the exchange rate records in pages with full data",
+  "I need the exchange rate details but only a few at a time",
+  "Browse exchange rate records page by page with full details",
+  "Fetch exchange rate full data for page 2",
+]
+
+[[method]]
+name    = "instrument_get"
+summary = "Load a single `Instrument` by SmartID"
+purposes = [
+  "Fetch the instrument record for the Series A equity",
+  "Retrieve the instrument that was created last week",
+  "I have an instrument ID but I need its details",
+  "Open the instrument details for the convertible note",
+  "Display the instrument details for the loan",
+]
+
+[[method]]
+name    = "instrument_set"
+summary = "Create or update a `Instrument` (upsert)"
+purposes = [
+  "Create a new equity instrument named Series A",
+  "Can I update the size of an instrument",
+  "Modify the terms of the Series A instrument to correct the maturity date",
+  "I want to add a convertible note instrument",
+  "Upsert instrument with name Bridge Loan and kind loan",
+]
+
+[[method]]
+name    = "instrument_delete"
+summary = "Delete a `Instrument` by SmartID"
+purposes = [
+  "Erase the test instrument for the SAFE that was never used",
+  "How do I remove an instrument that was created by mistake",
+  "There is a duplicate instrument that needs to be removed",
+  "I need to delete an old instrument that is no longer used",
+  "Wipe out the obsolete instrument record for the expired warrant",
+]
+
+[[method]]
+name    = "instrument_list"
+summary = "Return an **array of strings, each a `Instrument` SmartID (sid)**"
+purposes = [
+  "Fetch the list of instrument sids",
+  "What are the IDs of all instruments",
+  "List all instrument sids in the capital domain",
+  "Get all instrument sids for the batch process",
+  "Give me the list of instrument IDs",
+]
+
+[[method]]
+name    = "instrument_list_full"
+summary = "Return every `Instrument` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all instruments with full details",
+  "Can I get the full list of instruments",
+  "The instrument list shows only IDs but I need the objects",
+  "Retrieve all instrument objects for the data migration",
+  "Get every instrument object",
+]
+
+[[method]]
+name    = "instrument_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify that the instrument for the Series B round exists",
+  "Is the instrument for the Bridge Note still present in capital",
+  "Confirm that instrument sid INS-001 is in the database",
+  "Does the SAFE instrument with the name 'Seed Round' exist",
+  "Confirm the existence of the equity instrument for the new round",
+]
+
+[[method]]
+name    = "instrument_find"
+summary = "Filter `Instrument` rows by field value"
+purposes = [
+  "Get all instruments issued by company Acme",
+  "I need to find instruments by state but the list is too long",
+  "Retrieve all instruments that are active",
+  "Search for instruments with name containing Series",
+]
+
+[[method]]
+name    = "instrument_page"
+summary = "One WINDOW of `Instrument` SmartIDs"
+purposes = [
+  "Show me page 1 of instruments",
+  "Get the oldest instrument IDs in the system",
+  "There are too many instruments to list at once",
+  "I need to paginate through instrument IDs",
+  "Please list instrument IDs from the next page",
+]
+
+[[method]]
+name    = "instrument_page_full"
+summary = "One WINDOW of `Instrument` rows, hydrated"
+purposes = [
+  "Retrieve the instrument records with all fields for the third page",
+  "Can I see the instrument records in pages with full data",
+  "Show me a slice of instrument records with every field",
+  "Scroll through instrument records page by page",
+  "Give me the third batch of complete instrument records",
+]
+
+[[method]]
+name    = "transaction_get"
+summary = "Load a single `Transaction` by SmartID"
+purposes = [
+  "Fetch the full data for transaction T-1234",
+  "View the full transaction for a capital entry",
+  "Look up a capital transaction by its sid and see all fields",
+  "Obtain the complete transaction details for a capital movement",
+  "Pull a transaction by its reference number",
+]
+
+[[method]]
+name    = "transaction_set"
+summary = "Create or update a `Transaction` (upsert)"
+purposes = [
+  "Create a dividend transaction under contract C-999",
+  "Make an interest payment transaction for a contract",
+  "Insert a new fee transaction for a service contract",
+]
+
+[[method]]
+name    = "transaction_delete"
+summary = "Delete a `Transaction` by SmartID"
+purposes = [
+  "Purge an erroneous transaction from the capital ledger",
+  "How do I remove a transaction that was entered by mistake",
+  "There is a duplicate transaction that needs to be removed",
+  "I need to delete a transaction that is no longer valid",
+  "Erase a transaction that was posted to the wrong bank account",
+]
+
+[[method]]
+name    = "transaction_list"
+summary = "Return an **array of strings, each a `Transaction` SmartID (sid)**"
+purposes = [
+  "Show me all capital transactions",
+  "What's the command to list all transactions",
+  "My transaction list is incomplete, I need the full set",
+  "Get me the full transaction log",
+  "List transactions for contract abc123",
+]
+
+[[method]]
+name    = "transaction_list_full"
+summary = "Return every `Transaction` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me the complete details of every transaction",
+  "Can I have all transactions with their full data",
+  "Generate a full list of all capital transactions",
+  "I require all transaction details",
+  "Provide the complete set of capital transaction records",
+]
+
+[[method]]
+name    = "transaction_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if transaction T-5678 exists in the capital module",
+  "Is transaction abc recorded in capital",
+  "Verify that transaction sid TX-001 is still stored",
+  "Does transaction with sid TX-002 exist in capital",
+  "Look up whether transaction 1234 exists in capital",
+]
+
+[[method]]
+name    = "transaction_find"
+summary = "Filter `Transaction` rows by field value"
+purposes = [
+  "Find capital transactions by contract sid",
+  "How to search capital transactions",
+  "Too many transactions to scroll through, need to filter",
+  "Search transactions with a specific bank reference number",
+  "Collect all unconfirmed capital transactions",
+]
+
+[[method]]
+name    = "transaction_page"
+summary = "One WINDOW of `Transaction` SmartIDs"
+purposes = [
+  "List transaction IDs for contract C-100 in batches",
+  "Grab the subsequent page of transaction identifiers",
+  "Split the transaction ID list into pages",
+  "Give me the transaction IDs in chunks of 50",
+  "Take the first batch of transaction IDs for a specific contract",
+]
+
+[[method]]
+name    = "transaction_page_full"
+summary = "One WINDOW of `Transaction` rows, hydrated"
+purposes = [
+  "Fetch a window of full capital transactions",
+  "Is there a paginated list of full transactions",
+  "Hand me paginated full transaction details for capital",
+  "Show me complete capital transactions in batches",
+  "Retrieve capital transactions with all details, a window at a time",
+]
+
+[[method]]
+name    = "capital_ping"
+summary = "Liveness probe"
+purposes = [
+  "Test the capital backend with a liveness check",
+  "Is the capital backend alive",
+  "The capital module seems unresponsive",
+  "Check if capital service is alive",
+  "Do a health check on capital",
+]
+
+[[method]]
+name    = "cap_table"
+summary = "List holders of the issuer's instruments (admin)"
+purposes = [
+  "Display the cap table for company abc",
+  "Tell me the ownership distribution of company A",
+  "I must see the ownership breakdown for this company",
+  "View the cap table for company",
+  "Render the capitalization table for the company with ID COMP-456",
+]
+
+[[method]]
+name    = "contract_balance"
+summary = "Compute committed, paid-in, returned, and open loan balances for a contract (admin)"
+purposes = [
+  "Calculate the balance for contract c123",
+  "What's the outstanding amount on this loan contract",
+  "Find the interest due on contract I-999",
+  "Show me the full balance breakdown for contract CON-001",
+  "Determine the full balance for contract ABC-123",
+]
+
+[[method]]
+name    = "portfolio_positions"
+summary = "Aggregate investment positions per issuer for a holder (admin)"
+purposes = [
+  "Display my portfolio positions by issuer",
+  "What is the return multiple for my investments",
+  "I'm not seeing all my portfolio holdings",
+  "View my aggregated investment positions",
+  "Enumerate my investments grouped by issuer with totals",
+]
+
+[[method]]
+name    = "instrument_maturing"
+summary = "List instruments maturing within req.days, soonest first (admin)"
+purposes = [
+  "List instruments maturing in the next 30 days",
+  "Which instruments are due to mature soon",
+  "Identify convertible notes maturing this month",
+  "Select instruments that will mature in the next 90 days",
+  "Find instruments with maturity within 45 days",
+]
+
+[[method]]
+name    = "fx_convert"
+summary = "No rate=Refused"
+purposes = [
+  "Change 1000 EUR to USD",
+  "Compute the equivalent of 1000 GBP in EUR",
+  "Convert 500 CHF to USD using the latest rate",
+  "What is the USD value for 2000 euros",
+  "Tell me the equivalent of 1000 CAD in GBP",
+]
+
+[[method]]
+name    = "contract_list_mine"
+summary = "Caller is holder or signer"
+purposes = [
+  "Show my contracts",
+  "Which contracts am I a holder or signer of",
+  "Present all contracts where I am a party",
+  "View all my contracts",
+  "List my contracts for user me",
+]
+
+[[method]]
+name    = "instrument_list_mine"
+summary = "Under caller's contracts"
+purposes = [
+  "Show me the instruments I hold",
+  "What instruments are associated with my contracts",
+  "Name the instruments I am invested in",
+  "List all instruments under my contracts",
+  "Exhibit the instruments linked to my contracts",
+]
+
+[[method]]
+name    = "contract_version_list_mine"
+summary = "List contract versions where caller is holder or signer"
+purposes = [
+  "Outline the version timeline of my contracts",
+  "Which versions of my contracts are out for signature",
+  "I require my contract versions for review",
+  "Read every version of my contracts",
+  "List contract versions where I am a signer",
+]
+
+[[method]]
+name    = "contract_version_sign"
+summary = "Last signature activates the version"
+purposes = [
+  "Add my signature to version 2 of contract",
+  "What's the procedure to sign a version",
+  "The version is out for signature but I haven't signed yet",
+  "I need to sign a contract version to activate it",
+  "Authorize a contract version to activate it",
+]
+
+[[method]]
+name    = "contract_version_add"
+summary = "Append new version to contract, activating immediately if signers empty (admin)"
+purposes = [
+  "Add a new version to contract c123 with updated terms",
+  "Tell me how to append a contract version",
+  "A new version of contract is needed with amendments",
+  "Make a new version of contract abc",
+  "Create version 2 for contract abc with new document",
+]
+
+[[method]]
+name    = "instrument_convert"
+summary = "SAFE | convertible → equity instrument + holder contracts"
+purposes = [
+  "Exercise the conversion on safe inst001",
+  "Guide me through converting an instrument",
+  "Execute the conversion of a convertible instrument",
+  "Use the conversion right on a SAFE note into equity",
+  "Run conversion on instrument inst001",
+]
+
+[[method]]
+name    = "transaction_confirm"
+summary = "Mark a pending capital transaction as confirmed (admin)"
+purposes = [
+  "Flag transaction T-1234 as confirmed",
+  "Describe the way to approve a pending capital transaction",
+  "Approve transaction T-789 as confirmed",
+  "Mark a capital transaction as confirmed in the system",
+  "Set transaction abc to confirmed=true",
+]
+
+[[method]]
+name    = "bank_match"
+summary = "Parse and propose"
+purposes = [
+  "Match a bank statement file against transactions",
+  "Submit a CAMT.053 file to match against capital transactions",
+  "The bank statement doesn't match any transactions automatically",
+  "Reconcile a bank statement with capital transactions",
+  "Process a CSV bank statement to identify corresponding capital entries",
+]
+
+[[method]]
+name    = "rate_fetch"
+summary = "Fetch ECB daily FX rates for known currencies"
+purposes = [
+  "Fetch the latest ECB exchange rates",
+  "When were the FX rates last updated",
+  "The exchange rates are outdated, I need to refresh",
+  "Update the FX rates from the ECB now",
+  "Download the latest FX rates from the European Central Bank",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Build a backup of all capital data",
+  "Learn how to write the entire capital domain to files",
+  "Save the entire capital database to a folder",
+  "Store a copy of all capital information to disk",
+  "Write capital data to /tmp/backup",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Access the capital data from a backup directory",
+  "Load capital data from a directory of OTOML files",
+  "Restore capital data from a backup folder of OTOML files",
+  "Fill capital from a set of OTOML files",
+  "Prime capital with data from a folder",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Load the latest capital corpus into the live system",
+  "Refresh capital with the new corpus files",
+  "My capital corpus has updated terms that aren't reflected in the system yet",
+  "Update capital to match the corpus without full re-seed",
+  "I uploaded a new set of capital corpus files, now sync them",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Show me a dry-run of the capital corpus changes",
+  "What would happen to my capital data if I restored the corpus",
+  "The capital data is stale and I need to see what the corpus would overwrite",
+  "Preview the changes that a capital corpus would make",
+  "Preview the impact of applying the new capital corpus",
+]

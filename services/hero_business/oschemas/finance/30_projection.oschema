@@ -1,0 +1,12 @@
+# hero_business.finance — RevenueProjection
+
+Scenario = "base" | "optimistic" | "pessimistic"
+
+# RevenueProjection [rootobject]
+RevenueProjection = {
+  month:       otime       # 1st of month
+  product_sid: str @index @ref(Product)  # ""=whole company
+  scenario:    Scenario
+  amount:      ocur
+  notes:       str
+}

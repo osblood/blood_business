@@ -1,0 +1,30 @@
+O:
+format  = "hero.intent/1"
+level   = "module"
+module  = "hero_business"
+summary = "Hero Business backend — OSIS-backed OpenRPC service generated from oschema"
+source_hash = "sha256:db8063625f3d58948c9b09d34acdcc634f84b57a18bda50d86416299ea48fd78"
+description = "Hero Business backend — an OSIS-backed OpenRPC service generated from oschema. 13 domains: system (health, counts, demo data, reset, reindex), hub (search, timelines, links, segments, dashboard), crm (companies, people, affiliations, interactions, leads, activities, quotes, campaigns, support cases), deals (one pipeline for every kind of deal), capital (instruments, contracts and versions, transactions, currencies, cap tables, balances, FX), business (attachments, change requests, marketplace, the change stream), finance (products, invoices, P&L, projections, budgets, share ledger, valuations), accounting (double-entry books, VAT, bank, fixed assets, reports), hr (employees, payroll, expense claims, hiring, time off), calendar, contacts, notes and commerce. It is not a personal address book or a payment processor."
+
+purposes = [
+  "show the hero_business system health status",
+  "move the lead from cold to warm in the CRM pipeline",
+  "reconcile the July bank account entries",
+  "add a new product to the commerce price list",
+  "how many open support cases do we have in CRM?",
+  "what is the projected revenue for next quarter?",
+  "who is the employee with the highest compensation in HR?",
+  "hero_business search not returning recent contacts",
+  "capital instrument maturity date is wrong",
+  "accounting journal entries are out of balance",
+  "I need to see the full timeline of interactions with company A",
+  "I want to set up a recurring event for the weekly team meeting",
+  "how do I add a note to a contact in hero_business?",
+  "the cap table shows an incorrect number of shares for the latest round",
+  "why is the hero_business MCP connection not working?",
+  "the foreign exchange position for the Swiss franc contract is not reconciling",
+  "export the deals pipeline to a CSV file",
+  "upload the signed contract PDF to the deal record",
+  "automatically close won deals after payment confirmation",
+  "sync the hero_business calendar with iCalendar feed",
+]

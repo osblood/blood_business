@@ -1,0 +1,12 @@
+# hero_business.hr — Office
+
+# Office [rootobject]
+Office = {
+  name:        str @index
+  city:        str
+  country:     str        # ISO country code
+  address:     str
+  capacity:    i64        # desks
+  opened_date: otime
+  notes:       str
+}

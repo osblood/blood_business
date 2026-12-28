@@ -1,0 +1,1434 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "hr"
+summary = "hero_business HR — employees (compensation lives here), departments, cost centers."
+source_hash = "sha256:a9c872c1bd4d6ddde7cdada1660c796905948d10a48670258a171222801ea127"
+
+purposes = [
+  "Add a new candidate to the software engineer opening",
+  "Update the monthly budget for cost center CC-MKT",
+  "Record a salary increase for employee E-0101",
+  "Delete the compensation change that was entered in error",
+  "How many employees are currently active in the sales department",
+  "Can I see the list of all cost centers with their codes",
+  "Which candidates are in the interview stage for the QA opening",
+  "My new candidate is not showing up in the list",
+  "This compensation history entry has the wrong date",
+  "There is a duplicate department name in the org chart",
+  "I want to view all compensation changes for the engineering team",
+  "Need to find the cost center assigned to a specific department",
+  "What is the total budget for all cost centers in the company",
+  "Where can I find the list of job openings",
+  "Pull the candidate pipeline for the current quarter",
+  "Show me the department hierarchy with leads",
+  "Get the candidate record for sid abc-123",
+  "I need to submit a new expense claim for office supplies",
+  "Export all employee records to the backup folder",
+  "Seed the HR corpus from the staging directory",
+]
+
+[[method]]
+name    = "candidate_get"
+summary = "Load a single `Candidate` by SmartID"
+purposes = [
+  "Show me the candidate record for Jane Smith",
+  "Look up the notes on candidate Sarah Johnson",
+  "Tell me the stage of candidate Sarah Johnson",
+]
+
+[[method]]
+name    = "candidate_set"
+summary = "Create or update a `Candidate` (upsert)"
+purposes = [
+  "Can I update the stage of candidate C-300 to hired",
+  "My change to the candidate's source field was not persisted",
+  "I intend to change the source field on candidate C-400",
+]
+
+[[method]]
+name    = "candidate_delete"
+summary = "Delete a `Candidate` by SmartID"
+purposes = [
+  "Delete the candidate who withdrew from the process",
+  "Is there a way to delete a candidate record",
+  "I deleted a candidate but they still show up in search",
+  "Remove the candidate who withdrew from the hiring process",
+  "Drop Jane Doe from the candidate list",
+]
+
+[[method]]
+name    = "candidate_list"
+summary = "Return an **array of strings, each a `Candidate` SmartID (sid)**"
+purposes = [
+  "I need the IDs of all candidates for a report",
+  "Show all candidate IDs",
+  "I want to get the sid list of all candidates for a report",
+  "List candidate sids for the batch processing job",
+]
+
+[[method]]
+name    = "candidate_list_full"
+summary = "Return every `Candidate` **fully hydrated** (the whole object each)"
+purposes = [
+  "I need the full details of all candidates for a report",
+  "Give me every candidate with all fields for the review",
+]
+
+[[method]]
+name    = "candidate_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is candidate C-600 still available in the database",
+  "Does the candidate with ID C-700 still in the system",
+  "Confirm the candidate record is present",
+  "I need to verify that the candidate ID is valid before proceeding",
+  "Check if candidate ID C-500 exists in the database",
+]
+
+[[method]]
+name    = "candidate_find"
+summary = "Filter `Candidate` rows by field value"
+purposes = [
+  "Which candidates are linked to the sales opening",
+  "Which candidates are in the screening stage",
+  "Filter candidates by stage for the pipeline report",
+]
+
+[[method]]
+name    = "candidate_page"
+summary = "One WINDOW of `Candidate` SmartIDs"
+purposes = [
+  "Page the first 50 candidate IDs sorted by name",
+  "Show candidates page by page for a specific opening",
+  "I want to fetch candidates in chunks of 100 for processing",
+  "I need to load the next batch of candidates starting from the 200th one",
+]
+
+[[method]]
+name    = "candidate_page_full"
+summary = "One WINDOW of `Candidate` rows, hydrated"
+purposes = [
+  "I want to load 30 candidates with full details starting from the 10th one",
+  "Get the next 20 candidate records with full details after the 40th",
+  "Scroll through candidates 20 at a time with full details",
+  "Get a page of candidates filtered by stage 'interview' with a maximum of 20",
+]
+
+[[method]]
+name    = "compensation_change_get"
+summary = "Load a single `CompensationChange` by SmartID"
+purposes = [
+  "Show me the compensation change details for the change made on January 15",
+  "What was the salary after the change on January 15",
+  "The compensation change details are not showing the rate",
+  "I need to view the effective date of the last compensation change",
+  "Load the compensation change for employee E-0020 for audit",
+]
+
+[[method]]
+name    = "compensation_change_set"
+summary = "Create or update a `CompensationChange` (upsert)"
+purposes = [
+  "Add a compensation change entry for employee E-100 with a salary of 60000",
+  "Can I update the reason field on compensation change CC-002",
+  "The FTE field is empty in the compensation change I just created",
+  "I intend to create a compensation change with a salary of 80000",
+  "Create a new compensation change record for an employee",
+]
+
+[[method]]
+name    = "compensation_change_delete"
+summary = "Delete a `CompensationChange` by SmartID"
+purposes = [
+  "Delete compensation change sid CC-003",
+  "Is it possible to remove a compensation history entry",
+  "The compensation change I wanted to delete is still there",
+  "I must remove the incorrect compensation record",
+  "Remove the compensation change that was entered by mistake",
+]
+
+[[method]]
+name    = "compensation_change_list"
+summary = "Return an **array of strings, each a `CompensationChange` SmartID (sid)**"
+purposes = [
+  "Show all compensation change IDs for employee E-200",
+  "How many compensation changes are recorded in total",
+  "The list of compensation changes appears empty",
+  "I want to get the sids of all compensation changes for reporting",
+  "List compensation change sids for the payroll audit",
+]
+
+[[method]]
+name    = "compensation_change_list_full"
+summary = "Return every `CompensationChange` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch the full details of every compensation change",
+  "Can I export all compensation changes with their fields",
+  "Some compensation changes are not appearing in the full list",
+  "I require the complete compensation change list for analysis",
+  "Dump all compensation change objects to the compliance tool",
+]
+
+[[method]]
+name    = "compensation_change_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if compensation change sid CC-004 exists",
+  "Does a compensation change for employee E-300 exist",
+  "The compensation change I am searching for might have been deleted",
+  "I require confirmation that the compensation change record is present",
+  "Verify that the compensation change record is present before editing",
+]
+
+[[method]]
+name    = "compensation_change_find"
+summary = "Filter `CompensationChange` rows by field value"
+purposes = [
+  "Find compensation changes for employee E-400",
+  "Which compensation changes were made in Q1 2024",
+  "The search for compensation changes by employee returns no results",
+  "I need to locate compensation changes linked to change request CR-01",
+  "List compensation changes for employee E-0100",
+]
+
+[[method]]
+name    = "compensation_change_page"
+summary = "One WINDOW of `CompensationChange` SmartIDs"
+purposes = [
+  "Get the first 100 compensation change IDs sorted by date",
+  "Can I page through compensation changes for a specific employee",
+  "Load compensation changes in pages to avoid timeout",
+  "I need to fetch compensation changes in pages of 50 for processing",
+  "Fetch a page of compensation changes for employee E-0001 with limit 20",
+]
+
+[[method]]
+name    = "compensation_change_page_full"
+summary = "One WINDOW of `CompensationChange` rows, hydrated"
+purposes = [
+  "Load a window of 20 full compensation changes starting at offset 0",
+  "How can I get the next page of compensation changes with all fields",
+  "Can I get compensation changes in small pages with all fields to reduce load",
+  "I desire to scroll through compensation changes 10 at a time with details",
+  "Get a page of full compensation changes for employee E-0002 with limit 15",
+]
+
+[[method]]
+name    = "cost_center_get"
+summary = "Load a single `CostCenter` by SmartID"
+purposes = [
+  "Retrieve the cost center details for sid CC-ENG",
+  "What is the monthly budget for cost center CC-MKT",
+  "Why does cost center CC-MKT show a different owner than expected",
+  "I need to see the description of cost center CC-SALES",
+  "Load the cost center for the finance department for the budget review",
+]
+
+[[method]]
+name    = "cost_center_set"
+summary = "Create or update a `CostCenter` (upsert)"
+purposes = [
+  "Create a new cost center with code CC-NEW",
+  "Can I update the monthly budget on cost center CC-OLD",
+  "The cost center I tried to save is missing the department link",
+  "I intend to change the owner of cost center CC-IT",
+  "Set cost center data for sid empty to add a new cost center",
+]
+
+[[method]]
+name    = "cost_center_delete"
+summary = "Delete a `CostCenter` by SmartID"
+purposes = [
+  "Delete cost center sid CC-UNUSED",
+  "Is it allowed to remove a cost center that has employees",
+  "I removed a cost center but it persists in the overview",
+  "I must remove the old cost center from the system",
+  "Remove the obsolete cost center from the system",
+]
+
+[[method]]
+name    = "cost_center_list"
+summary = "Return an **array of strings, each a `CostCenter` SmartID (sid)**"
+purposes = [
+  "List every cost center sid in the HR system",
+  "How many cost centers are there in total",
+  "The list of cost centers is not loading",
+  "I want to get the sids of all cost centers for a dropdown",
+  "List cost center sids for the import script",
+]
+
+[[method]]
+name    = "cost_center_list_full"
+summary = "Return every `CostCenter` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch the full details of every cost center",
+  "I need to download all cost centers with budget info",
+  "Give me every cost center with its full description and budget",
+  "I require the complete cost center list for the annual review",
+  "Transfer all cost centers with full details to the planning system",
+]
+
+[[method]]
+name    = "cost_center_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if cost center sid CC-EXISTS exists",
+  "Does a cost center with code CC-TEST exist",
+  "Is cost center CC-TEMP still in the system",
+  "I require verification that the cost center sid is valid before assigning",
+  "Verify cost center existence before proceeding",
+]
+
+[[method]]
+name    = "cost_center_find"
+summary = "Filter `CostCenter` rows by field value"
+purposes = [
+  "Find cost centers with code starting CC-",
+  "Which cost centers are assigned to the engineering department",
+  "Search cost centers by name prefix to reduce the list",
+  "Search cost centers by code prefix",
+  "Look up cost center with code CC-001",
+]
+
+[[method]]
+name    = "cost_center_page"
+summary = "One WINDOW of `CostCenter` SmartIDs"
+purposes = [
+  "Walk through cost centers using offset and limit",
+  "How many cost centers are there?",
+  "I got more than 10000 cost centers, need pagination",
+  "Page through all cost centers",
+  "Request page 3 of cost centers with limit 1000",
+]
+
+[[method]]
+name    = "cost_center_page_full"
+summary = "One WINDOW of `CostCenter` rows, hydrated"
+purposes = [
+  "Give me full cost center records page by page",
+  "Can I load cost centers with all fields in pages?",
+  "Load cost center records with full details in small pages",
+  "Get detailed cost center data in batches",
+  "Get the second batch of cost center records with all fields",
+]
+
+[[method]]
+name    = "department_get"
+summary = "Load a single `Department` by SmartID"
+purposes = [
+  "Load department by ID dep123",
+  "What is the department with sid D-456?",
+  "I need the department details for a report",
+  "Fetch department information",
+  "Get department D-789",
+]
+
+[[method]]
+name    = "department_set"
+summary = "Create or update a `Department` (upsert)"
+purposes = [
+  "Establish a department named R&D with lead employee E-100",
+  "Change the description of the HR department",
+  "The department name is wrong, need to fix it",
+  "Save department changes",
+  "Add a department named Finance under parent D-002",
+]
+
+[[method]]
+name    = "department_delete"
+summary = "Delete a `Department` by SmartID"
+purposes = [
+  "Delete department D-123",
+  "Can I remove a department that has no employees?",
+  "Remove the department that was merged last quarter",
+  "Remove the department that has no employees assigned",
+  "Drop the department that has no cost centers assigned",
+]
+
+[[method]]
+name    = "department_list"
+summary = "Return an **array of strings, each a `Department` SmartID (sid)**"
+purposes = [
+  "Return every department ID",
+  "What are the department IDs?",
+  "I need a full list of department identifiers",
+  "Show me every department identifier",
+  "Return every department sid",
+]
+
+[[method]]
+name    = "department_list_full"
+summary = "Return every `Department` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me all departments with full details",
+  "How can I get every department object?",
+  "Give me the complete department objects",
+  "Fetch complete department records",
+  "Get all department objects with their complete data",
+]
+
+[[method]]
+name    = "department_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if department D-001 exists",
+  "Does department D-002 exist?",
+  "Verify that department D-005 exists before referencing it",
+  "Verify department existence before use",
+  "Test existence of department D-003",
+]
+
+[[method]]
+name    = "department_find"
+summary = "Filter `Department` rows by field value"
+purposes = [
+  "Find departments by name prefix 'Sales'",
+  "Which departments have a parent D-100?",
+  "The department list is huge, need to filter by name",
+  "Search departments by name",
+  "Look up department with name matching 'Eng'",
+]
+
+[[method]]
+name    = "department_page"
+summary = "One WINDOW of `Department` SmartIDs"
+purposes = [
+  "Display the first page of departments",
+  "Count all departments using the page total",
+  "I got too many departments, need paging",
+  "Page through departments",
+  "Retrieve the third page of department IDs",
+]
+
+[[method]]
+name    = "department_page_full"
+summary = "One WINDOW of `Department` rows, hydrated"
+purposes = [
+  "Provide full department records in pages",
+  "Can I get all departments with details page by page?",
+  "Fetch department records in pages to avoid memory issues",
+  "Load department records in groups with all details",
+  "Retrieve department page 2 with all fields",
+]
+
+[[method]]
+name    = "employee_get"
+summary = "Load a single `Employee` by SmartID"
+purposes = [
+  "Retrieve employee record for sid E-123",
+  "Display the full employee data for person sid P-456",
+  "I require the employee details for payroll",
+  "Fetch employee information",
+  "Get employee E-789",
+]
+
+[[method]]
+name    = "employee_set"
+summary = "Create or update a `Employee` (upsert)"
+purposes = [
+  "Modify the department assignment for employee E-789",
+  "Change the office assignment for employee E-789",
+  "Set the department for employee E-005 to HR",
+]
+
+[[method]]
+name    = "employee_delete"
+summary = "Delete a `Employee` by SmartID"
+purposes = [
+  "Delete employee E-001",
+  "Is it possible to remove an offboarded employee?",
+  "This employee left the company, need to remove",
+  "Remove employee from the system",
+  "Erase employee sid E-456",
+]
+
+[[method]]
+name    = "employee_list"
+summary = "Return an **array of strings, each a `Employee` SmartID (sid)**"
+purposes = [
+  "Return every employee ID",
+  "Show me all employee identifiers in the system",
+  "Give me every employee sid for the audit",
+  "Fetch the complete list of employee IDs",
+  "Return every employee sid",
+]
+
+[[method]]
+name    = "employee_list_full"
+summary = "Return every `Employee` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve every employee row with all columns",
+  "How to get every employee object?",
+  "Provide all employee records fully hydrated",
+  "Fetch complete employee records",
+  "Get every employee with full details for export",
+]
+
+[[method]]
+name    = "employee_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if employee E-001 exists",
+  "Does employee E-002 exist?",
+  "Test if employee sid E-999 is still valid",
+  "Verify employee existence before update",
+  "Probe existence of employee E-003",
+]
+
+[[method]]
+name    = "employee_find"
+summary = "Filter `Employee` rows by field value"
+purposes = [
+  "Find employees by department D-100",
+  "Find employees in the Engineering department",
+  "The employee list is huge, need to filter by status",
+  "Search employees by employee number",
+  "Look up employee by employee number",
+]
+
+[[method]]
+name    = "employee_page"
+summary = "One WINDOW of `Employee` SmartIDs"
+purposes = [
+  "Fetch the first 200 employee IDs to populate a dropdown",
+  "Fetch employee sids in pages of 500 starting from zero",
+  "Retrieve the next 100 employee sids after the first 200",
+  "Start from employee ID 100 and give me the next 50 employee IDs",
+  "Skip the first 400 employee IDs and return the next 200",
+]
+
+[[method]]
+name    = "employee_page_full"
+summary = "One WINDOW of `Employee` rows, hydrated"
+purposes = [
+  "Supply full employee records page by page",
+  "Can I get full employee data in page-sized chunks?",
+  "Load employee records with full details page by page to improve performance",
+  "Load employee records for the payroll report, 50 at a time",
+  "Retrieve employee page 2 with full details",
+]
+
+[[method]]
+name    = "expense_claim_get"
+summary = "Load a single `ExpenseClaim` by SmartID"
+purposes = [
+  "Load expense claim by sid EC-001",
+  "What is the expense claim for employee E-100?",
+  "I want the expense claim details for reimbursement",
+  "Fetch expense claim information",
+  "Get expense claim EC-789",
+]
+
+[[method]]
+name    = "expense_claim_set"
+summary = "Create or update a `ExpenseClaim` (upsert)"
+purposes = [
+  "File a new expense claim for travel",
+  "What is the procedure to update an expense claim's status?",
+  "The expense claim amount is wrong, need to correct",
+  "Create an expense claim for a business trip",
+  "Upsert expense claim with sid EC-005 and new amount",
+]
+
+[[method]]
+name    = "expense_claim_delete"
+summary = "Delete a `ExpenseClaim` by SmartID"
+purposes = [
+  "Delete expense claim EC-001",
+  "May I remove a submitted expense claim?",
+  "This expense claim is a duplicate, need to delete",
+  "Remove expense claim from the system",
+  "Erase expense claim sid EC-456",
+]
+
+[[method]]
+name    = "expense_claim_list"
+summary = "Return an **array of strings, each a `ExpenseClaim` SmartID (sid)**"
+purposes = [
+  "list every expense claim in the system",
+  "can you give me all expense claim identifiers",
+  "I have no expense claim data at all",
+  "need the full roster of expense claims",
+  "Retrieve all expense claim IDs for processing",
+]
+
+[[method]]
+name    = "expense_claim_list_full"
+summary = "Return every `ExpenseClaim` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me every expense claim with all details",
+  "what are the complete records of all expense claims",
+  "my expense claims are missing full information",
+  "I want the full data of every expense claim for analysis",
+  "fetch all expense claim objects in one go",
+]
+
+[[method]]
+name    = "expense_claim_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if expense claim sid 12345 exists",
+  "does the expense claim with this sid still exist",
+  "the expense claim ID seems to be invalid",
+  "I need to verify an expense claim is still in the system",
+  "confirm expense claim sid abc-def is present",
+]
+
+[[method]]
+name    = "expense_claim_find"
+summary = "Filter `ExpenseClaim` rows by field value"
+purposes = [
+  "find expense claims with status approved",
+  "which expense claims are in submitted status",
+  "I am looking for expense claims from last month",
+  "get me all expense claims for employee E-001",
+  "search expense claims where amount exceeds 500",
+]
+
+[[method]]
+name    = "expense_claim_page"
+summary = "One WINDOW of `ExpenseClaim` SmartIDs"
+purposes = [
+  "page through expense claims 100 at a time",
+  "give me the next page of expense claim sids",
+  "I cannot load all expense claims at once",
+  "need to browse expense claims in smaller chunks",
+  "get first 50 expense claim identifiers for pagination",
+]
+
+[[method]]
+name    = "expense_claim_page_full"
+summary = "One WINDOW of `ExpenseClaim` rows, hydrated"
+purposes = [
+  "show me a page of expense claims with full details",
+  "can I see the next 20 expense claim records",
+  "View expense claims with all details in pages of 25",
+  "I want to view expense claims in pages of 50",
+  "Show me the first 30 expense claims including receipts and notes",
+]
+
+[[method]]
+name    = "office_get"
+summary = "Load a single `Office` by SmartID"
+purposes = [
+  "Retrieve office information for sid XYZ-123",
+  "what is the office named Headquarters",
+  "I cannot find the office record for our branch",
+  "I need the address and capacity of the New York office",
+  "Fetch office data using its sid",
+]
+
+[[method]]
+name    = "office_set"
+summary = "Create or update a `Office` (upsert)"
+purposes = [
+  "create a new office in Tokyo",
+  "update the office capacity to 200",
+  "Modify the office address for the Paris location",
+  "I need to add a new office location",
+  "Add a new office in Paris with capacity 150",
+]
+
+[[method]]
+name    = "office_delete"
+summary = "Delete a `Office` by SmartID"
+purposes = [
+  "delete the office with sid xyz",
+  "remove the satellite office from the system",
+  "the old office is no longer used",
+  "I want to get rid of the closed office",
+  "Delete the office in Chicago because we shut it down",
+]
+
+[[method]]
+name    = "office_list"
+summary = "Return an **array of strings, each a `Office` SmartID (sid)**"
+purposes = [
+  "list all offices currently registered",
+  "what offices are in the system",
+  "I do not see any offices in the list",
+  "need a complete list of all office locations",
+]
+
+[[method]]
+name    = "office_list_full"
+summary = "Return every `Office` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me every office with all fields",
+  "can you list all offices with full details",
+  "Display all offices with complete information",
+  "I need the full office records for reporting",
+  "Get all office records with all fields for backup",
+]
+
+[[method]]
+name    = "office_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify that office sid abc-123 is valid",
+  "does office with this sid still exist",
+  "Check whether office sid is still in the database",
+  "I need to verify an office is still registered",
+  "confirm office 12345 is present",
+]
+
+[[method]]
+name    = "office_find"
+summary = "Filter `Office` rows by field value"
+purposes = [
+  "find offices located in London",
+  "which offices have a capacity over 100",
+  "I am looking for offices opened after 2020",
+  "get me all offices in the United Kingdom",
+  "Look for offices in Texas",
+]
+
+[[method]]
+name    = "office_page"
+summary = "One WINDOW of `Office` SmartIDs"
+purposes = [
+  "Iterate over offices using page size 25",
+  "Page through office identifiers with a limit of 40",
+  "Paginate office IDs because there are too many",
+  "The office list is too long, give me the first 50 office IDs",
+  "Start from the beginning and give me 80 office IDs at a time",
+]
+
+[[method]]
+name    = "office_page_full"
+summary = "One WINDOW of `Office` rows, hydrated"
+purposes = [
+  "show me a page of offices with full info",
+  "I tried to get all offices but it said limit too large, can I have them in batches of 100?",
+  "Give me offices from position 21 to 40 with all details",
+  "I want to view offices in pages of 20",
+  "fetch offices page with a limit of 15",
+]
+
+[[method]]
+name    = "opening_get"
+summary = "Load a single `Opening` by SmartID"
+purposes = [
+  "Pull up the opening for the Backend Engineer role to check the salary range",
+  "Show me the opening for the Product Designer job",
+  "I need the description of the opening for the DevOps engineer",
+  "Open the opening for Intern role and show its location",
+]
+
+[[method]]
+name    = "opening_set"
+summary = "Create or update a `Opening` (upsert)"
+purposes = [
+  "create a new job opening for Data Analyst",
+  "Modify the opening details for the Junior Developer position",
+  "Update the job opening for Senior QA with a new description",
+  "I need to add a new job opening",
+  "Enter a new opening for a part-time role in the Marketing department",
+]
+
+[[method]]
+name    = "opening_delete"
+summary = "Delete a `Opening` by SmartID"
+purposes = [
+  "The opening for the summer internship is no longer needed",
+  "remove the cancelled opening from the system",
+  "the old opening is no longer relevant",
+  "I want to get rid of the filled opening",
+  "Can we discard the opening that was never filled?",
+]
+
+[[method]]
+name    = "opening_list"
+summary = "Return an **array of strings, each a `Opening` SmartID (sid)**"
+purposes = [
+  "list all job openings currently available",
+  "what openings are currently open",
+  "need a complete list of all job openings",
+  "Show me just the IDs of all job openings",
+]
+
+[[method]]
+name    = "opening_list_full"
+summary = "Return every `Opening` **fully hydrated** (the whole object each)"
+purposes = [
+  "Can I generate a report with all openings including salary ranges?",
+  "Export every job opening including the description and salary range",
+  "Show every opening with its status, department, and salary range",
+  "Give me all openings with full description and location",
+  "Compare the location and salary of all openings",
+]
+
+[[method]]
+name    = "opening_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Does opening O-123 still exist in the database",
+  "does this opening still exist",
+  "Opening O-123 is not found, can you verify it exists?",
+  "Can you confirm that opening O-123 exists?",
+  "confirm opening 12345 is present",
+]
+
+[[method]]
+name    = "opening_find"
+summary = "Filter `Opening` rows by field value"
+purposes = [
+  "which openings are for part-time roles",
+  "I am looking for openings with salary over 100k",
+  "Search for openings in the London office",
+]
+
+[[method]]
+name    = "opening_page"
+summary = "One WINDOW of `Opening` SmartIDs"
+purposes = [
+  "Yield the first 30 opening sids for browsing",
+  "The opening list is huge, can I see 20 at a time?",
+  "Please paginate openings starting from the 50th record",
+  "Show me openings 31 to 60",
+  "Output the first page of 30 opening sids and the total count",
+]
+
+[[method]]
+name    = "opening_page_full"
+summary = "One WINDOW of `Opening` rows, hydrated"
+purposes = [
+  "show me a page of openings with full details",
+  "can I see the next 10 opening records",
+  "Give me openings 1 to 10 with all fields for the report",
+  "I want to view openings in pages of 20",
+  "Get the second page of openings with complete information",
+]
+
+[[method]]
+name    = "pay_run_get"
+summary = "Load a single `PayRun` by SmartID"
+purposes = [
+  "Show me the pay run with id PR-2024-01",
+  "I need the net amount for pay run 2024-02",
+  "Loading the pay run details fails",
+  "Gross amount needed for pay run 2024-01",
+  "Retrieve pay run for period 2024-01-01 to 2024-01-31",
+]
+
+[[method]]
+name    = "pay_run_set"
+summary = "Create or update a `PayRun` (upsert)"
+purposes = [
+  "Save a new pay run with period dates",
+  "How can I update a pay run's gross amount?",
+  "Saving the pay run encountered an error",
+  "Need a pay run for next month",
+  "Set pay run PR-002 to status paid",
+]
+
+[[method]]
+name    = "pay_run_delete"
+summary = "Delete a `PayRun` by SmartID"
+purposes = [
+  "Delete pay run PR-003 from the system",
+  "Why does deleting the pay run for last period fail?",
+  "After deletion the pay run still shows up",
+  "I want to remove a cancelled pay run",
+  "Remove pay run sid PR-004",
+]
+
+[[method]]
+name    = "pay_run_list"
+summary = "Return an **array of strings, each a `PayRun` SmartID (sid)**"
+purposes = [
+  "List all pay run identifiers",
+  "What sids of pay runs exist?",
+  "No pay runs appear in the list",
+  "Display all pay runs",
+  "Get all pay run IDs",
+]
+
+[[method]]
+name    = "pay_run_list_full"
+summary = "Return every `PayRun` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve full details for every pay run",
+  "Provide all pay run objects",
+  "The full pay run list only shows IDs",
+  "I need the complete pay run records",
+  "Fetch all pay runs with all fields",
+]
+
+[[method]]
+name    = "pay_run_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check pay run existence for PR-005",
+  "Verify that pay run PR-008 was created for January",
+  "Confirm pay run record exists",
+  "Does pay run PR-007 exist?",
+]
+
+[[method]]
+name    = "pay_run_find"
+summary = "Filter `PayRun` rows by field value"
+purposes = [
+  "Find pay runs with status draft",
+  "Show me only the paid pay runs",
+  "Filtering pay runs returns no results",
+  "List all pay runs that are still in draft status",
+  "Search for pay runs that have been paid",
+]
+
+[[method]]
+name    = "pay_run_page"
+summary = "One WINDOW of `PayRun` SmartIDs"
+purposes = [
+  "Can you break the pay run list into pages of 30?",
+  "How many pay runs are there total?",
+  "Pagination needed for pay runs",
+  "I need to see pay runs 100 at a time",
+  "Request pay run page 2 with limit 50",
+]
+
+[[method]]
+name    = "pay_run_page_full"
+summary = "One WINDOW of `PayRun` rows, hydrated"
+purposes = [
+  "Fetch a page of full pay run records",
+  "What is on the next page of pay runs?",
+  "I need the complete pay run data for pay runs 21 to 40",
+  "Retrieve a window of pay runs with all fields",
+  "Show me the next window of full pay run records after offset 50",
+]
+
+[[method]]
+name    = "payslip_get"
+summary = "Load a single `Payslip` by SmartID"
+purposes = [
+  "Show me payslip for employee John Doe",
+  "What net amount on payslip PS-001?",
+  "Payslip details are blank",
+  "View a specific payslip",
+  "Get payslip sid PS-002",
+]
+
+[[method]]
+name    = "payslip_set"
+summary = "Create or update a `Payslip` (upsert)"
+purposes = [
+  "Save a payslip with earnings and deductions",
+  "Add a reimbursement line to a payslip",
+  "Saving payslip failed due to invalid data",
+  "Record a payslip for a new employee",
+  "Set payslip PS-004 with net 4000",
+]
+
+[[method]]
+name    = "payslip_delete"
+summary = "Delete a `Payslip` by SmartID"
+purposes = [
+  "Delete payslip PS-005",
+  "Why is this payslip not deletable?",
+  "The payslip remains after deletion attempt",
+  "Remove payslip PS-007 because it was generated in error",
+  "Remove payslip sid PS-006",
+]
+
+[[method]]
+name    = "payslip_list"
+summary = "Return an **array of strings, each a `Payslip` SmartID (sid)**"
+purposes = [
+  "List all payslip IDs",
+  "List all payslip identifiers in the system",
+  "No payslips appear in the list",
+  "Display all payslips",
+  "Get all payslip identifiers",
+]
+
+[[method]]
+name    = "payslip_list_full"
+summary = "Return every `Payslip` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve full payslip objects for all employees",
+  "Give complete payslip records",
+  "The payslip full list only has IDs",
+  "Detailed payslip information needed",
+  "Fetch all payslips with all fields",
+]
+
+[[method]]
+name    = "payslip_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if payslip PS-007 exists",
+  "Exists payslip for employee Jane?",
+  "The payslip might not exist",
+  "Confirm payslip stored",
+  "Does payslip PS-008 exist?",
+]
+
+[[method]]
+name    = "payslip_find"
+summary = "Filter `Payslip` rows by field value"
+purposes = [
+  "Find payslips for pay run PR-001",
+  "Which payslips belong to employee EMP-001?",
+  "I can't filter payslips by employee ID",
+  "Show me payslips in a specific pay run",
+  "Search payslips where gross is greater than 5000",
+]
+
+[[method]]
+name    = "payslip_page"
+summary = "One WINDOW of `Payslip` SmartIDs"
+purposes = [
+  "View first page of payslip IDs",
+  "I want to see payslips 50 at a time",
+  "Can you show me the next page of payslips?",
+  "Need paginated payslip IDs",
+  "Get payslip page 3 with limit 100",
+]
+
+[[method]]
+name    = "payslip_page_full"
+summary = "One WINDOW of `Payslip` rows, hydrated"
+purposes = [
+  "Get a page of full payslip records",
+  "What are the payslips on page 2?",
+  "Payslip pagination shows only IDs",
+  "Fetch a window of payslips with all details",
+  "Obtain payslip page 1 fully hydrated",
+]
+
+[[method]]
+name    = "share_grant_get"
+summary = "Load a single `ShareGrant` by SmartID"
+purposes = [
+  "Display the share grant for employee EMP-002",
+  "What strike price on grant SG-001?",
+  "Share grant details are missing",
+  "Look at a specific equity grant",
+  "Get share grant sid SG-002",
+]
+
+[[method]]
+name    = "share_grant_set"
+summary = "Create or update a `ShareGrant` (upsert)"
+purposes = [
+  "Create a new share grant with 1000 options",
+  "Can I update the quantity of a share grant?",
+  "Saving share grant failed due to missing fields",
+  "Record a stock option grant",
+  "Set share grant SG-003 with new vesting schedule",
+]
+
+[[method]]
+name    = "share_grant_delete"
+summary = "Delete a `ShareGrant` by SmartID"
+purposes = [
+  "Delete share grant SG-004",
+  "Why does deleting this share grant fail?",
+  "The share grant remains after deletion",
+  "Clear expired share grant",
+  "Remove share grant sid SG-005",
+]
+
+[[method]]
+name    = "share_grant_list"
+summary = "Return an **array of strings, each a `ShareGrant` SmartID (sid)**"
+purposes = [
+  "List all share grant IDs",
+  "Show me all share grant SIDs",
+  "No share grants appear in the list",
+  "Display all share grants",
+  "Get all share grant identifiers",
+]
+
+[[method]]
+name    = "share_grant_list_full"
+summary = "Return every `ShareGrant` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve full share grant objects for all employees",
+  "Give complete share grant records",
+  "The full share grant list only has IDs",
+  "Detailed equity grant information needed",
+  "Fetch all share grants with all fields",
+]
+
+[[method]]
+name    = "share_grant_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if share grant SG-006 exists",
+  "Exists share grant for employee EMP-003?",
+  "This share grant might be missing",
+  "Confirm share grant exists",
+  "Does share grant SG-007 exist?",
+]
+
+[[method]]
+name    = "share_grant_find"
+summary = "Filter `ShareGrant` rows by field value"
+purposes = [
+  "find share grants for employee E-0042",
+  "which equity grants are linked to John",
+  "Find share grants linked to employee E-0100",
+  "search share grants by employee sid",
+  "Search for share grants with a strike price above $10",
+]
+
+[[method]]
+name    = "share_grant_page"
+summary = "One WINDOW of `ShareGrant` SmartIDs"
+purposes = [
+  "page through share grants starting at offset 50",
+  "Show me the second page of share grants",
+  "there are too many grants to load at once",
+  "browse share grants 20 at a time",
+  "Get share grants 51 to 100",
+]
+
+[[method]]
+name    = "share_grant_page_full"
+summary = "One WINDOW of `ShareGrant` rows, hydrated"
+purposes = [
+  "See the full details of each share grant in a range",
+  "I need the full details of share grants, not just the identifiers",
+  "Please export share grants with all fields to a spreadsheet",
+  "Can you give me the share grants 21 to 30 with complete info?",
+  "The share grant list is too long, can I view 10 at a time with all details?",
+]
+
+[[method]]
+name    = "time_off_get"
+summary = "Load a single `TimeOff` by SmartID"
+purposes = [
+  "Show me the details of my vacation request from last month",
+  "I want to see the time off entry I submitted for March 15",
+  "What is the status of my sick leave request?",
+  "Show me the time off record for employee E-0033 for June",
+  "Why does my approved vacation show zero days?",
+]
+
+[[method]]
+name    = "time_off_set"
+summary = "Create or update a `TimeOff` (upsert)"
+purposes = [
+  "Create a time off entry for sick leave starting tomorrow",
+  "can I create a time off entry for sick leave",
+  "the time off form won't save my parental leave",
+  "Enter a vacation time off entry for employee E-100 from April 10 to 12",
+  "Enter a parental leave request for my upcoming child care",
+]
+
+[[method]]
+name    = "time_off_delete"
+summary = "Delete a `TimeOff` by SmartID"
+purposes = [
+  "Cancel the vacation I requested for next week",
+  "Please cancel my sick leave for April 1",
+  "The time off I entered for May was a duplicate, remove it",
+  "Remove the time off I submitted for wrong dates",
+  "Remove the vacation request I submitted for May because I changed plans",
+]
+
+[[method]]
+name    = "time_off_list"
+summary = "Return an **array of strings, each a `TimeOff` SmartID (sid)**"
+purposes = [
+  "list all time off records",
+  "how many time off entries are there",
+  "Show me all time off records for employee E-0050",
+  "Give me the unique codes for all time off records",
+  "Can you provide the identifiers for every time off record",
+]
+
+[[method]]
+name    = "time_off_list_full"
+summary = "Return every `TimeOff` **fully hydrated** (the whole object each)"
+purposes = [
+  "show all time off records with full details",
+  "give me every time off entry including notes",
+  "Export all time off data with notes for the compliance review",
+  "export all time off data",
+  "Retrieve all time off records with their full data",
+]
+
+[[method]]
+name    = "time_off_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is the time off record for my sick day still in the system",
+  "does the time off record still exist",
+  "I get an error that the time off record is missing",
+  "verify the time off entry is still in the system",
+  "Does the sick leave record for March 15 still exist?",
+]
+
+[[method]]
+name    = "time_off_find"
+summary = "Filter `TimeOff` rows by field value"
+purposes = [
+  "find all vacation requests for employee E-0042",
+  "Search for all approved vacation requests",
+  "Get all parental leave entries for employee E-0060",
+  "search time off by employee and kind",
+  "Get all parental leave for employee code E-0070",
+]
+
+[[method]]
+name    = "time_off_page"
+summary = "One WINDOW of `TimeOff` SmartIDs"
+purposes = [
+  "page through time off records starting at 20",
+  "can I see time off entries 10 at a time",
+  "Give me the time off list page by page, 60 per page",
+  "browse time off in pages of 50",
+  "I need to see time off entries 50 through 100",
+]
+
+[[method]]
+name    = "time_off_page_full"
+summary = "One WINDOW of `TimeOff` rows, hydrated"
+purposes = [
+  "get full time off details page by page",
+  "Fetch the detailed time off records for the next page of 25",
+  "I need the complete data for each time off entry when paginating",
+  "Give me the hydrated time off data page by page, 100 per page",
+  "Fetch the detailed time off entries for the next page of 30 records",
+]
+
+[[method]]
+name    = "hr_ping"
+summary = "Liveness probe"
+purposes = [
+  "Is the HR system reachable",
+  "Test if the HR service is available",
+  "the hr module seems down",
+  "check if hr is alive",
+  "Can the HR module be reached?",
+]
+
+[[method]]
+name    = "employee_list_mine"
+summary = "List employee records linked to the caller's Person"
+purposes = [
+  "Show all employee data associated with my user",
+  "which employee records are linked to my account",
+  "I don't see my own employee data when I log in",
+  "get the employee record for myself",
+  "Retrieve the employee records that are tied to my identity",
+]
+
+[[method]]
+name    = "share_grant_list_mine"
+summary = "List equity share grants belonging to the caller"
+purposes = [
+  "show my equity grants",
+  "what share grants do I have",
+  "Display all the share grants that belong to me",
+  "get all my share grants",
+  "list my share grants with vesting details",
+]
+
+[[method]]
+name    = "compensation_record"
+summary = "Record compensation change, update Employee, and append history (admin)"
+purposes = [
+  "I need to enter a new salary of 90000 for employee E-0070",
+  "Set the FTE adjustment for employee E-0080 to 0.8",
+  "Record a salary increase for employee E-0095 to 75000",
+  "Set the hourly rate for contractor E-0102 to 50",
+  "Change the FTE for employee E-0110 from 1.0 to 0.8",
+]
+
+[[method]]
+name    = "compensation_list_mine"
+summary = "List compensation history records for the caller"
+purposes = [
+  "List the dates and amounts of my salary changes",
+  "what compensation changes have been recorded for me",
+  "I can't see my latest salary adjustment in the list",
+  "Give me the complete history of my compensation",
+  "Show me the history of my salary adjustments",
+]
+
+[[method]]
+name    = "pay_run_draft"
+summary = "Create draft pay run with one payslip per active salaried employee (admin)"
+purposes = [
+  "draft a pay run for April 2025",
+  "Generate a draft pay run for June 2025",
+  "Why are there no payslips in the draft for February",
+  "generate draft payslips for all active salaried employees",
+  "Create a draft pay run for the month of March 2025",
+]
+
+[[method]]
+name    = "pay_run_approve"
+summary = "Freeze pay run and book payroll journal entry if book_sid is set (admin)"
+purposes = [
+  "approve the pay run for March",
+  "Greenlight the pay run for April 2025",
+  "the pay run is still in draft and payroll needs to be closed",
+  "finalize the pay run for period ending March 31",
+  "Give the green light to the latest pay run",
+]
+
+[[method]]
+name    = "pay_run_mark_paid"
+summary = "Mark approved pay run paid, reimburse claims, and book bank payment (admin)"
+purposes = [
+  "Settle the approved pay run for March and release payments",
+  "has the pay run been paid yet",
+  "the payroll run is approved but not paid",
+  "Release the funds for the pay run",
+  "Settle the payroll run",
+]
+
+[[method]]
+name    = "pay_run_cancel"
+summary = "Cancel unpaid pay run and reverse journal entry if already approved (admin)"
+purposes = [
+  "cancel the pay run for February",
+  "can you reverse the approved pay run",
+  "the pay run was created with wrong dates",
+  "remove the draft pay run for last month",
+  "The pay run for February has the wrong employees, cancel it",
+]
+
+[[method]]
+name    = "payslip_list_mine"
+summary = "List payslips belonging to the caller"
+purposes = [
+  "show me my payslips",
+  "what payslips are available for me",
+  "I didn't get my payslip for last month",
+  "get all my payslips",
+  "list my payslips for 2025",
+]
+
+[[method]]
+name    = "expense_claim_submit"
+summary = "Submit a new employee expense claim for approval (self-service)"
+purposes = [
+  "submit a new expense claim for lunch meeting",
+  "File a reimbursement for the team dinner",
+  "Claim reimbursement for the online course registration",
+  "send my meal expense for approval",
+  "Create a new expense claim for equipment purchase",
+]
+
+[[method]]
+name    = "expense_claim_list_mine"
+summary = "List expense claims submitted by the caller"
+purposes = [
+  "show my submitted expense claims",
+  "what expense reports have I filed",
+  "Where are my pending expense claims",
+  "get all my expense claims",
+  "list my expense claims for 2025",
+]
+
+[[method]]
+name    = "expense_claim_decide"
+summary = "Approve or reject a submitted expense claim with note (admin)"
+purposes = [
+  "Approve the expense claim for the team lunch",
+  "Why was my expense claim rejected?",
+  "A submitted expense claim is waiting for approval",
+  "You need to decide on the pending expense claims",
+  "Mark expense claim 'ec-045' as approved with note 'ok'",
+]
+
+[[method]]
+name    = "share_grant_status_mine"
+summary = "Compute vested, unvested, and exercised counts for caller's share grants"
+purposes = [
+  "I need to know how many shares I can exercise today",
+  "How many of my RSUs have vested?",
+  "What is my current exercisable share count across all grants?",
+  "Calculate the number of options I can exercise now",
+  "Compute vested count for grant 'sg-101'",
+]
+
+[[method]]
+name    = "employee_save"
+summary = "Upsert employee enforcing pay via compensation_record"
+purposes = [
+  "Save a new employee record for an intern starting next week",
+  "Set the termination date for employee E-0101 to next Friday",
+]
+
+[[method]]
+name    = "payslip_save"
+summary = "Save payslip in draft pay runs only and recompute totals (admin)"
+purposes = [
+  "I need to add a manual payslip for a contractor",
+  "Is the payslip gross amount correct?",
+  "The net pay on this payslip is miscalculated",
+  "Correct the payslip before approval",
+  "Add a payslip for the new hire in the current payroll period",
+]
+
+[[method]]
+name    = "pay_run_bank_set"
+summary = "Set bank account on unpaid pay runs only (admin)"
+purposes = [
+  "Set the bank account for the March pay run",
+  "Which bank account is assigned to this pay run?",
+  "I need to assign a bank account to the payroll run",
+  "Connect the company's main account to the pay run",
+  "Direct the payroll disbursement to the main business account",
+]
+
+[[method]]
+name    = "expense_claim_receipt_set"
+summary = "Claimant while submitted, or admin"
+purposes = [
+  "Upload a receipt to my expense claim",
+  "When can I add a receipt to the claim?",
+  "My expense claim is missing the receipt",
+  "Attach the proof of payment to the expense report",
+  "Connect the image to the expense claim",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Save all HR records to a folder",
+  "Which directory holds the HR data dump",
+  "The HR dump directory is empty after the save",
+  "I need to extract all HR records for the new platform",
+  "Dump the HR database to a temporary directory",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Import the HR records from the backup files",
+  "Load the initial HR dataset from the corpus directory for the new company",
+  "Import the HR corpus from the backup directory to restore missing records",
+  "Restore HR data from the corpus folder",
+  "Load the initial HR records from the backup folder",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Load the HR data from the source folder into the live system",
+  "Synchronize the HR records from the corpus without removing my manual changes",
+  "Bring the HR corpus into the database for the new office setup",
+  "Use the corpus at '/data' to update HR",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "List the employee records that the corpus update would modify",
+  "Simulate the HR corpus apply to see the impact",
+  "Display the diff between the current HR data and the corpus",
+]

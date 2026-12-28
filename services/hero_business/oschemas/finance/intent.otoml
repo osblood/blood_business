@@ -1,0 +1,1050 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "finance"
+summary = "hero_business finance — products, invoices, P&L actuals, revenue projections, budgets, share register, rounds, valuations."
+source_hash = "sha256:e1109f8467719b957f5757398ffc687ff987385b63779d8ed970105684b7b8db"
+
+purposes = [
+  "Show me the budget for Q2 2026",
+  "Create an invoice for Acme Corp",
+  "Record a share issuance for the new investor",
+  "Set a P&L entry for January salaries",
+  "How much revenue did we project for March?",
+  "Can I see the list of all products?",
+  "Which invoices are overdue?",
+  "The budget vs actual report looks wrong",
+  "My invoice payment is not showing up",
+  "The shareholder balance didn't update after the transfer",
+  "I need the total revenue for this quarter",
+  "We have to update the valuation for the new round",
+  "How much did our P&L entries show for cloud services last month?",
+  "Who owns shares in the company?",
+  "List all budgets for cost center 42",
+  "Get the full invoice for INV-2026-0042",
+  "Save the shareholder register to a file for the board meeting",
+  "Apply the seed corpus for the Series A round",
+  "Compare the budget versus actual spending for the first half of 2026",
+  "Check if the invoice with number INV-2026-0050 exists",
+]
+
+[[method]]
+name    = "budget_get"
+summary = "Load a single `Budget` by SmartID"
+purposes = [
+  "Fetch the budget record with sid 'bgt-001'",
+  "What is the planned amount for budget sid xyz?",
+  "The budget details are not loading for that sid",
+  "Retrieve the budget object for sid 'bgt-2026-01'",
+  "Load budget with sid 'budget-2026-01'",
+]
+
+[[method]]
+name    = "budget_set"
+summary = "Create or update a `Budget` (upsert)"
+purposes = [
+  "Set up a budget for the R&D department for the upcoming fiscal year",
+  "Create a budget for the HR department with a planned amount of 50000",
+  "Enter a budget for the operations team covering April to June 2026",
+  "Save a new budget called '2026 Product Development' with planned 120000",
+]
+
+[[method]]
+name    = "budget_delete"
+summary = "Delete a `Budget` by SmartID"
+purposes = [
+  "Remove the budget with sid 'budget-2025'",
+  "Delete the budget that was set for last year's pilot project",
+  "The old budget is still showing and I want it gone",
+  "Erase the budget for 2025 since it's no longer needed",
+  "Please delete the budget with sid 'budget-2025-dec'",
+]
+
+[[method]]
+name    = "budget_list"
+summary = "Return an **array of strings, each a `Budget` SmartID (sid)**"
+purposes = [
+  "List all budget IDs",
+  "Enumerate all budget identifiers in the finance module",
+  "Our budget for Q1 is not showing up in the list of budget IDs",
+  "I need the list of all budget identifiers",
+  "List every budget ID available in the system",
+]
+
+[[method]]
+name    = "budget_list_full"
+summary = "Return every `Budget` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me every budget with full details",
+  "Can I get the full list of budgets with all fields?",
+  "Export all budgets with full details for my annual report",
+  "Show me every budget record at once without paging",
+  "Dump every budget with all its fields into a JSON file for analysis",
+]
+
+[[method]]
+name    = "budget_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if budget sid 123 exists",
+  "Does the budget with sid abc still exist?",
+  "The budget sid 999 might have been deleted",
+  "I need to verify that the budget is still in the system",
+  "Verify existence of budget sid 'budget-2026-02'",
+]
+
+[[method]]
+name    = "budget_find"
+summary = "Filter `Budget` rows by field value"
+purposes = [
+  "Find budgets for cost center 42",
+  "Search for the budget called 'Engineering Q1'",
+  "Searching budgets by cost center returns too many results; I need to narrow it down",
+  "Look up a budget by its exact name 'Operations 2025'",
+  "Get budgets that have cost center sid equal to 'cc-123'",
+]
+
+[[method]]
+name    = "budget_page"
+summary = "One WINDOW of `Budget` SmartIDs"
+purposes = [
+  "Display the first 100 budget identifiers from the budget list",
+  "How do I page through all budgets?",
+  "Browse through budgets in pages of 50 each",
+  "Retrieve budgets in batches of 50 starting from the first entry",
+]
+
+[[method]]
+name    = "budget_page_full"
+summary = "One WINDOW of `Budget` rows, hydrated"
+purposes = [
+  "Provide the next page of complete budget data",
+  "Can I get 50 budgets at a time with all fields?",
+  "Loading all budgets at once is too slow, I need paged full data",
+  "I need to efficiently load budgets with full details in batches",
+  "Browse all budgets that belong to the engineering cost center, 20 per page",
+]
+
+[[method]]
+name    = "invoice_get"
+summary = "Load a single `Invoice` by SmartID"
+purposes = [
+  "Show me the invoice with sid inv-001",
+  "What is the total amount of invoice sid 42?",
+  "The invoice details are missing for that sid",
+  "I need to view the full invoice for INV-2026-0001",
+  "Get invoice with number 'INV-2026-0050'",
+]
+
+[[method]]
+name    = "invoice_set"
+summary = "Create or update a `Invoice` (upsert)"
+purposes = [
+  "Generate a purchase invoice from supplier Beta Corp",
+  "I need to extend the payment deadline for invoice sid 'inv-2026-01'",
+  "Set the invoice number to INV-2026-0100 for a new sales invoice",
+  "Record a purchase invoice for office supplies from vendor X",
+  "Insert a new invoice with number 'INV-2026-0200' for a total of 2500",
+]
+
+[[method]]
+name    = "invoice_delete"
+summary = "Delete a `Invoice` by SmartID"
+purposes = [
+  "Remove the draft invoice with sid abc",
+  "Is it possible to remove invoice sid 99?",
+  "The invoice I created by mistake is still there",
+  "Delete the invoice that was mistakenly created as a copy",
+  "Delete invoice sid 'inv-draft-2026-03'",
+]
+
+[[method]]
+name    = "invoice_list"
+summary = "Return an **array of strings, each a `Invoice` SmartID (sid)**"
+purposes = [
+  "List all invoice IDs",
+  "Enumerate all invoice identifiers currently stored",
+  "There are no invoices in the list but we have many",
+  "I need the list of all invoice identifiers",
+  "I need the IDs of all invoices in the system",
+]
+
+[[method]]
+name    = "invoice_list_full"
+summary = "Return every `Invoice` **fully hydrated** (the whole object each)"
+purposes = [
+  "I want to see all invoices including line items for auditing",
+  "Can I get all invoices as full objects?",
+  "The invoice enumeration is returning only references; I require the full objects",
+  "Export all invoices including line items as a complete data set",
+  "Download every invoice as a complete data file",
+]
+
+[[method]]
+name    = "invoice_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if invoice sid 123 exists",
+  "Does the invoice with number INV-2026-0020 still exist?",
+  "I want to confirm that invoice number 'INV-2026-0050' still exists",
+  "Check if the invoice with sid 'inv-123' still exists in the system",
+  "Verify existence of invoice sid 'inv-2026-01'",
+]
+
+[[method]]
+name    = "invoice_find"
+summary = "Filter `Invoice` rows by field value"
+purposes = [
+  "Find invoices with status 'overdue'",
+  "Which invoices are for company sid comp-456?",
+  "Filtering invoices by status 'overdue' gives too many results; need to narrow",
+  "I need to locate invoices by number prefix 'INV-2026'",
+  "Search for invoices with kind 'sales' and status 'paid'",
+]
+
+[[method]]
+name    = "invoice_page"
+summary = "One WINDOW of `Invoice` SmartIDs"
+purposes = [
+  "Give me the first 30 invoice identifiers from the list",
+  "Show me the invoice identifiers on the next page after offset 50",
+  "Browse invoice identifiers page by page starting from the most recent",
+  "Fetch invoices 20 at a time, starting with the earliest ones",
+]
+
+[[method]]
+name    = "invoice_page_full"
+summary = "One WINDOW of `Invoice` rows, hydrated"
+purposes = [
+  "Load the subsequent batch of complete invoice records for review",
+  "Can I get 30 invoices at a time with all fields?",
+  "Loading all invoices at once is too heavy, need paged full data",
+  "I need to efficiently load invoices with full details in batches",
+  "Page through invoices full with filter for cost center 3",
+]
+
+[[method]]
+name    = "pnl_entry_get"
+summary = "Load a single `PnlEntry` by SmartID"
+purposes = [
+  "Show me the P&L entry with sid pnl-001",
+  "What is the amount of P&L entry sid 42?",
+  "The P&L entry details are not loading",
+  "Retrieve the P&L entry that records the subscription revenue for February",
+  "Get P&L entry for month 2026-01-01 and category 'subscriptions'",
+]
+
+[[method]]
+name    = "pnl_entry_set"
+summary = "Create or update a `PnlEntry` (upsert)"
+purposes = [
+  "Add a revenue entry for product sales in March",
+  "Update the amount in P&L entry sid 'pnl-2026-02-revenue' to 15000",
+  "Add a cost entry for legal fees but the system says the period is closed",
+  "Enter the actual revenue for the consulting line item in March",
+  "Create a P&L entry for cost center 5 with an amount of 10000",
+]
+
+[[method]]
+name    = "pnl_entry_delete"
+summary = "Delete a `PnlEntry` by SmartID"
+purposes = [
+  "Remove the P&L entry with sid abc",
+  "Can you delete the P&L entry with sid 99",
+  "The P&L entry I entered by mistake is still there",
+  "The office supplies P&L entry is duplicated; remove the duplicate",
+  "Delete P&L entry sid 'pnl-2026-01-15'",
+]
+
+[[method]]
+name    = "pnl_entry_list"
+summary = "Return an **array of strings, each a `PnlEntry` SmartID (sid)**"
+purposes = [
+  "Show me all P&L entry identifiers in the finance system",
+  "What are the sids of all P&L entries?",
+  "The system shows zero P&L entries, but we entered several for Q1",
+  "Enumerate all P&L entry sids from the current year",
+  "Retrieve the list of all P&L entry IDs",
+]
+
+[[method]]
+name    = "pnl_entry_list_full"
+summary = "Return every `PnlEntry` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me every P&L entry with full details",
+  "Can I get all P&L entries as full objects?",
+  "I need the complete P&L entries, not just the references, for my audit",
+  "Load all P&L entries at once with their complete fields",
+  "Download every P&L entry for January with all fields for offline analysis",
+]
+
+[[method]]
+name    = "pnl_entry_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is there a P&L entry recorded for month 2026-03-01 and category 'salaries'?",
+  "Does the P&L entry for January 2026 still exist?",
+  "The P&L entry sid 999 might have been deleted",
+  "I need to verify that the P&L entry is still in the system",
+  "Verify existence of P&L entry sid 'pnl-2026-01-revenue'",
+]
+
+[[method]]
+name    = "pnl_entry_find"
+summary = "Filter `PnlEntry` rows by field value"
+purposes = [
+  "Find all P&L entries for the cloud category",
+  "Which P&L entries are tagged with product sid xyz?",
+  "Search for P&L entries with category beginning with 'cloud'",
+  "Get all P&L entries that reference product sid 'prod-abc'",
+]
+
+[[method]]
+name    = "pnl_entry_page"
+summary = "One WINDOW of `PnlEntry` SmartIDs"
+purposes = [
+  "Give me the third page of P&L entry identifiers",
+  "How many P&L entries are on the second page?",
+  "Retrieve P&L entry identifiers starting from offset 300",
+]
+
+[[method]]
+name    = "pnl_entry_page_full"
+summary = "One WINDOW of `PnlEntry` rows, hydrated"
+purposes = [
+  "Show me the full P&L entries for the first page",
+  "What are the complete details on the current page of P&L entries?",
+  "The full P&L entries are not loading",
+  "I need the detailed P&L entries for the next window",
+  "Request the complete P&L entries for the subsequent page",
+]
+
+[[method]]
+name    = "product_get"
+summary = "Load a single `Product` by SmartID"
+purposes = [
+  "Fetch the full product details for the item named 'Premium Support'",
+  "I can't see the product information for the item with sid 'prod-123'",
+  "I need to check the product details for the item called Starter Kit",
+]
+
+[[method]]
+name    = "product_set"
+summary = "Create or update a `Product` (upsert)"
+purposes = [
+  "Create a new product called Cloud Server",
+  "Add a new product for the upcoming premium tier",
+]
+
+[[method]]
+name    = "product_delete"
+summary = "Delete a `Product` by SmartID"
+purposes = [
+  "The product Trial Version is still showing up after I deleted it",
+  "I deleted the product Starter Kit but it is still in the system",
+  "Why does the product 'Old Plan' still appear after I tried to delete it",
+]
+
+[[method]]
+name    = "product_list"
+summary = "Return an **array of strings, each a `Product` SmartID (sid)**"
+purposes = [
+  "Show all product sids",
+  "I need the list of product sids for the export",
+  "The product index shows zero items but we have many products defined",
+  "Provide only the product sids, no other details",
+  "For the index, list product sids",
+]
+
+[[method]]
+name    = "product_list_full"
+summary = "Return every `Product` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show all products with complete attribute data for analysis",
+  "Enumerate every product with its full details",
+  "Fetch every product with all attributes for the report",
+]
+
+[[method]]
+name    = "product_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify whether the product named Premium Plus is still available",
+  "Is the product called Free Tier still present in the catalog",
+  "Check if the product with SKU 'SKU-789' exists in the system",
+  "I need to verify the product is still in the catalog",
+]
+
+[[method]]
+name    = "product_find"
+summary = "Filter `Product` rows by field value"
+purposes = [
+  "Find all products in the cloud category",
+  "Search for all products that are currently in beta status",
+  "I searched for products with name prefix Pro and got no results",
+  "I need to find products by name prefix Cloud",
+]
+
+[[method]]
+name    = "product_page"
+summary = "One WINDOW of `Product` SmartIDs"
+purposes = [
+  "I need the next batch of product identifiers for pagination",
+  "How many product identifiers are shown on the current page?",
+  "The product page says 1000 items but I know there are more; how do I get the next page",
+  "Show me product identifiers page by page, starting from the newest products",
+  "Retrieve product identifiers starting from position 200 in the list",
+]
+
+[[method]]
+name    = "product_page_full"
+summary = "One WINDOW of `Product` rows, hydrated"
+purposes = [
+  "Display the complete details of the products on this page",
+  "I need the complete information for the products on page three",
+  "The product page is not loading complete data",
+]
+
+[[method]]
+name    = "revenue_projection_get"
+summary = "Load a single `RevenueProjection` by SmartID"
+purposes = [
+  "Load the revenue projection for month June 2026",
+  "What is the projected revenue for product XYZ in base scenario?",
+  "The revenue projection for next quarter is missing",
+  "I need to view the revenue projection for the optimistic scenario",
+  "Show me the revenue projection for product X in pessimistic",
+]
+
+[[method]]
+name    = "revenue_projection_set"
+summary = "Create or update a `RevenueProjection` (upsert)"
+purposes = [
+  "Create a revenue projection for July 2026",
+  "Change the projected amount for the pessimistic forecast of product Backup",
+  "The revenue projection amount is incorrect",
+  "I want to upsert a revenue projection for the new product",
+  "Update the revenue projection for the product named Basic Plan to 25000",
+]
+
+[[method]]
+name    = "revenue_projection_delete"
+summary = "Delete a `RevenueProjection` by SmartID"
+purposes = [
+  "Remove the revenue projection for the product Premium Support in the base scenario",
+  "The revenue projection for last quarter is still showing up after I deleted it",
+  "Remove the pessimistic scenario projection for the product 'Data Service'",
+  "I need to remove the revenue projection for product ABC",
+  "Delete the revenue projection for the product Free Tier in the optimistic scenario",
+]
+
+[[method]]
+name    = "revenue_projection_list"
+summary = "Return an **array of strings, each a `RevenueProjection` SmartID (sid)**"
+purposes = [
+  "List all revenue projection sids",
+  "How many revenue projections are there?",
+  "The revenue projection list is empty",
+  "I need a quick list of all projections",
+  "Can you list all the revenue projection IDs?",
+]
+
+[[method]]
+name    = "revenue_projection_list_full"
+summary = "Return every `RevenueProjection` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show all revenue projections with full details",
+  "What are all the revenue projections we have?",
+  "The complete list of revenue projections is missing some entries",
+  "I need to export all revenue projections",
+  "Get all revenue projection objects for analysis",
+]
+
+[[method]]
+name    = "revenue_projection_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a revenue projection exists for July 2026",
+  "Does a projection exist for product XYZ in pessimistic?",
+  "The revenue projection I expected is not found",
+  "Before updating, confirm that the revenue projection for product Enterprise exists",
+  "In the test suite, verify that a revenue projection exists for the product named Basic",
+]
+
+[[method]]
+name    = "revenue_projection_find"
+summary = "Filter `RevenueProjection` rows by field value"
+purposes = [
+  "Find revenue projections for the base scenario",
+  "Find all revenue projections that belong to the product called Premium Support",
+  "No projections match the given month and product",
+  "I need to find all optimistic projections for Q2",
+  "Filter projections where amount is greater than 10000",
+]
+
+[[method]]
+name    = "revenue_projection_page"
+summary = "One WINDOW of `RevenueProjection` SmartIDs"
+purposes = [
+  "I need the next set of revenue projection identifiers for browsing",
+  "How many projections are on page 3?",
+  "The projection list is limited to 1000, how do I see the rest",
+  "I want to browse projections by page",
+  "Give me the revenue projection sids for page 4",
+]
+
+[[method]]
+name    = "revenue_projection_page_full"
+summary = "One WINDOW of `RevenueProjection` rows, hydrated"
+purposes = [
+  "Show the full projections on the current page",
+  "What are the details on page 2 of projections?",
+  "The projection page is not showing all fields",
+  "Load the complete revenue projection records for the current window to include in the report",
+  "Fetch a window of revenue projections with a maximum of 150 items",
+]
+
+[[method]]
+name    = "round_get"
+summary = "Load a single `Round` by SmartID"
+purposes = [
+  "I need to see the details of the investment round called Series B",
+  "Show me the pre-money amount for the funding round named Seed",
+  "The round details are not appearing",
+  "Retrieve the closing date of the round called Series A",
+  "Load the round with the name Seed Round",
+]
+
+[[method]]
+name    = "round_set"
+summary = "Create or update a `Round` (upsert)"
+purposes = [
+  "Create a new round called Series B",
+  "Set the round 'Series A' status to closed",
+  "The price per share for the Series A round needs to be corrected",
+  "Create or update the funding round named Series C with the latest valuation",
+  "Update the round called Series B to have a pre-money valuation of 20 million",
+]
+
+[[method]]
+name    = "round_delete"
+summary = "Delete a `Round` by SmartID"
+purposes = [
+  "Remove the funding round named Seed from the system",
+  "Why is the cancelled round still visible?",
+  "The round I created is not needed anymore",
+  "How come the round is still visible after deletion?",
+  "Please delete the round 'Series A' from the database",
+]
+
+[[method]]
+name    = "round_list"
+summary = "Return an **array of strings, each a `Round` SmartID (sid)**"
+purposes = [
+  "show me all funding rounds",
+  "how many rounds are there",
+  "why is the Series B funding round not appearing",
+  "could you list all rounds created this year",
+]
+
+[[method]]
+name    = "round_list_full"
+summary = "Return every `Round` **fully hydrated** (the whole object each)"
+purposes = [
+  "get the full details of every round",
+  "can you give me the complete round records",
+  "I got only round IDs but I need the complete round objects",
+  "I need the complete round objects, not just IDs, for the board meeting",
+]
+
+[[method]]
+name    = "round_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if round with id 123 exists",
+  "is there a round named Series A",
+  "the round id I have seems invalid",
+  "I need to verify that round record is present",
+  "validate round id abc-123 in the finance system",
+]
+
+[[method]]
+name    = "round_find"
+summary = "Filter `Round` rows by field value"
+purposes = [
+  "find rounds with status closed",
+  "what rounds are named Seed",
+  "I have too many rounds need to filter by name",
+  "get only the rounds with status open",
+  "search for rounds with name starting with Series",
+]
+
+[[method]]
+name    = "round_page"
+summary = "One WINDOW of `Round` SmartIDs"
+purposes = [
+  "show me the next page of rounds",
+  "how do I paginate through rounds",
+  "the round list is too large I need paging",
+  "I want to fetch rounds 50 at a time",
+]
+
+[[method]]
+name    = "round_page_full"
+summary = "One WINDOW of `Round` rows, hydrated"
+purposes = [
+  "get the next set of round records with all details",
+  "can I get round details page by page",
+  "why am I seeing blank pages when I page through rounds",
+]
+
+[[method]]
+name    = "share_issuance_get"
+summary = "Load a single `ShareIssuance` by SmartID"
+purposes = [
+  "what is the exact share count for issuance id 789",
+  "Can you show me the details of the share issuance for shareholder 456?",
+  "fetch issuance 123-456 to confirm the price per share",
+]
+
+[[method]]
+name    = "share_issuance_set"
+summary = "Create or update a `ShareIssuance` (upsert)"
+purposes = [
+  "add a new issuance of 5000 shares for the current round",
+  "change the date on an existing issuance record",
+  "Save the share issuance for the employee pool with 2000 shares",
+  "upsert share issuance with shares 10000 for shareholder 456",
+]
+
+[[method]]
+name    = "share_issuance_delete"
+summary = "Delete a `ShareIssuance` by SmartID"
+purposes = [
+  "remove the share issuance with id 789",
+  "can I delete an issuance that has no shares",
+  "the issuance is showing in error and needs to be gone",
+  "erase the wrong share issuance from the system",
+  "delete share issuance abc-123 from the ledger",
+]
+
+[[method]]
+name    = "share_issuance_list"
+summary = "Return an **array of strings, each a `ShareIssuance` SmartID (sid)**"
+purposes = [
+  "list all share issuances",
+  "how many issuances have been recorded",
+  "why is the issuance list showing nothing",
+  "need the full list of issuance ids for a report",
+  "get all share issuance ids for the cap table",
+]
+
+[[method]]
+name    = "share_issuance_list_full"
+summary = "Return every `ShareIssuance` **fully hydrated** (the whole object each)"
+purposes = [
+  "display every issuance with all its fields",
+  "can you give me all issuance objects",
+  "the issuance list only shows ids I need the complete records",
+  "I need to export all issuances for the lawyer",
+  "Export all share issuance records with every field for the auditor",
+]
+
+[[method]]
+name    = "share_issuance_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is there a share issuance with ID 'iss-999' in the system",
+  "the issuance id seems to be invalid",
+  "double-check that issuance 456 still exists before we proceed",
+  "validate issuance id xyz in the finance system",
+]
+
+[[method]]
+name    = "share_issuance_find"
+summary = "Filter `ShareIssuance` rows by field value"
+purposes = [
+  "find issuances for shareholder abc",
+  "which issuances are linked to the Series A round",
+  "narrow down issuances by their recorded date",
+  "get only the issuances of type conversion",
+  "search for share issuances with shares greater than 10000",
+]
+
+[[method]]
+name    = "share_issuance_page"
+summary = "One WINDOW of `ShareIssuance` SmartIDs"
+purposes = [
+  "Show me the next 50 issuance IDs starting from offset 100",
+  "how do I paginate through issuances",
+  "the issuance list is too long I need paging",
+  "I want to browse issuances 50 at a time",
+  "I need to get issuance IDs in batches of 200 for batch operations",
+]
+
+[[method]]
+name    = "share_issuance_page_full"
+summary = "One WINDOW of `ShareIssuance` rows, hydrated"
+purposes = [
+  "Fetch the next page of issuance records with all details",
+  "can I get issuance details with paging",
+  "I'm getting incomplete issuance data when paging",
+  "walk through every issuance with its full data set",
+  "Give me 100 full issuance records starting from the beginning",
+]
+
+[[method]]
+name    = "shareholder_get"
+summary = "Load a single `Shareholder` by SmartID"
+purposes = [
+  "show me the shareholder record for id 789",
+  "what are the details of shareholder abc",
+  "the shareholder data is not loading",
+  "I need to see that shareholder's information",
+  "load shareholder id 456 for review",
+]
+
+[[method]]
+name    = "shareholder_set"
+summary = "Create or update a `Shareholder` (upsert)"
+purposes = [
+  "create a new shareholder entry for the founder",
+  "can I update the shareholder's share class",
+  "I want to add an investor shareholder",
+  "upsert shareholder with name Acme Ventures as investor",
+]
+
+[[method]]
+name    = "shareholder_delete"
+summary = "Delete a `Shareholder` by SmartID"
+purposes = [
+  "remove the shareholder that has no shares",
+  "can I delete a shareholder with zero balance",
+  "the shareholder is showing in the list but should be gone",
+  "I need to delete the duplicate shareholder",
+  "delete shareholder id 123 from the register",
+]
+
+[[method]]
+name    = "shareholder_list"
+summary = "Return an **array of strings, each a `Shareholder` SmartID (sid)**"
+purposes = [
+  "show me the complete list of shareholder entries",
+  "how many shareholders are registered",
+  "the shareholder list seems incomplete",
+  "need the list of shareholder ids for the cap table",
+  "get all shareholder ids from the finance module",
+]
+
+[[method]]
+name    = "shareholder_list_full"
+summary = "Return every `Shareholder` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me every shareholder with full details",
+  "can you give me all shareholder objects",
+  "the shareholder listing only returns IDs I need the full objects",
+  "I need to export all shareholders for the lawyer",
+  "fetch all shareholder data for the audit",
+]
+
+[[method]]
+name    = "shareholder_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if a shareholder with id 789 exists",
+  "is there a shareholder named John Doe",
+  "the shareholder id seems to be invalid",
+  "I need to verify that shareholder exists before issuing shares",
+  "validate shareholder id abc in the system",
+]
+
+[[method]]
+name    = "shareholder_find"
+summary = "Filter `Shareholder` rows by field value"
+purposes = [
+  "find shareholders named Acme",
+  "what shareholders are type investor",
+  "I have too many shareholders need to filter by type",
+  "get only the founder shareholders",
+  "search for shareholders with name starting with Ventures",
+]
+
+[[method]]
+name    = "shareholder_page"
+summary = "One WINDOW of `Shareholder` SmartIDs"
+purposes = [
+  "show me the next page of shareholders",
+  "how do I paginate through shareholders",
+  "the shareholder list is too large I need paging",
+  "I want to browse shareholders 50 at a time",
+]
+
+[[method]]
+name    = "shareholder_page_full"
+summary = "One WINDOW of `Shareholder` rows, hydrated"
+purposes = [
+  "page through the next set of shareholder records",
+  "can I get shareholder details with paging",
+  "I'm getting empty pages when trying to load shareholders",
+  "need to page through all shareholders with their full data",
+  "extract 200 shareholders with all attributes for the review",
+]
+
+[[method]]
+name    = "valuation_get"
+summary = "Load a single `Valuation` by SmartID"
+purposes = [
+  "what is the valuation data for the company",
+  "What is the pre-money valuation of the company?",
+  "I can't find the valuation data for last year",
+  "pull the valuation record tied to the Series A round",
+  "Show me the valuation data for the company as of last quarter",
+]
+
+[[method]]
+name    = "valuation_set"
+summary = "Create or update a `Valuation` (upsert)"
+purposes = [
+  "Add a new valuation for the seed round at $2M pre-money",
+  "update the post-money valuation figure",
+  "The valuation for 2023 is missing need to enter it",
+  "I want to record the internal mark valuation for Q3",
+  "record a valuation with pre-money 5M and raised 1M for Series B",
+]
+
+[[method]]
+name    = "valuation_delete"
+summary = "Delete a `Valuation` by SmartID"
+purposes = [
+  "Remove the valuation entry that was entered by mistake",
+  "How do I delete a valuation from the database?",
+  "There's a duplicate valuation that needs to be cleaned up",
+  "I need to purge the old valuation from 2020",
+  "Delete the duplicate valuation record from 2023",
+]
+
+[[method]]
+name    = "valuation_list"
+summary = "Return an **array of strings, each a `Valuation` SmartID (sid)**"
+purposes = [
+  "List all valuation IDs in the system",
+  "Show me all valuation sids for the dashboard",
+  "I need to see a list of all valuations but I only get IDs",
+  "fetch all valuation IDs for processing",
+  "generate the valuation list for the external tool",
+]
+
+[[method]]
+name    = "valuation_list_full"
+summary = "Return every `Valuation` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me every valuation record with all details",
+  "Can I get a full dump of all valuations?",
+  "I need the complete valuation data not just IDs",
+  "show me the full set of valuation records at once",
+  "Fetch the full valuation list for the board report",
+]
+
+[[method]]
+name    = "valuation_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a valuation record exists for the internal mark in 2022",
+  "Does the company have a valuation record for 2024?",
+  "I need to confirm that the valuation for the Series A round was saved",
+  "Does the system have a valuation record for the Series B event?",
+  "is a valuation recorded for the Series C event",
+]
+
+[[method]]
+name    = "valuation_find"
+summary = "Filter `Valuation` rows by field value"
+purposes = [
+  "locate valuations where the pre-money amount exceeds $10 million",
+  "How do I search for valuations by date range?",
+  "The valuation search is not returning any results",
+  "I need to locate the valuation for the internal mark",
+  "search valuations where the basis includes the word Series",
+]
+
+[[method]]
+name    = "valuation_page"
+summary = "One WINDOW of `Valuation` SmartIDs"
+purposes = [
+  "Show me the first page of valuation sids with limit 100",
+  "Fetch valuation sids starting from offset 0 with a limit of 100",
+]
+
+[[method]]
+name    = "valuation_page_full"
+summary = "One WINDOW of `Valuation` rows, hydrated"
+purposes = [
+  "Fetch the next set of valuation records with full data",
+  "The valuation list is too large, give me the full records in pages of 50",
+  "I need to scroll through valuations with full details",
+  "get valuation page full filtered by year 2023",
+]
+
+[[method]]
+name    = "finance_ping"
+summary = "Liveness probe"
+purposes = [
+  "verify that the finance service is alive",
+  "check if the finance backend is responding",
+  "The finance module seems unresponsive",
+  "I need to verify the finance backend is running",
+  "Send a liveness check to hero_business finance",
+]
+
+[[method]]
+name    = "shareholder_list_mine"
+summary = "List shareholder records belonging to the caller"
+purposes = [
+  "Show me my shareholder records",
+  "Which shareholders are associated with my account?",
+  "why are no shareholders visible in my list",
+  "show only the shareholders that belong to my account",
+  "Display the shareholder records that I am authorized to see",
+]
+
+[[method]]
+name    = "shareholder_save"
+summary = "Upsert shareholder with shares=0 only"
+purposes = [
+  "Create a new shareholder for John Doe with 0 shares",
+  "Can I add a founder as a shareholder without shares?",
+  "Register a legal entity as a shareholder without any shares yet",
+  "I want to register a new shareholder entity",
+  "Save shareholder with name Acme Ventures type investor",
+]
+
+[[method]]
+name    = "shareholder_remove"
+summary = "Delete shareholder with 0 shares and 0 issuances (admin)"
+purposes = [
+  "Erase a shareholder record that was created in error with no shares",
+  "How do I delete a shareholder that has no shares?",
+  "There's a shareholder record that shouldn't exist anymore",
+  "I need to clean up an empty shareholder record",
+  "Delete a shareholder that no longer holds any shares after a transfer",
+]
+
+[[method]]
+name    = "share_issue"
+summary = "Record share issuance, transfer, or cancellation and update shareholder balance (admin)"
+purposes = [
+  "Issue 1000 shares to shareholder John as founding shares",
+  "Record a transfer of shares between two shareholders",
+  "The SAFE holder just converted, I need to record the issuance of shares",
+  "Log the issuance of shares for the Series A investors",
+  "Create a share issuance of 5000 shares at $10 each for round Series B",
+]
+
+[[method]]
+name    = "share_issuance_list_mine"
+summary = "List share issuance records for the caller's shareholder entries"
+purposes = [
+  "Show me my share issuance history",
+  "What share issuances have been recorded for my shareholders?",
+  "List all share issuances that belong to me",
+  "Review all issuances linked to my shareholder entry",
+  "I want to check the issuances recorded under my name",
+]
+
+[[method]]
+name    = "invoice_post"
+summary = "Post draft invoice into accounting book once and mark sent (admin)"
+purposes = [
+  "Post the draft invoice INV-2026-001 to the accounting book",
+  "Can I send the draft invoice to the customer after posting?",
+  "The invoice is still in draft and needs to be posted",
+  "I need to finalize the invoice and record it in the books",
+  "Submit the draft invoice for the consulting project to the ledger",
+]
+
+[[method]]
+name    = "invoice_payment_record"
+summary = "Record payment, book bank entry, and reconcile when fully paid (admin)"
+purposes = [
+  "Record a payment of $5000 for invoice INV-2026-001",
+  "How do I log a partial payment on an invoice?",
+  "The invoice shows as unpaid even though we received money",
+  "I need to mark the invoice as paid and reconcile the bank entry",
+  "Register a payment for the invoice from the bank statement",
+]
+
+[[method]]
+name    = "invoice_cancel"
+summary = "Cancel invoice and post reversal entry if already booked (admin)"
+purposes = [
+  "Cancel invoice INV-2026-002 because of a customer dispute",
+  "Can I reverse an already booked invoice?",
+  "The invoice was sent by mistake and needs to be voided",
+  "I need to cancel the invoice and reverse the accounting entries",
+  "Void the invoice that was created in error",
+]
+
+[[method]]
+name    = "invoice_save"
+summary = "Upsert invoice"
+purposes = [
+  "Save a new invoice for the consulting services",
+  "Can I edit the line items on an existing invoice?",
+  "Add missing line items to the sales invoice",
+  "I need to create or update an invoice in the system",
+  "Adjust the line items on the draft invoice for the hardware order before sending it",
+]
+
+[[method]]
+name    = "invoice_remove"
+summary = "Delete unbooked invoice only"
+purposes = [
+  "Delete the draft invoice that was never sent",
+  "How do I remove an invoice that hasn't been posted?",
+  "There's an unbooked invoice that should not exist",
+  "I need to purge an invoice that is no longer valid",
+  "Erase the draft invoice created by accident",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Dump all finance records to a file for migration",
+  "Can I get a dump of all finance data for migration?",
+  "Create a backup of the entire finance database for the audit",
+  "I want to save the entire finance dataset to files",
+  "Save all finance records to files for safekeeping",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Load the finance data from the backup corpus",
+  "I need to bring in the finance data from the backup because it's empty",
+  "Populate the finance tables from the prepared corpus",
+  "Reinitialize the finance database using the backup set",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the finance database with the source corpus",
+  "Update the finance records to match the source corpus",
+  "Reconcile the finance database with the snapshot corpus to fix inconsistencies",
+  "Converge the finance data to exactly mirror the corpus",
+  "Enforce a full sync of finance from the snapshot corpus",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview the changes that would be made by the sync",
+  "Run a what-if analysis on the finance database against the snapshot corpus",
+  "Do a trial run of the sync to see which finance records would change",
+  "Simulate the sync to see what would change",
+]

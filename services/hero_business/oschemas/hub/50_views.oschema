@@ -1,0 +1,48 @@
+# hero_business.hub — RPC inputs and computed views
+
+SearchReq = {
+  query: str                               # required
+  kinds: [ItemKind]                        # []=all
+  limit: u32 = 20
+}
+
+# Single cross-domain search result pointing to a matching record.
+SearchHit = {
+  item:     ItemRef
+  title:    str
+  subtitle: str                            # role · company | stage · value | …
+  opens?:   ItemRef                        # the record a click opens (a note's or an affiliation's subject); ?=item
+}
+
+# Chronological activity entry on an item's or vault's timeline.
+TimelineRow = {
+  at:     otime
+  item:   ItemRef
+  title:  str
+  by_sid: str                              # crm:Person; ""=system
+}
+
+ActivityReq = {
+  limit: u32 = 50
+}
+
+# amounts in the base currency (capital:Currency.base); any amount whose
+# currency has no exchange rate is kept in its own currency in the matching
+# *_not_converted list instead of being dropped
+Dashboard = {
+  currency:                        str
+  pipeline_value:                  ocur
+  pipeline_value_not_converted:    [ocur]    # open deals whose currency has no rate
+  pipeline_weighted:               ocur      # value * probability
+  pipeline_weighted_not_converted: [ocur]    # weighted open deals whose currency has no rate
+  deals_open:                      u32
+  capital_committed:               ocur
+  capital_committed_not_converted: [ocur]    # live contracts whose currency has no rate
+  capital_deployed:                ocur
+  capital_deployed_not_converted:  [ocur]    # investment transactions whose currency has no rate
+  capital_returned:                ocur      # repayment, interest, dividend, exit
+  capital_returned_not_converted:  [ocur]    # return transactions whose currency has no rate
+  followups_due:                   u32       # open, due <= today
+  maturities_90d:                  u32
+  unconfirmed_tx:                  u32
+}

@@ -1,0 +1,12 @@
+# hero_business.hr — CostCenter
+
+# CostCenter [rootobject]
+CostCenter = {
+  code:           str @index # e.g. "CC-ENG"
+  name:           str @index
+  department_sid: str @index @ref(Department) # ""=company-wide
+  owner_sid:      str @ref(Employee)          # ""=none
+  monthly_budget: ocur
+  description:    str
+  office_sid?:    str        # Office if office-mapped; ""=none
+}

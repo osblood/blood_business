@@ -1,0 +1,153 @@
+# Customer service cases, from first report to resolution. A row opens the case to
+# edit, resolve or delete it.
+view support_cases "Support cases"
+
+import "widgets/frame"
+
+use hero_business.crm
+
+query cases = hero_business.crm.support_case_list_full()
+query companies = hero_business.crm.company_list_full()
+query people = hero_business.crm.person_list_full()
+
+state open: bool = false
+state is_new: bool = true
+state tried: bool = false
+state f_number: string = ""
+state f_subject: string = ""
+state f_opened: string = ""
+state f_closed: string = ""
+state draft: SupportCase = {number="C-0", subject="-", company_sid="", person_sid="", contract_sid="", status="new", priority="normal", channel="", owner_sid="", planner_ref="", description="", resolution="", tags=[], opened_at=0}
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+
+let statuses = ["new", "open", "waiting", "resolved", "closed"]
+let prios = ["low", "normal", "high", "urgent"]
+let cos = companies.?value.orValue([])
+let pps = people.?value.orValue([])
+let co_sids = [""] + cos.map(c, c.?sid.orValue("0000"))
+let co_names = ["No company"] + cos.map(c, string(c.name))
+let pe_sids = [""] + pps.map(p, p.?sid.orValue("0000"))
+let pe_names = ["No person"] + pps.map(p, string(p.name))
+let rows = cases.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), number=string(c.number), subject=string(c.subject), status=string(c.status), prio=string(c.priority), channel=c.channel, opened=day(c.opened_at), company=cos.filter(x, x.?sid.orValue("0000") == c.company_sid).map(x, string(x.name)).join(""), person=pps.filter(p, p.?sid.orValue("0000") == c.person_sid).map(p, string(p.name)).join(""), owner=c.owner_sid})
+let n_open = rows.filter(r, r.status != "resolved" && r.status != "closed").size()
+
+action save() = call hero_business.crm.support_case_set(data=draft)
+    on ok
+        set open = false
+        toast success "Case saved"
+        reload cases
+    on err: toast danger err.message
+
+action remove() = call hero_business.crm.support_case_delete(sid=draft.?sid.orValue("0000"))
+    confirm {title="Delete this case?", effect="The case is removed.", object=[["Case", string(draft.subject)]], verb="Delete"}
+    on ok
+        set open = false
+        toast "Case deleted"
+        reload cases
+    on err: toast danger err.message
+
+BizFrame active="support_cases" title="Support cases"
+    PageHead "Support cases" sub=(cases.?value.hasValue() ? string(size(rows)) + " cases · " + string(n_open) + " still open" : "")
+        Button "New case" tone=primary icon="plus"
+            on click
+                set draft = {number="C-0", subject="-", company_sid="", person_sid="", contract_sid="", status="new", priority="normal", channel="", owner_sid="", planner_ref="", description="", resolution="", tags=[], opened_at=0}
+                set f_number = "C-" + day(int(ui.now)).substring(0, 4) + "-" + string(size(rows) + 1)
+                set f_subject = ""
+                set f_opened = day(int(ui.now))
+                set f_closed = ""
+                set tried = false
+                set is_new = true
+                set open = true
+    LoadError of=cases method="hero_business.crm.support_case_list_full" retry=true
+        on retry: reload cases
+    if cases.loading && !cases.?value.hasValue()
+        Skeleton rows=6
+    elif cases.?value.hasValue()
+        Table rows as c key=c.sid
+            on select
+                set draft = cases.?value.orValue([]).filter(x, x.?sid.orValue("0000") == key).first().orValue(draft)
+                set f_number = string(draft.number)
+                set f_subject = string(draft.subject)
+                set f_opened = day(draft.opened_at)
+                set f_closed = has(draft.closed_at) ? day(draft.closed_at) : ""
+                set tried = false
+                set is_new = false
+                set open = true
+            Col "Number" width="140px" by=c.number
+                Text c.number tone=mut
+            Col "Subject" by=c.subject
+                El c.subject tag="b"
+            Col "Status" width="96px" by=c.status filter=true
+                Pill c.status tone=(c.status == "resolved" || c.status == "closed" ? "success" : c.status == "new" ? "info" : "neutral")
+            Col "Priority" width="96px" by=c.prio filter=true
+                Pill c.prio tone=(c.prio == "urgent" ? "danger" : c.prio == "high" ? "warning" : "neutral")
+            Col "Customer" by=c.company
+                Text c.company
+            Col "Reported by" by=c.person
+                Text c.person tone=mut
+            Col "Channel" width="140px" by=c.channel filter=true
+                Text c.channel tone=mut
+            Col "Opened" width="108px" by=c.opened
+                Text day_s(c.opened) tone=mut
+            Col "Handled by" width="100px" by=c.owner
+                Text c.owner tone=mut
+            empty
+                EmptyState "No support cases" icon="chat"
+    Modal (is_new ? "New case" : "Edit case") open=open width=560
+        on close: set open = false
+        Form gap=3
+            on submit
+                if f_subject.trim() != "" && f_number.trim() != "":
+                    set draft.subject = f_subject.trim() != "" ? f_subject.trim() : "-"
+                    set draft.number = f_number.trim() != "" ? f_number.trim() : "C-0"
+                    save()
+            Row gap=3
+                Field "Subject" error=(tried && f_subject.trim() == "" ? "Give the case a subject." : "")
+                    TextInput value<=>f_subject
+                Field "Number" error=(tried && f_number.trim() == "" ? "Give the case a number." : "")
+                    TextInput value<=>f_number placeholder="C-2026-0107"
+            Row gap=3
+                Field "Customer"
+                    Select co_sids labels=co_names value<=>draft.company_sid
+                Field "Reported by"
+                    Select pe_sids labels=pe_names value<=>draft.person_sid
+            Row gap=3
+                Field "Status"
+                    Select statuses value=string(draft.status)
+                        on change: set draft.status = json.decode(json.encode(value), CaseStatus).orValue(draft.status)
+                Field "Priority"
+                    Select prios value=string(draft.priority)
+                        on change: set draft.priority = json.decode(json.encode(value), CrmPriority).orValue(draft.priority)
+                Field "Channel"
+                    TextInput value<=>draft.channel placeholder="email, phone, portal"
+            Row gap=3
+                Field "Opened"
+                    DateInput value<=>f_opened
+                Field "Closed"
+                    DateInput value<=>f_closed
+                Field "Owner sid"
+                    TextInput value<=>draft.owner_sid
+            Field "What the customer reported"
+                TextArea value<=>draft.description rows=3
+            Field "Resolution"
+                TextArea value<=>draft.resolution rows=3
+        slot actions
+            FormActions
+                Button "Cancel"
+                    on click: set open = false
+                Button "Save" tone=primary
+                    on click
+                        set tried = true
+                        if f_opened != "": set draft.opened_at = int(timestamp(f_opened + "T00:00:00Z"))
+                        if f_closed != "": set draft.closed_at = int(timestamp(f_closed + "T00:00:00Z"))
+                        if f_subject.trim() != "" && f_number.trim() != "":
+                            set draft.subject = f_subject.trim() != "" ? f_subject.trim() : "-"
+                            set draft.number = f_number.trim() != "" ? f_number.trim() : "C-0"
+                            save()
+                slot danger
+                    if !is_new
+                        Button "Delete" tone=danger busy=remove.running
+                            on click: remove()

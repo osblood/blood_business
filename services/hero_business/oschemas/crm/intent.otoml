@@ -1,0 +1,1144 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "crm"
+summary = "hero_business CRM — companies, people and where they work, interactions, leads, activities, quotes, campaigns, support cases."
+source_hash = "sha256:3308d46bdd5d2ec06faae3fae3be20bdf4539a9eb3a446b701257d372fa2cbae"
+
+purposes = [
+  "Add a new person record for Acme Corp",
+  "How do I find all leads from the Q1 campaign",
+  "A company record for StartupXYZ is missing the VAT number",
+  "Get me a list of all support cases assigned to me",
+  "Who works at that company",
+  "Show me the activity log for that company",
+  "Export the company directory to /exports/crm",
+  "Seed the CRM with test data from the corpus",
+  "Update the address for our headquarters",
+  "Can I see the list of quotes we sent last month",
+  "That affiliation for John Doe shows him still at Old Company",
+  "Merge duplicate person records",
+  "Log a call with a customer in the crm",
+  "Kick off the plan for the corpus",
+  "Find the support case numbered C-2026-0107",
+  "Apply the production corpus to staging",
+  "List all companies in the portfolio",
+  "Which activities are overdue for this week",
+  "This campaign budget doesn't match the actual cost",
+  "Search for the person by their public key",
+]
+
+[[method]]
+name    = "activity_get"
+summary = "Load a single `Activity` by SmartID"
+purposes = [
+  "Fetch the activity details for the demo yesterday",
+  "Load the activity object for the follow-up call tomorrow",
+  "The activity details are not loading",
+  "Load the complete activity object for the follow-up",
+  "Get the activity from yesterday's call with Bob",
+]
+
+[[method]]
+name    = "activity_set"
+summary = "Create or update a `Activity` (upsert)"
+purposes = [
+  "Change the due date on the demo activity",
+  "Update the notes field on activity abc to include the outcome",
+  "Change the subject of activity sid to Follow-up on proposal",
+  "Set the activity for the demo meeting as done",
+]
+
+[[method]]
+name    = "activity_delete"
+summary = "Delete a `Activity` by SmartID"
+purposes = [
+  "Delete the activity for the past meeting",
+  "Is there a way to delete an activity",
+  "The activity I deleted is still showing up",
+  "The duplicate activity from last week must be removed",
+  "Remove the cancelled demo activity",
+]
+
+[[method]]
+name    = "activity_list"
+summary = "Return an **array of strings, each a `Activity` SmartID (sid)**"
+purposes = [
+  "List all activity sids",
+  "Show me the sids of all activities",
+  "I need to fetch the sids of all activities to build a menu",
+  "I want the sids of every activity",
+  "List every activity sid in the database",
+]
+
+[[method]]
+name    = "activity_list_full"
+summary = "Return every `Activity` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me the full activity records for all open items",
+  "Can I get the full activity objects at once",
+  "The compliance team needs the complete set of activity records for the quarter",
+  "I need the complete activity records for the report",
+  "Fetch the full list of activities for the export",
+]
+
+[[method]]
+name    = "activity_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify that activity sid abc exists",
+  "Check if the activity for the follow-up still exists",
+  "The activity seems to be missing",
+  "I need to verify the activity is still there",
+  "Test existence of activity from last week",
+]
+
+[[method]]
+name    = "activity_find"
+summary = "Filter `Activity` rows by field value"
+purposes = [
+  "Find activities with subject containing demo",
+  "Find activities where the subject contains proposal",
+  "List activities assigned to person sid 456",
+  "Get all activities related to lead sid 789",
+]
+
+[[method]]
+name    = "activity_page"
+summary = "One WINDOW of `Activity` SmartIDs"
+purposes = [
+  "Get the next 50 activity sids",
+  "How to get another page of activity sids",
+  "I need a paginated list of activity sids for the UI",
+  "I want a window of activity sids with limit 200",
+  "Fetch the first 100 activity sids for the dashboard",
+]
+
+[[method]]
+name    = "activity_page_full"
+summary = "One WINDOW of `Activity` rows, hydrated"
+purposes = [
+  "Show a page of full activity objects",
+  "Can I get the next page of activities with all details",
+  "The activity page full returned fewer rows than expected",
+  "I need a chunk of activities with full details",
+  "Get the fourth window of full activity objects",
+]
+
+[[method]]
+name    = "address_get"
+summary = "Load a single `Address` by SmartID"
+purposes = [
+  "Retrieve the address object for the shipping location",
+  "I need to see the full address details for the shipping location",
+  "The address details are missing for this record",
+  "Open the address record for the headquarters",
+  "Look up the address record for the billing address of company xyz",
+]
+
+[[method]]
+name    = "address_set"
+summary = "Create or update a `Address` (upsert)"
+purposes = [
+  "Add a home address for the contact person",
+  "Update the postal code on address xyz",
+  "Update the country field on address sid 123 to France",
+  "Set the headquarters address for Acme Corp",
+]
+
+[[method]]
+name    = "address_delete"
+summary = "Delete a `Address` by SmartID"
+purposes = [
+  "Purge the old office address that is no longer used",
+  "Is it possible to delete an address record",
+  "The outdated address is still showing in the company record",
+  "I need to delete that outdated address",
+  "Delete the address for the closed office",
+]
+
+[[method]]
+name    = "address_list"
+summary = "Return an **array of strings, each a `Address` SmartID (sid)**"
+purposes = [
+  "List all address sids",
+  "I want to enumerate all address sids",
+  "When I request all address sids, nothing is returned",
+  "I want the sids of every address",
+  "Give me the sids of all addresses",
+]
+
+[[method]]
+name    = "address_list_full"
+summary = "Return every `Address` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all addresses with full details",
+  "Can I get the complete address objects at once",
+  "I need all address records at once for a mail merge",
+  "I need all address records for the export",
+  "Fetch the full address list for the mail merge",
+]
+
+[[method]]
+name    = "address_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Test whether the shipping address is still in the system",
+  "Is there still an address record for that warehouse location",
+  "The address seems to have been deleted",
+  "I need to confirm the address is still there",
+  "Test existence of the address for the invoice",
+]
+
+[[method]]
+name    = "address_find"
+summary = "Filter `Address` rows by field value"
+purposes = [
+  "Find addresses in Zurich with postal code 8000",
+  "Which addresses are in Switzerland",
+  "The address search returned too many results",
+  "Search for addresses in the region ZH",
+  "Search for addresses with label HQ",
+]
+
+[[method]]
+name    = "address_page"
+summary = "One WINDOW of `Address` SmartIDs"
+purposes = [
+  "Give me the next 50 address sids after offset 0",
+  "I need a window of address sids for the table",
+  "The address list is huge, please give me the first 100 sids",
+  "I need a bounded list of address sids",
+  "Get the first 50 address sids for the dropdown",
+]
+
+[[method]]
+name    = "address_page_full"
+summary = "One WINDOW of `Address` rows, hydrated"
+purposes = [
+  "Display a chunk of complete addresses for the export",
+  "Can I get the next 20 addresses with full fields",
+  "The export of addresses needs to be done in chunks of 50 records each",
+  "I need a chunk of addresses with full details",
+  "Fetch page 2 of addresses for the export",
+]
+
+[[method]]
+name    = "affiliation_get"
+summary = "Load a single `Affiliation` by SmartID"
+purposes = [
+  "Load the affiliation record for the consultant role",
+  "I need the title and role from the affiliation sid 123",
+  "The affiliation details are not loading",
+  "Load the affiliation record for the person who is a consultant at company abc",
+  "Open the affiliation where person sid 123 works at company sid 456",
+]
+
+[[method]]
+name    = "affiliation_set"
+summary = "Create or update a `Affiliation` (upsert)"
+purposes = [
+  "Record that Bob is now an advisor at company xyz",
+  "Can I update the end date on affiliation abc",
+  "The affiliation I added shows the wrong title",
+  "I want to mark the affiliation as primary",
+  "Set the affiliation for Bob as board member",
+]
+
+[[method]]
+name    = "affiliation_delete"
+summary = "Delete a `Affiliation` by SmartID"
+purposes = [
+  "Erase the affiliation row for the departed consultant",
+  "Is it possible to delete an affiliation",
+  "Delete the old affiliation for the former employee who left last month",
+  "I need to delete that old affiliation",
+  "Delete the affiliation for the departed employee",
+]
+
+[[method]]
+name    = "affiliation_list"
+summary = "Return an **array of strings, each a `Affiliation` SmartID (sid)**"
+purposes = [
+  "I need a complete list of affiliation identifiers for the backup",
+  "How can I see all affiliations in the system",
+  "When I request the complete affiliation list, nothing comes back",
+  "Show me the list of all affiliation identifiers",
+  "Give me the list of affiliation identifiers",
+]
+
+[[method]]
+name    = "affiliation_list_full"
+summary = "Return every `Affiliation` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all affiliations with full details",
+  "Can I get the complete affiliation objects at once",
+  "Dump all affiliation objects for the org chart update",
+  "I need all affiliation records for the org chart",
+  "Fetch the full affiliation list for the report",
+]
+
+[[method]]
+name    = "affiliation_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Confirm affiliation sid def456 is still present",
+  "Does an affiliation with that sid exist",
+  "The affiliation seems to be missing",
+  "I need to verify the affiliation is still there",
+  "Test existence of the affiliation for the audit",
+]
+
+[[method]]
+name    = "affiliation_find"
+summary = "Filter `Affiliation` rows by field value"
+purposes = [
+  "find all affiliations for person sid 123",
+  "Find all affiliations for company sid 123 to see who works there",
+  "I need the affiliations for person sid 789 but the search is empty",
+  "Get the updated affiliation sids for company xyz after the reorg",
+]
+
+[[method]]
+name    = "affiliation_page"
+summary = "One WINDOW of `Affiliation` SmartIDs"
+purposes = [
+  "I want a bounded list of affiliation sids for the first table page",
+  "how many affiliations are on the next page?",
+  "the affiliation page only returned ten results",
+  "I need a bounded list of affiliation sids for the UI table",
+  "Get affiliation sids from offset 50 to 100",
+]
+
+[[method]]
+name    = "affiliation_page_full"
+summary = "One WINDOW of `Affiliation` rows, hydrated"
+purposes = [
+  "I need the next chunk of complete affiliation objects",
+  "can I see the first twenty affiliations with all fields?",
+  "Show me the next twenty affiliations with all fields",
+  "retrieve a window of complete affiliation objects",
+  "Filter the affiliation page by person to get full records",
+]
+
+[[method]]
+name    = "campaign_get"
+summary = "Load a single `Campaign` by SmartID"
+purposes = [
+  "load the campaign with sid c789",
+  "Retrieve the campaign record for sid c789",
+  "I got an error when trying to view that campaign",
+  "get the full details of a specific campaign",
+  "fetch campaign object for sid 456",
+]
+
+[[method]]
+name    = "campaign_set"
+summary = "Create or update a `Campaign` (upsert)"
+purposes = [
+  "create a new campaign called Summer Sale",
+  "can I update the status of campaign xyz to active?",
+  "the campaign I saved is not showing up",
+  "save this campaign with its budget and dates",
+  "store a new campaign with the provided data",
+]
+
+[[method]]
+name    = "campaign_delete"
+summary = "Delete a `Campaign` by SmartID"
+purposes = [
+  "remove the campaign with sid c567",
+  "can I delete a campaign that is active?",
+  "that campaign should not exist anymore",
+  "get rid of this obsolete campaign",
+  "delete campaign object for sid 890",
+]
+
+[[method]]
+name    = "campaign_list"
+summary = "Return an **array of strings, each a `Campaign` SmartID (sid)**"
+purposes = [
+  "Produce a list of all campaign sids for the monthly report",
+  "how many campaigns do we have?",
+  "I only see a few campaigns in the list",
+  "get the list of campaign sids",
+  "enumerate all campaign sids from the system",
+]
+
+[[method]]
+name    = "campaign_list_full"
+summary = "Return every `Campaign` **fully hydrated** (the whole object each)"
+purposes = [
+  "export every campaign with all details",
+  "can I have the complete list of campaigns?",
+  "I need the full campaign objects for all campaigns",
+  "retrieve all campaign objects at once",
+  "dump all campaigns to check the status field",
+]
+
+[[method]]
+name    = "campaign_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if campaign sid 123 exists",
+  "does the campaign with name Summer Sale exist?",
+  "I'm not sure if that campaign was ever created",
+  "verify whether a campaign record is present",
+  "test existence of campaign by sid abc",
+]
+
+[[method]]
+name    = "campaign_find"
+summary = "Filter `Campaign` rows by field value"
+purposes = [
+  "Find campaigns where the owner is person sid 123",
+  "List campaigns assigned to owner person 789",
+  "no campaigns show up for that owner",
+  "Find the campaign with the exact name Q4 Launch",
+  "search campaigns with name prefix 'Q4'",
+]
+
+[[method]]
+name    = "campaign_page"
+summary = "One WINDOW of `Campaign` SmartIDs"
+purposes = [
+  "I need to browse campaign sids one page at a time",
+  "I need campaign sids one page at a time for the listing",
+  "Load the campaign list in chunks to avoid timeout",
+  "Fetch campaigns in pages of 50 sids each",
+  "request campaign page with filter status=active",
+]
+
+[[method]]
+name    = "campaign_page_full"
+summary = "One WINDOW of `Campaign` rows, hydrated"
+purposes = [
+  "show me the first page of full campaign records",
+  "can I see campaigns 51 to 100 with all fields?",
+  "I want the full campaign objects in a page of results",
+  "get a paginated list of complete campaigns",
+  "Retrieve a page of 30 complete campaigns starting at offset 60",
+]
+
+[[method]]
+name    = "company_get"
+summary = "Load a single `Company` by SmartID"
+purposes = [
+  "open the company with sid c321",
+  "Fetch the company object for sid c321",
+  "I cannot retrieve the company with sid c321",
+  "I need to view the company details for our portfolio company sid 456",
+  "Look up the company with sid 654",
+]
+
+[[method]]
+name    = "company_set"
+summary = "Create or update a `Company` (upsert)"
+purposes = [
+  "Change the industry field of company sid 123 to Technology",
+  "Update company sid 123 to set its types to portfolio",
+]
+
+[[method]]
+name    = "company_delete"
+summary = "Delete a `Company` by SmartID"
+purposes = [
+  "delete the company with sid 789",
+  "Remove the company record for sid 789 permanently",
+  "I want to purge the company record with sid 456",
+  "Eliminate the duplicate company entry for sid 123",
+  "remove company object for sid 456",
+]
+
+[[method]]
+name    = "company_list"
+summary = "Return an **array of strings, each a `Company` SmartID (sid)**"
+purposes = [
+  "Show me all company sids in the CRM",
+  "I need the sids of all companies for the audit",
+  "I need the full enumeration of company sids",
+  "List all company sids in the database",
+  "enumerate all company sids from the database",
+]
+
+[[method]]
+name    = "company_list_full"
+summary = "Return every `Company` **fully hydrated** (the whole object each)"
+purposes = [
+  "can I have the complete company list?",
+  "I need the complete company objects for all entries",
+  "retrieve all company objects for analysis",
+  "The audit script must fetch every company object to check activity status",
+]
+
+[[method]]
+name    = "company_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Verify if company sid 111 exists",
+  "does the company named MyCorp exist?",
+  "Confirm that the company record for sid 789 was created",
+  "Check existence of company sid 456 before moving forward",
+  "test existence of company by name prefix",
+]
+
+[[method]]
+name    = "company_find"
+summary = "Filter `Company` rows by field value"
+purposes = [
+  "Search for companies classified as portfolio",
+  "which companies are in the investment industry?",
+  "Find companies matching my criteria the result was empty",
+  "Find companies whose industry matches the query I sent",
+]
+
+[[method]]
+name    = "company_page"
+summary = "One WINDOW of `Company` SmartIDs"
+purposes = [
+  "Navigate through company sids in pages",
+  "Give me the company sids for the next batch in my paginated view",
+  "I need to paginate the company list to avoid loading everything",
+  "Get company sids in a paginated manner",
+  "Load the first page of 100 company sids",
+]
+
+[[method]]
+name    = "company_page_full"
+summary = "One WINDOW of `Company` rows, hydrated"
+purposes = [
+  "Display the initial page of full company objects",
+  "I need the full company objects in the page",
+  "Filter the full company page by industry sector",
+]
+
+[[method]]
+name    = "interaction_get"
+summary = "Load a single `Interaction` by SmartID"
+purposes = [
+  "view the interaction with sid i555",
+  "what is the summary of interaction abc?",
+  "Why can't I see the interaction with sid xyz in my view?",
+  "get the details of a specific interaction",
+  "fetch interaction by sid 777",
+]
+
+[[method]]
+name    = "interaction_set"
+summary = "Create or update a `Interaction` (upsert)"
+purposes = [
+  "log a new interaction with subject 'Demo call'",
+  "can I update the follow-up date of an interaction?",
+  "the interaction I saved is not showing in the timeline",
+  "Save a new interaction entry for the call with client xyz",
+  "Update the existing interaction record for sid 888 with the inbound flag",
+]
+
+[[method]]
+name    = "interaction_delete"
+summary = "Delete a `Interaction` by SmartID"
+purposes = [
+  "remove the interaction with sid 999",
+  "can I delete an interaction that has a follow-up?",
+  "that interaction should not be there anymore",
+  "get rid of this erroneous interaction entry",
+  "delete interaction object for sid 444",
+]
+
+[[method]]
+name    = "interaction_list"
+summary = "Return an **array of strings, each a `Interaction` SmartID (sid)**"
+purposes = [
+  "Our compliance check requires the list of all interaction sids",
+  "what interaction sids are stored?",
+  "List all interaction sids so I can process them one by one",
+  "our system requires all interaction sids",
+  "the integration needs the full list of interaction sids",
+]
+
+[[method]]
+name    = "interaction_list_full"
+summary = "Return every `Interaction` **fully hydrated** (the whole object each)"
+purposes = [
+  "give me the complete details of every interaction",
+  "what are all the interactions?",
+  "Our data warehouse needs the complete interaction objects for loading",
+  "we need the full interaction data for export",
+  "the pipeline expects full interaction objects",
+]
+
+[[method]]
+name    = "interaction_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if interaction abc123 exists",
+  "before assigning, please verify that interaction sid 789 is present",
+  "the system says interaction abc123 is not found",
+  "I want to verify that interaction sid 789 is in the database",
+  "Check whether interaction sid abc is present before I proceed with the merge",
+]
+
+[[method]]
+name    = "interaction_find"
+summary = "Filter `Interaction` rows by field value"
+purposes = [
+  "Search for interactions with subject containing contract renewal",
+  "the filter for interactions by company is not working",
+  "I want to get interactions linked to company xyz",
+]
+
+[[method]]
+name    = "interaction_page"
+summary = "One WINDOW of `Interaction` SmartIDs"
+purposes = [
+  "I want the fifth page of interaction identifiers from my filtered results",
+  "the search for interactions found thousands, give me them in chunks",
+  "Our data pipeline pulls interaction sids in chunks of 100",
+]
+
+[[method]]
+name    = "interaction_page_full"
+summary = "One WINDOW of `Interaction` rows, hydrated"
+purposes = [
+  "get a page of full interaction objects",
+  "can I get the next page of interactions with all fields?",
+  "Is there a way to get interaction objects in pages of 200 each?",
+  "we need to paginate through all interactions",
+  "our frontend fetches interactions in pages of 50",
+]
+
+[[method]]
+name    = "lead_get"
+summary = "Load a single `Lead` by SmartID"
+purposes = [
+  "I need the details of lead xyz789",
+  "what is the lead for sid 456?",
+  "my lead view is empty for sid 789",
+  "the report requires the complete lead information for sid 345",
+  "our system retrieves lead by sid",
+]
+
+[[method]]
+name    = "lead_set"
+summary = "Create or update a `Lead` (upsert)"
+purposes = [
+  "create a new lead for John Doe",
+  "Change the lead status to contacted for the lead from the trade show",
+  "my new lead form won't submit",
+  "I want to add a lead from the website",
+]
+
+[[method]]
+name    = "lead_delete"
+summary = "Delete a `Lead` by SmartID"
+purposes = [
+  "remove the lead that came from the outdated campaign",
+  "how do I remove a lead from the system?",
+  "my lead deletion didn't work",
+  "please purge the lead for the old prospect",
+  "our retention policy deletes leads by sid",
+]
+
+[[method]]
+name    = "lead_list"
+summary = "Return an **array of strings, each a `Lead` SmartID (sid)**"
+purposes = [
+  "list all lead sids",
+  "Retrieve all lead sids for the pipeline report",
+  "we have no visibility into leads",
+  "our system requires a list of lead sids",
+  "the audit needs all lead sids",
+]
+
+[[method]]
+name    = "lead_list_full"
+summary = "Return every `Lead` **fully hydrated** (the whole object each)"
+purposes = [
+  "I want the full data for every lead in the pipeline",
+  "what are all the leads?",
+  "we need all lead data for analysis",
+]
+
+[[method]]
+name    = "lead_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "confirm that lead xyz is still in the system",
+  "is there a lead with identifier 789 in our database?",
+  "Check whether lead sid 789 is still present in our database",
+  "validate that the lead we are about to convert is real",
+]
+
+[[method]]
+name    = "lead_find"
+summary = "Filter `Lead` rows by field value"
+purposes = [
+  "show me the leads that have not been contacted yet",
+  "I need the leads assigned to the sales rep with email jane@example.com",
+  "why can't I narrow down leads by the summer campaign?",
+  "Find leads that belong to the Q1 email campaign",
+  "Get all leads that have a hot rating for the sales report",
+]
+
+[[method]]
+name    = "lead_page"
+summary = "One WINDOW of `Lead` SmartIDs"
+purposes = [
+  "I want the second chunk of lead identifiers",
+  "what is the second page of lead ids?",
+  "I'd like to scan through leads in sections",
+  "the connector pulls lead identifiers in groups",
+]
+
+[[method]]
+name    = "lead_page_full"
+summary = "One WINDOW of `Lead` rows, hydrated"
+purposes = [
+  "The analytics script needs full lead objects 50 at a time",
+  "why is the lead output capped at 200 items per request?",
+  "our script must iterate over leads in manageable sets",
+  "The UI displays lead details 20 records per page",
+]
+
+[[method]]
+name    = "person_get"
+summary = "Load a single `Person` by SmartID"
+purposes = [
+  "Retrieve all stored information for person identifier 789",
+  "please display all stored information about person 234",
+  "The CRM integration retrieves person data by sid",
+]
+
+[[method]]
+name    = "person_set"
+summary = "Create or update a `Person` (upsert)"
+purposes = [
+  "Add a new person to the CRM for the contact Jane Smith",
+  "Add the contact from the networking event as a person in the CRM",
+]
+
+[[method]]
+name    = "person_delete"
+summary = "Delete a `Person` by SmartID"
+purposes = [
+  "Is there a way to erase a person record completely from the CRM",
+  "Delete all traces of person sid 789 from the CRM",
+  "Our data retention policy requires deleting person records older than five years",
+]
+
+[[method]]
+name    = "person_list"
+summary = "Return an **array of strings, each a `Person` SmartID (sid)**"
+purposes = [
+  "list all person sids",
+  "Provide the sids for every person in the database",
+  "The API refuses to return the complete set of person sids",
+  "our system requires a list of person sids",
+  "the audit needs all person sids",
+]
+
+[[method]]
+name    = "person_list_full"
+summary = "Return every `Person` **fully hydrated** (the whole object each)"
+purposes = [
+  "The analytics pipeline needs the full set of person records",
+  "The export function demands complete person data, not only the sids",
+]
+
+[[method]]
+name    = "person_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Confirm person sid 456 is a valid CRM record",
+  "Check whether person sid 456 still exists in the CRM",
+  "Verify that the person sid 123 is a valid CRM record before proceeding",
+  "Before linking, verify that person 789 exists in the CRM",
+  "Is person record xyz still marked as active in the CRM?",
+]
+
+[[method]]
+name    = "person_find"
+summary = "Filter `Person` rows by field value"
+purposes = [
+  "Get sids of all persons with the role investor",
+  "Get the sids of all persons whose country field is Switzerland",
+]
+
+[[method]]
+name    = "person_page"
+summary = "One WINDOW of `Person` SmartIDs"
+purposes = [
+  "Fetch the next window of person sids from the CRM",
+  "How do I retrieve the next chunk of person sids?",
+  "I need to walk through the person sids page by page",
+  "The integration needs to fetch person sids in limited batches",
+]
+
+[[method]]
+name    = "person_page_full"
+summary = "One WINDOW of `Person` rows, hydrated"
+purposes = [
+  "I need a chunk of complete person data for the screen",
+  "Our script needs to page through the full person objects",
+]
+
+[[method]]
+name    = "quote_get"
+summary = "Load a single `Quote` by SmartID"
+purposes = [
+  "Retrieve the full quote with number Q-2026-0042",
+  "What are the line items on quote Q-2026-0042?",
+  "The quote total seems off, I need to see the details",
+  "Need to review the terms and conditions of the quote",
+  "Load the quote with number Q-2026-0042 from the system",
+]
+
+[[method]]
+name    = "quote_set"
+summary = "Create or update a `Quote` (upsert)"
+purposes = [
+  "File a new quote for Acme Corp in the system",
+  "Can I update the line items on quote Q-2026-0042?",
+  "The quote number is missing when I submit",
+  "I need to save the revised quote with correct totals",
+  "Save the updated quote that came from the pipeline",
+]
+
+[[method]]
+name    = "quote_delete"
+summary = "Delete a `Quote` by SmartID"
+purposes = [
+  "Remove the draft quote with number Q-2026-0042 from the system",
+  "I need to know how to remove an expired quote",
+  "A duplicate quote was created, remove it from the database",
+  "Clean up old quotes that were never sent",
+  "Delete the test quote with sid xyz789 to clean up",
+]
+
+[[method]]
+name    = "quote_list"
+summary = "Return an **array of strings, each a `Quote` SmartID (sid)**"
+purposes = [
+  "List all quotes in the system",
+  "Give me all the quote IDs",
+  "Why is the quote list empty when there should be entries?",
+  "I require the list of quote sids for export",
+  "Return all quote sids for the annual audit",
+]
+
+[[method]]
+name    = "quote_list_full"
+summary = "Return every `Quote` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display every quote with all details",
+  "Are full quote objects available without looping?",
+  "The quote listing only gives sids, I require the complete quote objects",
+  "Export all quotes with their line items",
+  "Get all quotes hydrated for the report generator",
+]
+
+[[method]]
+name    = "quote_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if quote Q-2026-0042 exists",
+  "Does a quote with the number Q-2026-0042 exist in the system?",
+  "I'm getting an error that the quote doesn't exist",
+  "Verify the quote before proceeding",
+  "Confirm that quote Q-2026-0042 exists before we proceed",
+]
+
+[[method]]
+name    = "quote_find"
+summary = "Filter `Quote` rows by field value"
+purposes = [
+  "Find all quotes with status sent",
+  "Show me all quotes created this month",
+  "I can't find the quote by number, maybe it's under a different name",
+  "List quotes assigned to me",
+]
+
+[[method]]
+name    = "quote_page"
+summary = "One WINDOW of `Quote` SmartIDs"
+purposes = [
+  "Display the first page of quotes",
+  "Hand me the next page of quote identifiers",
+  "The quote list is huge, give me the next page of IDs",
+  "Browse quotes in chunks of 100",
+  "The UI needs to page through quotes with a limit of 50",
+]
+
+[[method]]
+name    = "quote_page_full"
+summary = "One WINDOW of `Quote` rows, hydrated"
+purposes = [
+  "Provide a page of full quotes with details",
+  "I need the next page of complete quote objects",
+  "The ID-only page is not helpful, I need the full quotes",
+  "Fetch a batch of full quote objects including line items",
+  "For the report, get paged quote details with a max of 200",
+]
+
+[[method]]
+name    = "support_case_get"
+summary = "Load a single `SupportCase` by SmartID"
+purposes = [
+  "Display support case C-2026-0107",
+  "Show me the resolution text for support case C-2026-0107",
+  "The case I opened is not showing any info",
+  "I need to read the full description of the support case",
+  "Load support case def456 to review the SLA details",
+]
+
+[[method]]
+name    = "support_case_set"
+summary = "Create or update a `SupportCase` (upsert)"
+purposes = [
+  "Explain how to update the priority of an existing case",
+  "The case status isn't changing when I try to update",
+  "Update the resolution text on support case def456",
+  "The portal integration sends a case sid, I need to upsert it",
+]
+
+[[method]]
+name    = "support_case_delete"
+summary = "Delete a `SupportCase` by SmartID"
+purposes = [
+  "Delete the test support case C-2026-0107",
+  "Is it allowed to delete a closed support case?",
+  "I created a support case for the wrong person, I need to delete it",
+  "Clean up old test support cases from the database",
+  "Remove support case sid xyz987 from the demo environment",
+]
+
+[[method]]
+name    = "support_case_list"
+summary = "Return an **array of strings, each a `SupportCase` SmartID (sid)**"
+purposes = [
+  "List all support cases",
+  "What are all the case numbers?",
+  "I know there are support cases, but the list is blank",
+  "Give me the sids of every open support case",
+  "Return all support case sids for the monthly report",
+]
+
+[[method]]
+name    = "support_case_list_full"
+summary = "Return every `SupportCase` **fully hydrated** (the whole object each)"
+purposes = [
+  "Retrieve every support case with full details",
+  "Are all cases available as full objects?",
+  "Give me every support case with all fields populated",
+  "Export all cases with their descriptions",
+  "Get all support cases hydrated for the backup script",
+]
+
+[[method]]
+name    = "support_case_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if support case C-2026-0107 exists",
+  "Does a case with number C-2026-0107 exist?",
+  "I'm getting a not found error for the case",
+  "Verify the case exists before linking",
+  "Verify that support case def456 exists before updating",
+]
+
+[[method]]
+name    = "support_case_find"
+summary = "Filter `SupportCase` rows by field value"
+purposes = [
+  "List all support cases that are currently open",
+  "Show me the support cases where I am the owner",
+  "Find support cases where the subject contains error",
+  "Search for support cases by company name",
+  "Find support cases that have no owner assigned yet",
+]
+
+[[method]]
+name    = "support_case_page"
+summary = "One WINDOW of `SupportCase` SmartIDs"
+purposes = [
+  "Navigate through case sids using offset pagination",
+  "Navigate the case list one window at a time",
+  "The cases list is too long, I need to paginate through cases",
+  "Browse cases in pages of 50",
+  "Paginate support case sids for the bulk export",
+]
+
+[[method]]
+name    = "support_case_page_full"
+summary = "One WINDOW of `SupportCase` rows, hydrated"
+purposes = [
+  "Fetch support case objects in batches of fifty",
+  "Load the next block of fully detailed cases",
+  "Step through complete support case records in batches",
+  "Retrieve hydrated support case rows with a window of 200",
+  "Retrieve support case rows with all fields per window",
+]
+
+[[method]]
+name    = "crm_ping"
+summary = "Liveness probe"
+purposes = [
+  "Ping the CRM service",
+  "Is the CRM service alive?",
+  "The CRM connection is down, I need to test it",
+  "Check the CRM is responding",
+  "Send a liveness probe to CRM in the health check",
+]
+
+[[method]]
+name    = "person_me"
+summary = "Caller's Person rows: pubkey = X-Hero-Person / peer key, username as fallback ([] if box/anonymous)"
+purposes = [
+  "Show my own person entry in the CRM",
+  "Who am I in the CRM system?",
+  "What CRM person record belongs to my login?",
+  "I need to see my CRM profile details",
+  "Find the person record linked to my account",
+]
+
+[[method]]
+name    = "person_save"
+summary = "Upsert person enforcing unique case-folded username"
+purposes = [
+  "Update my job title in the CRM",
+  "Change the country on my CRM person profile from DE to CH",
+  "Fix the spelling of my name in the CRM",
+  "Store my updated phone number in the CRM",
+]
+
+[[method]]
+name    = "company_people"
+summary = "List people currently affiliated with a company (admin)"
+purposes = [
+  "Show the people currently affiliated with company acme123",
+  "Who are the people currently affiliated with this company?",
+  "Who works at this company? List their affiliations",
+  "Get the current affiliations for a company",
+  "Fetch the affiliated people for a company from the API",
+]
+
+[[method]]
+name    = "company_tree"
+summary = "Return company and all descendant subsidiaries below it (admin)"
+purposes = [
+  "List the subsidiaries under company xyz",
+  "Which child companies exist under this parent?",
+  "The company structure is missing, I can't see child companies",
+  "Show the full subsidiary tree under company xyz",
+  "Retrieve company tree for the parent company in the reporting tool",
+]
+
+[[method]]
+name    = "company_conflicts"
+summary = "List Foundry conflict copies for a company (admin)"
+purposes = [
+  "Show conflicts for company Acme Corp",
+  "Are there any conflict copies for company Acme in Foundry?",
+  "Show Foundry conflict copies for company Acme Corp",
+  "Review the Foundry conflict copies for a company",
+  "Get company conflict copies for the merge resolution process",
+]
+
+[[method]]
+name    = "person_companies"
+summary = "List companies currently affiliated with a person, primary first (admin)"
+purposes = [
+  "List the companies that contact person Jane is working at",
+  "What companies is this person affiliated with?",
+  "I cannot see all the companies this person is linked to",
+  "What companies is person Jane affiliated with currently?",
+  "Show me all the companies that this contact has worked for",
+]
+
+[[method]]
+name    = "person_by_pubkey"
+summary = "Look up CRM people matching an exact public key (admin)"
+purposes = [
+  "Find me the person with public key 0xdeadbeef",
+  "Which person has the public key 0x1234?",
+  "I can't find the user who matches this key",
+  "Look up the CRM person for public key 0xdeadbeef",
+  "Search for person using public key abcdef",
+]
+
+[[method]]
+name    = "person_merge"
+summary = "Merge duplicate person record into target and re-link references (admin)"
+purposes = [
+  "Combine two person records that belong to the same individual",
+  "How do I merge two duplicate person records?",
+  "I have two entries for the same person and need to deduplicate",
+  "Consolidate the duplicate people records keeping the main one",
+  "Join person records keep123 and drop456",
+]
+
+[[method]]
+name    = "interaction_followups"
+summary = "List open interaction follow-ups, soonest due first (admin)"
+purposes = [
+  "Show me all pending follow-ups for this week",
+  "Which interactions have open follow-ups due soon?",
+  "I need to check on overdue follow-ups",
+  "List all pending interaction follow-ups due this week",
+  "List follow-ups due within 7 days for owner ID 123",
+]
+
+[[method]]
+name    = "interaction_done"
+summary = "Mark an interaction follow-up as completed (admin)"
+purposes = [
+  "Mark this interaction follow-up as done",
+  "How do I complete a follow-up?",
+  "Set interaction follow-up sid abc as completed",
+  "Set the follow-up status to completed for interaction abc",
+  "Mark the follow-up for interaction sid def as done",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Back up all CRM records as OTOML files to a folder",
+  "How can I dump all CRM records to files?",
+  "I need a backup of all CRM data as OTOML files",
+  "Save every CRM root object to a directory for safekeeping",
+  "Dump the CRM data to OTOML format for migration",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Load CRM records from a backup directory into the system",
+  "How do I load the initial CRM records from files?",
+  "I need to populate the CRM with test data from a corpus",
+  "Restore the CRM from the backup directory",
+  "Load CRM records from the backup directory into the system",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the CRM with the OTOML files in the directory",
+  "How do I sync the CRM data with the source files?",
+  "The CRM records are out of sync with the backup",
+  "Update the CRM to match the OTOML files in the folder",
+  "Sync the CRM data with the OTOML files in the directory",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview what the CRM sync would change before applying",
+  "How can I preview the CRM sync without executing?",
+  "Show me the diff between the CRM and the source directory",
+  "Preview the CRM sync changes",
+  "Show the diff between the CRM and the source directory",
+]

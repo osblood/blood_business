@@ -1,0 +1,21 @@
+# hero_business.capital — Contract: one holder's part of an instrument, or any other signed agreement
+
+# Contract [rootobject]
+Contract = {
+  name:               str @nonblank @index
+  contract_type:      str                                  # loan, safe, nda, sla, employment, …
+  instrument_sid:     str @index @ref(Instrument, restrict) # ""=not under an instrument
+  holder_person_sid:  str @index @ref(crm:Person)          # exactly one holder; ""=none
+  holder_company_sid: str @index @ref(crm:Company)         # ""=none
+  state:              ContractState = "draft" @index
+  amount:             ocur                                 # committed; may differ in currency from the instrument
+  units?:             f64                                  # shares, options, warrants
+  signer_sids:        [str] @ref(crm:Person)
+  deal_sid:           str @index @ref(deals:Deal)          # ""=none
+  start?:             otime
+  ends_at?:           otime
+  signed_at?:         otime                                # ?=unsigned
+  renewal_at?:        otime
+  documents:          [str]                                # Foundry paths or urls of signed papers
+  notes:              str
+}

@@ -1,0 +1,115 @@
+# Spend plans per cost center. What was spent is the cost entries of the
+# finance P&L for that cost center inside the period, in the plan's currency.
+view budgets "Budgets"
+
+import "widgets/frame"
+
+use hero_business.finance
+use hero_business.hr
+
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+
+query budgets = hero_business.finance.budget_list_full()
+query pnl = hero_business.finance.pnl_entry_list_full()
+query ccs = hero_business.hr.cost_center_list_full()
+
+state creating: bool = false
+state tried: bool = false
+state del: string = ""
+state f_name: string = ""
+state f_cc: string = ""
+state f_start: string = ""
+state f_end: string = ""
+state f_planned: string = ""
+state f_cur: string = "eur"
+state f_notes: string = ""
+
+let cc_list = ccs.?value.orValue([])
+let cc_sids = cc_list.map(c, c.?sid.orValue("0000"))
+let cc_names = cc_list.map(c, c.code + " " + c.name)
+let costs = pnl.?value.orValue([]).filter(e, e.kind == "cost")
+let rows = budgets.?value.orValue([]).map(b, {sid=b.?sid.orValue("0000"), name=b.name, cc=cc_list.filter(c, c.?sid.orValue("0000") == b.cost_center_sid).map(c, c.code + " " + c.name).join(""), start=string(timestamp(b.period_start)).substring(0, 10), end=string(timestamp(b.period_end)).substring(0, 10), planned=double(b.planned[1]) / 1000000.0, cur=b.planned[0].upperAscii(), spent=math.sum(costs.filter(e, e.cost_center_sid == b.cost_center_sid && e.amount[0] == b.planned[0] && e.month >= b.period_start && e.month <= b.period_end).map(e, double(e.amount[1]) / 1000000.0)), notes=b.notes})
+let planned_ok = f_planned.trim() != "" && double(f_planned) >= 0.0
+let dates_ok = f_start.trim().size() == 10 && f_end.trim().size() == 10 && f_end >= f_start
+
+action create() = call hero_business.finance.budget_set(data={name=f_name.trim(), cost_center_sid=f_cc, period_start=int(timestamp(f_start + "T00:00:00Z")), period_end=int(timestamp(f_end + "T00:00:00Z")), planned=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), int(math.round(double(f_planned) * 1000000.0))], notes=f_notes.trim()})
+    on ok
+        set creating = false
+        toast success "Budget added"
+        reload budgets
+    on err: toast danger err.message
+
+action remove() = call hero_business.finance.budget_delete(sid=del)
+    on ok
+        set del = ""
+        toast success "Budget deleted"
+        reload budgets
+    on err: toast danger err.message
+
+BizFrame active="budgets" title="Budgets"
+    PageHead "Budgets" sub="Spending plans per cost center, against the cost figures of the P&L."
+        Button "New budget" tone=primary icon="plus"
+            on click
+                set f_name = ""
+                set f_cc = ""
+                set f_start = ""
+                set f_end = ""
+                set f_planned = ""
+                set f_cur = "eur"
+                set f_notes = ""
+                set tried = false
+                set creating = true
+    LoadError of=budgets method="hero_business.finance.budget_list_full" retry=true
+        on retry: reload budgets
+    if budgets.loading && !budgets.?value.hasValue()
+        Skeleton rows=4
+    elif budgets.?value.hasValue()
+        Column gap=4
+            for b in rows key b.sid max 200
+                Card title=b.name padding=4
+                    Column gap=2
+                        Row gap=3 align=center wrap=true
+                            Text b.cc tone=mut
+                            Text (day_s(b.start) + " to " + day_s(b.end)) tone=mut
+                            Spacer
+                            Button "Delete" size=sm
+                                on click: set del = b.sid
+                        Row gap=4 align=center wrap=true
+                            Stat "Planned" value=(b.cur + " " + string(int(b.planned)))
+                            Stat "Spent" value=(b.cur + " " + string(int(b.spent))) tone=(b.spent > b.planned ? "danger" : "")
+                            Stat (b.spent > b.planned ? "Over by" : "Left") value=(b.cur + " " + string(int(b.spent > b.planned ? b.spent - b.planned : b.planned - b.spent)))
+                        Progress value=(b.planned > 0.0 ? b.spent * 100.0 / b.planned : 0.0) tone=(b.spent > b.planned ? "danger" : (b.spent * 100.0 > b.planned * 80.0 ? "warning" : "success"))
+                        if b.notes != ""
+                            Text b.notes tone=mut
+            if rows.size() == 0
+                EmptyState "No budgets yet: plan one." icon="wallet"
+    Modal "New budget" open=creating width=520
+        on close: set creating = false
+        Form gap=3
+            Field "Name" error=(tried && f_name.trim() == "" ? "Give the budget a name." : "")
+                TextInput value<=>f_name placeholder="Engineering H2 2027"
+            Field "Cost center" error=(tried && f_cc == "" ? "Pick a cost center." : "")
+                Select cc_sids labels=cc_names value<=>f_cc placeholder="Choose..."
+            Row gap=3
+                Field "From (first day)" error=(tried && !dates_ok ? "Pick both days; the end is not before the start." : "")
+                    DateInput value<=>f_start
+                Field "To"
+                    DateInput value<=>f_end
+            Row gap=3
+                Field "Planned" error=(tried && !planned_ok ? "Enter an amount, 0 or more." : "")
+                    TextInput value<=>f_planned placeholder="100000"
+                Field "Currency"
+                    Select ["eur", "usd", "gbp", "chf"] value<=>f_cur
+            Field "Notes"
+                TextArea value<=>f_notes rows=3
+        slot actions
+            Button "Cancel"
+                on click: set creating = false
+            Button "Save" tone=primary
+                on click
+                    set tried = true
+                    if f_name.trim() != "" && f_cc != "" && dates_ok && planned_ok: create()
+    Confirm ("Delete the budget " + rows.filter(r, r.sid == del).map(r, r.name).join("") + "?") open=(del != "") effect="The plan is removed for good. The P&L figures stay." verb="Delete"
+        on confirm: remove()
+        on cancel: set del = ""

@@ -1,0 +1,16 @@
+# hero_business.accounting — Journal
+
+JournalKind = "sales" | "purchase" | "bank" | "cash" | "general" | "opening" | "closing"
+
+# Journal [rootobject]
+Journal = {
+  book_sid:            str @index @ref(Book, restrict)
+  code:                str @index @unique(book_sid)    # e.g. "VEN", "ACH", "BNK1", "OD"
+  name:                str
+  kind:                JournalKind @index
+  default_account_sid: str @ref(Account)               # counter account (bank/cash); ""=none
+  prefix:              str                             # number="<prefix><year>-<seq>"
+  next_number:         u64                             # starts at 1 per sequence_year
+  sequence_year:       str                             # fiscal year of next_number
+  active:              bool @index
+}

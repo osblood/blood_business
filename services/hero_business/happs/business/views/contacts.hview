@@ -1,0 +1,170 @@
+# The company address book (contacts domain): contacts with their reachable
+# points, favourites and groups. Pick a row for its details; the form is
+# generated from the Contact type, so every point (email, phone, ...) is editable.
+view contacts "Contacts"
+
+import "widgets/frame"
+
+use hero_business.contacts
+
+query contacts = hero_business.contacts.contact_list_full()
+query groups = hero_business.contacts.group_list_full()
+
+state group_filter: string = "all"
+state only_fav: bool = false
+state selected: string = ""
+state editing: bool = false
+state draft: hero_business/contacts/Contact = {display_name="", first_name="", last_name="", org="", title="", points=[], tags=[], notes="", avatar_url="", is_favorite=false, company_sid="", person_sid=""}
+state g_open: bool = false
+state g_tried: bool = false
+state g_draft: hero_business/contacts/Group = {name="", description="", member_sids=[], color=""}
+state del: string = ""
+state del_g: string = ""
+
+let gl = groups.?value.orValue([])
+let g_sids = gl.map(g, g.?sid.orValue("0000"))
+let g_opts = ["all"] + g_sids
+let g_labels = ["All contacts"] + gl.map(g, g.name)
+let members = gl.filter(g, g.?sid.orValue("0000") == group_filter).map(g, g.member_sids).first().orValue([])
+let all = contacts.?value.orValue([])
+let rows = all.filter(c, (!only_fav || c.is_favorite) && (group_filter == "all" || c.?sid.orValue("0000") in members)).map(c, {sid=c.?sid.orValue("0000"), name=c.display_name, org=c.org, title=c.title, email=c.points.filter(p, p.kind == "email").map(p, p.value).first().orValue(""), phone=c.points.filter(p, p.kind == "phone" || p.kind == "mobile").map(p, p.value).first().orValue(""), fav=c.is_favorite, tags=c.tags.join(", ")})
+let picked = all.filter(c, c.?sid.orValue("0000") == selected)
+let facts = picked.map(c, [["Organisation", c.org], ["Title", c.title]]).first().orValue([]).filter(f, size(f) > 1 && f[1] != "")
+
+action save() = call hero_business.contacts.contact_set(data=draft)
+    on ok
+        set editing = false
+        toast success "Contact saved"
+        reload contacts
+    on err: toast danger err.message
+
+action favorite(sid: string, on: bool) = call hero_business.contacts.contact_set_favorite(req={contact_sid=sid, favorite=on})
+    on ok: reload contacts
+    on err: toast danger err.message
+
+action member(gsid: string, csid: string, on: bool) = call hero_business.contacts.group_set_membership(req={group_sid=gsid, contact_sid=csid, member=on})
+    on ok: reload groups
+    on err: toast danger err.message
+
+action save_group() = call hero_business.contacts.group_set(data=g_draft)
+    on ok
+        set g_open = false
+        toast success "Group created"
+        reload groups
+    on err: toast danger err.message
+
+action remove() = call hero_business.contacts.contact_delete(sid=del)
+    on ok
+        set del = ""
+        set selected = ""
+        toast success "Contact deleted"
+        reload contacts
+        reload groups
+    on err: toast danger err.message
+
+action remove_group() = call hero_business.contacts.group_delete(sid=del_g)
+    on ok
+        set del_g = ""
+        set group_filter = "all"
+        toast success "Group deleted"
+        reload groups
+    on err: toast danger err.message
+
+BizFrame active="contacts" title="Contacts"
+    PageHead "Contacts" sub=(contacts.?value.hasValue() ? string(all.size()) + " in the address book, " + string(gl.size()) + " groups" : "")
+        Button "New group" icon="plus"
+            on click
+                set g_draft = {name="", description="", member_sids=[], color=""}
+                set g_tried = false
+                set g_open = true
+        Button "New contact" tone=primary icon="plus"
+            on click
+                set draft = {display_name="", first_name="", last_name="", org="", title="", points=[], tags=[], notes="", avatar_url="", is_favorite=false, company_sid="", person_sid=""}
+                set editing = true
+    LoadError of=contacts method="hero_business.contacts.contact_list_full" retry=true
+        on retry
+            reload contacts
+            reload groups
+    Row gap=3 align=center wrap=true
+        Select g_opts labels=g_labels value<=>group_filter
+        Checkbox "Favourites only" value<=>only_fav
+        if group_filter != "all"
+            Button "Delete group" size=sm tone=danger
+                on click: set del_g = group_filter
+    if contacts.loading && !contacts.?value.hasValue()
+        Skeleton rows=5
+    elif contacts.?value.hasValue()
+        Row gap=4 align=start
+            Column gap=0 grow=1
+                Table rows as c key=c.sid selected=selected clamp=true
+                    on select: set selected = key
+                    Col "Name" by=c.name
+                        Row gap=2 align=center
+                            if c.fav
+                                Pill "favourite" tone=warning
+                            El c.name tag="b"
+                    Col "Organisation" width="170px" by=c.org
+                        Text c.org tone=mut
+                    Col "Title" width="150px" by=c.title
+                        Text c.title tone=mut
+                    Col "Email" by=c.email
+                        Text c.email tone=mut
+                    Col "Phone" width="140px" by=c.phone
+                        Text c.phone tone=mut
+                    empty
+                        EmptyState "No contacts here yet." icon="people"
+            for c in picked key c.?sid.orValue("0000") max 1
+                Card title=c.display_name padding=4
+                    Column gap=3
+                        Row gap=2 wrap=true
+                            Button "Edit" size=sm
+                                on click
+                                    set draft = c
+                                    set editing = true
+                            Button (c.is_favorite ? "Unfavourite" : "Favourite") size=sm busy=favorite.running
+                                on click: favorite(sid=c.?sid.orValue("0000"), on=!c.is_favorite)
+                            Button "Delete" size=sm tone=danger
+                                on click: set del = c.?sid.orValue("0000")
+                            Button "Close" size=sm
+                                on click: set selected = ""
+                        KeyValue facts
+                        for p in c.points key (string(p.kind) + p.value) max 20
+                            Row gap=2 align=center
+                                Pill string(p.kind)
+                                Text p.value
+                                Text p.label tone=mut size=12
+                        if c.notes != ""
+                            Text c.notes tone=mut
+                        if c.tags.size() > 0
+                            TagList c.tags
+                        if gl.size() > 0
+                            Text "Groups" tone=mut size=12
+                            Row gap=2 wrap=true
+                                for g in gl key g.?sid.orValue("0000") max 50
+                                    Chip g.name on=(c.?sid.orValue("0000") in g.member_sids)
+                                        on click: member(gsid=g.?sid.orValue("0000"), csid=c.?sid.orValue("0000"), on=!(c.?sid.orValue("0000") in g.member_sids))
+    Modal (!has(draft.sid) ? "New contact" : "Edit contact") open=editing width=620
+        on close: set editing = false
+        AutoForm type=hero_business/contacts/Contact value<=>draft mode=(has(draft.sid) ? "edit" : "create") omit=["avatar_url", "person_sid", "company_sid", "birthday", "address"] require=["display_name"]
+            on submit: save()
+            on cancel: set editing = false
+    Modal "New group" open=g_open width=440
+        on close: set g_open = false
+        Form gap=3
+            Field "Name" error=(g_tried && g_draft.name.trim() == "" ? "Give the group a name." : "")
+                TextInput value<=>g_draft.name placeholder="Suppliers"
+            Field "What is it for?"
+                TextArea value<=>g_draft.description rows=2
+        slot actions
+            Button "Cancel"
+                on click: set g_open = false
+            Button "Create" tone=primary
+                on click
+                    set g_tried = true
+                    if g_draft.name.trim() != "": save_group()
+    Confirm ("Delete " + rows.filter(r, r.sid == del).map(r, r.name).join("") + "?") open=(del != "") effect="The contact is removed from the address book and every group." verb="Delete"
+        on confirm: remove()
+        on cancel: set del = ""
+    Confirm ("Delete the group " + groups.?value.orValue([]).filter(g, g.?sid.orValue("0000") == del_g).map(g, g.name).join("") + "?") open=(del_g != "") effect="The group is removed. Its contacts stay in the address book." verb="Delete"
+        on confirm: remove_group()
+        on cancel: set del_g = ""

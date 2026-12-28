@@ -1,0 +1,22 @@
+# hero_business.commerce — CommerceOrder
+
+# expired=checkout timeout; failed=charge refused; refunded=operator-recorded
+OrderState = "pending" | "paid" | "failed" | "expired" | "refunded"
+
+# CommerceOrder [rootobject]
+CommerceOrder = {
+  reference:      str @index        # provider reference
+  product_sku:    str @index
+  product_sid:    str @ref(CommerceProduct)          # ""=unresolved
+  product_name:   str               # snapshot at sale time
+  buyer_sid:      str @index @ref(crm:Person)
+  buyer_name:     str               # snapshot; ""=none
+  contract_sids:  [str] @index @ref(capital:Contract) # what the order paid for
+  amount:         ocur
+  state:          OrderState @index
+  provider:       str               # e.g. "stripe"
+  provider_uid:   str @index        # provider payment id
+  transaction_id: str               # external settled id; ""=unsettled
+  placed_at:      otime
+  settled_at:     otime             # 0=unpaid
+}

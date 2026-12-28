@@ -1,0 +1,114 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_business"
+domain  = "system"
+summary = "hero_business administration: health, counts, who is calling, the demo corpus, full reset, reindex, MCP connection, the hero_objects copy."
+source_hash = "sha256:b0c5827170d9dc0b356292490ee91e123f3e562ed21a48ba5904efe4cd78c217"
+
+purposes = [
+  "Check the system health",
+  "Show system object counts by type",
+  "Reset the system vault completely",
+  "Load the system demo data",
+  "How do I check if the system is healthy?",
+  "What is my system identity",
+  "Can I see the system MCP path",
+  "The system health endpoint is down",
+  "My system user shows as anonymous",
+  "The system search index is outdated",
+  "Migrate objects from the system store",
+  "Which domains does the system serve?",
+  "Check if the system vault is empty",
+  "How many system records exist",
+  "Show my system caller status",
+  "Display system vault object counts",
+  "Reindex the system vault after import",
+  "Clear the system demo vault after testing",
+  "Notify me when system migration completes",
+  "Trigger system reindex after migration",
+]
+
+[[method]]
+name    = "system_health"
+summary = "Liveness probe returning \"ok\""
+purposes = [
+  "Hero business system is down",
+  "Is the system healthy?",
+  "The hero business health endpoint returns an error",
+  "Verify the hero business system is up",
+  "Is the business system healthy after the migration?",
+]
+
+[[method]]
+name    = "system_counts"
+summary = "Count every rootobject in this vault (admin)"
+purposes = [
+  "Show me the object counts per kind",
+  "How many objects are in the vault?",
+  "The count of records seems off",
+  "I need the number of records per type",
+  "Get counts for vault 42",
+]
+
+[[method]]
+name    = "system_whoami"
+summary = "Return verified caller key, username, admin flag, and linked Person sids"
+purposes = [
+  "Show my identity in the business system",
+  "I need my username in the business system",
+  "The business system shows me as anonymous",
+  "Show the person records linked to my business account",
+]
+
+[[method]]
+name    = "system_mcp_info"
+summary = "Return MCP endpoint path and available domain names for this service"
+purposes = [
+  "Show the MCP endpoint for hero business",
+  "MCP path for hero business is not reachable",
+  "I need the service name for hero business",
+  "Get the connection details for hero business",
+]
+
+[[method]]
+name    = "system_demo_load"
+summary = "Empty vault only"
+purposes = [
+  "Load the demo data into the vault",
+  "Is it possible to seed the business vault with sample data",
+  "Demo data load failed because the vault is not empty",
+  "Populate the business vault with test records",
+  "Initialize vault 42 with sample data",
+]
+
+[[method]]
+name    = "system_reset"
+summary = "DESTRUCTIVE: every row of this vault, no backup"
+purposes = [
+  "Reset the entire vault",
+  "Wipe the business vault completely",
+  "I need to delete all records in the vault",
+  "Clear vault 42 completely",
+]
+
+[[method]]
+name    = "system_reindex"
+summary = "Rebuild this vault's search index"
+purposes = [
+  "Business vault search index is not working",
+  "How to update the search index for the business vault",
+  "Rebuild the search index for the business vault",
+  "Recreate the search index for vault 42 after import",
+]
+
+[[method]]
+name    = "system_migrate_from_objects"
+summary = "Idempotently copy legacy hero_objects rows per X-VID (trusted)"
+purposes = [
+  "Copy objects from the object store",
+  "How do I migrate objects into this vault?",
+  "The object copy is incomplete",
+  "I need to copy all objects from the source",
+  "Run migration for vault 42",
+]

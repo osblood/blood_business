@@ -1,0 +1,15 @@
+# hero_business.finance — Round
+
+RoundStatus = "planned" | "open" | "closed"
+
+# Round [rootobject]
+Round = {
+  name:            str @index          # e.g. "Seed", "Series A"
+  status:          RoundStatus @index
+  close_date?:     otime               # ?=open
+  share_class:     str
+  price_per_share: ocur
+  pre_money:       ocur
+  valuation_sid:   str @ref(Valuation) # ""=none
+  notes:           str
+}

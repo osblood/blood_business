@@ -1,0 +1,9 @@
+# hero_business.notes — Notebook
+
+# Notebook [rootobject]
+Notebook = {
+  name:        str @nonblank @index
+  description: str
+  color:       str                          # hex; ""=default
+  owner_sid:   str @index @ref(crm:Person)  # ""=shared
+}

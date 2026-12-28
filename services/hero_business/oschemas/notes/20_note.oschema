@@ -1,0 +1,23 @@
+# hero_business.notes — Note: markdown in a notebook, or what to remember about records; discussion goes to Communicator
+
+# Note [rootobject]
+Note = {
+  title:           str @index                             # ""=first line of body
+  body:            str @nonblank                          # markdown
+  notebook_sid:    str @index @ref(Notebook)              # ""=uncategorised
+  author_sid:      str @ref(crm:Person)                   # ""=the box
+  person_sids:     [str] @index @ref(crm:Person)          # the records it is about
+  company_sids:    [str] @index @ref(crm:Company)
+  interaction_sids: [str] @index @ref(crm:Interaction)
+  deal_sids:       [str] @index @ref(deals:Deal)
+  instrument_sids: [str] @index @ref(capital:Instrument)
+  contract_sids:   [str] @index @ref(capital:Contract)
+  transaction_sids: [str] @index @ref(capital:Transaction)
+  event_sids:      [str] @index @ref(calendar:Event)
+  employee_sids:   [str] @index @ref(hr:Employee)           # HR-private thread
+  product_sids:    [str] @index @ref(finance:Product)
+  tags:            [str]
+  color:           str                                    # hex; ""=default
+  pinned:          bool = false @index
+  archived:        bool = false @index
+}

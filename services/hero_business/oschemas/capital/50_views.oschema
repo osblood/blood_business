@@ -1,0 +1,80 @@
+# hero_business.capital — RPC inputs and computed views; amounts in the base currency unless said
+
+CapRow = {
+  holder:                  hub:ItemRef               # person | company
+  holder_name:             str
+  contract_sid:            str
+  instrument_sid:          str
+  kind:                    InstrumentKind
+  committed:               ocur
+  committed_not_converted: [ocur]                    # contract amount when its currency has no rate
+  paid_in:                 ocur
+  paid_in_not_converted:   [ocur]                    # paid-in amounts whose currency has no rate
+  units:                   f64
+  pct:                     f64                       # of the issuer's units; 0 for debt
+}
+
+# Computed funding, repayment, principal, and interest balance for a Contract.
+ContractBalance = {
+  committed:              ocur                       # contract currency, as all below
+  paid_in:                ocur
+  paid_in_not_converted:  [ocur]                     # paid-in transactions with no rate into contract currency
+  returned:               ocur                       # repayment, interest, dividend, exit
+  returned_not_converted: [ocur]                     # return transactions with no rate into contract currency
+  outstanding:            ocur                       # committed - paid_in
+  principal_open:         ocur                       # loans: paid_in - repaid
+  interest_due:           ocur                       # loans: accrued, unpaid
+  next_due?:              otime
+}
+
+# Aggregated investment position and return multiple for one issuer company.
+Position = {
+  company_sid:            str
+  company_name:           str
+  invested:               ocur
+  invested_not_converted: [ocur]                     # investment amounts whose currency has no rate
+  returned:               ocur
+  returned_not_converted: [ocur]                     # return amounts whose currency has no rate
+  open:                   ocur                       # at cost
+  open_not_converted:     [ocur]                     # unconverted open amounts at cost per currency
+  multiple:               f64                        # (returned + open) / invested
+  contracts:              u32
+}
+
+MaturingReq = {
+  days: u32 = 90
+}
+
+FxReq = {
+  amount: ocur                               # converted from its own currency
+  to:     str                                # code; ""=base currency
+  date?:  otime                              # ?=latest rate
+}
+
+BankImportReq = {
+  format:  BankFormat
+  content: str                               # the statement file
+}
+
+# one statement line and what it matches
+BankLine = {
+  date:           otime
+  amount:         ocur                       # signed: <0 paid out
+  reference:      str
+  counterparty:   str
+  account:        str
+  match_sid:      str                        # existing Transaction; ""=new
+  contract_sid:   str                        # proposed Contract for a new line; ""=unknown
+}
+
+# Request to append a new version (and optional signers) to a Contract.
+ContractVersionAddReq = {
+  contract_sid:    str
+  title:           str
+  summary:         str
+  terms:           str                       # ""=document carries terms
+  effective_date?: otime
+  value?:          ocur
+  document_sid:    str                       # business:Attachment; ""=none
+  signers:         [str]                     # crm:Person sids; []=immediately in force
+}

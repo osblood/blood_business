@@ -1,0 +1,35 @@
+# hero_business.deals — RPC inputs and computed views; amounts in the base currency
+
+PipelineReq = {
+  kind?:     DealKind                      # ?=all
+  owner_sid: str                           # crm:Person; ""=everyone's
+}
+
+# Aggregated deal count, value, weighted value, and stale count for one pipeline stage.
+PipelineColumn = {
+  stage:                  DealStage
+  count:                  u32
+  value:                  ocur
+  value_not_converted:    [ocur]           # deal amounts whose currency has no rate
+  weighted:               ocur
+  weighted_not_converted: [ocur]           # weighted deal amounts whose currency has no rate
+  stale:                  u32              # no interaction for 30 d
+}
+
+StaleReq = {
+  days: u32 = 30
+}
+
+DealMoveReq = {
+  deal_sid: str
+  stage:    DealStage                      # not won | lost: use deal_close
+  note:     str                            # stored as a notes:Note; ""=none
+}
+
+# Request to close a deal as won or lost with reason and optional instrument link.
+DealCloseReq = {
+  deal_sid:       str
+  won:            bool
+  reason:         str                      # required when lost
+  instrument_sid: str                      # capital:Instrument a won investment | fundraise became; ""=none
+}

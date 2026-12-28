@@ -1,0 +1,170 @@
+# Agreements through their lifecycle. A row opens the contract's document room.
+view contracts "Contracts"
+
+import "widgets/frame"
+
+use hero_business.capital
+use hero_business.crm
+
+query contracts = hero_business.capital.contract_list_full()
+query companies = hero_business.crm.company_list_full()
+
+state editing: bool = false
+state tried: bool = false
+state draft: hero_business/capital/Contract = {name="-", holder_company_sid="", holder_person_sid="", instrument_sid="", deal_sid="", contract_type="", state="draft", amount=["eur", 0], units=0.0, signer_sids=[], documents=[], notes=""}
+state f_sid: string = ""
+state f_name: string = ""
+state f_type: string = ""
+state f_status: string = "draft"
+state f_company: string = ""
+state f_value: string = ""
+state f_cur: string = "eur"
+state f_start: string = ""
+state f_end: string = ""
+state f_person: string = ""
+state f_deal: string = ""
+state f_signers: [string] = []
+state f_signed: string = "0"
+state f_renewal: string = "0"
+
+fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
+
+let cos = companies.?value.orValue([])
+let rows = contracts.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), type=c.contract_type, status=string(c.?state.orValue("draft")), company_sid=c.holder_company_sid, company=cos.filter(x, x.?sid.orValue("0000") == c.holder_company_sid).map(x, string(x.name)).join(""), cur=c.amount[0].upperAscii(), value=double(c.amount[1]) / 1000000.0, start=day_of(int(c.?start.orValue(0))), end=day_of(int(c.?ends_at.orValue(0))), end_at=int(c.?ends_at.orValue(0)), person=c.holder_person_sid, deal=c.deal_sid, signers=c.signer_sids, signed=int(c.?signed_at.orValue(0)), renewal=int(c.?renewal_at.orValue(0))})
+let co_keys = [""] + cos.map(c, c.?sid.orValue("0000"))
+let co_labels = ["None"] + cos.map(c, string(c.name))
+let curs = rows.filter(r, size(rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
+let totals = curs.map(c, c + " " + string(int(math.sum(rows.filter(r, r.cur == c).map(r, r.value))))).join("  ·  ")
+let value_ok = f_value == "" || f_value.matches("^[0-9]+([.][0-9]+)?$")
+let cur_code = f_cur.trim().lowerAscii()
+let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
+let was_signed = f_status == "signed"
+let statuses = ["draft", "active", "completed", "terminated", "disputed"]
+
+action save() = call hero_business.capital.contract_set(data=draft)
+    on ok
+        set editing = false
+        toast success "Saved"
+        reload contracts
+    on err: toast danger err.message
+
+action remove(s: string, n: string) = call hero_business.capital.contract_delete(sid=s)
+    confirm {title=("Delete " + n + "?"), effect="The contract is removed. Its transactions stay, unlinked.", object=[["Contract", n]], verb="Delete", type=n}
+    on ok
+        toast "Contract deleted"
+        reload contracts
+    on err: toast danger err.message
+
+BizFrame active="contracts" title="Contracts"
+    PageHead "Contracts" sub=(contracts.?value.hasValue() ? string(size(rows)) + " agreements" + (totals == "" ? "" : " · " + totals) : "")
+        Button "New contract" tone=primary icon="plus"
+            on click
+                set draft = {name="-", holder_company_sid="", holder_person_sid="", instrument_sid="", deal_sid="", contract_type="", state="draft", amount=["eur", 0], units=0.0, signer_sids=[], documents=[], notes=""}
+                set f_sid = ""
+                set f_name = ""
+                set f_type = ""
+                set f_status = "draft"
+                set f_company = ""
+                set f_value = ""
+                set f_cur = "eur"
+                set f_start = ""
+                set f_end = ""
+                set f_person = ""
+                set f_deal = ""
+                set f_signers = []
+                set f_signed = "0"
+                set f_renewal = "0"
+                set tried = false
+                set editing = true
+    LoadError of=contracts method="hero_business.capital.contract_list_full" retry=true
+        on retry: reload contracts
+    if contracts.loading && !contracts.?value.hasValue()
+        Skeleton rows=6
+    elif contracts.?value.hasValue()
+        Table rows as c key=c.sid clamp=true
+            on select: go contract(sid=key)
+            Col "Contract" by=c.name
+                El c.name tag="b"
+            Col "Company" by=c.company
+                Text c.company tone=mut
+            Col "Type" width="130px" by=c.type
+                Text c.type tone=mut
+            Col "Status" width="120px" by=c.status filter=true
+                Pill c.status tone=(c.status == "active" ? "success" : (c.status == "signed" ? "info" : (c.status == "disputed" || c.status == "terminated" ? "danger" : "neutral")))
+            Col "Value" width="160px" by=c.value align=right
+                Text (c.cur + " " + string(int(c.value)))
+            Col "Ends" width="110px" by=c.end_at
+                Text day_s(c.end) tone=mut
+            Col "" width="160px" sort=false align=right
+                Row gap=2 justify=end
+                    Button "Edit" size=sm
+                        on click
+                            set draft = contracts.?value.orValue([]).filter(x, x.?sid.orValue("0000") == c.sid).first().orValue(draft)
+                            set f_sid = c.sid
+                            set f_name = c.name
+                            set f_type = c.type
+                            set f_status = c.status
+                            set f_company = c.company_sid
+                            set f_value = string(c.value)
+                            set f_cur = c.cur.lowerAscii()
+                            set f_start = c.start
+                            set f_end = c.end
+                            set f_person = c.person
+                            set f_deal = c.deal
+                            set f_signers = c.signers
+                            set f_signed = string(c.signed)
+                            set f_renewal = string(c.renewal)
+                            set tried = false
+                            set editing = true
+                    Button "Delete" size=sm tone=danger busy=remove.running
+                        on click: remove(s=c.sid, n=c.name)
+            empty
+                EmptyState "No contracts yet" icon="grid"
+    Modal (f_sid == "" ? "New contract" : "Edit contract") open=editing width=560
+        on close: set editing = false
+        Form gap=3
+            Field "Name" error=(tried && f_name.trim() == "" ? "Give the contract a name." : "")
+                TextInput value<=>f_name
+            Row gap=3
+                Field "Type"
+                    TextInput value<=>f_type placeholder="loan agreement"
+                Field "Status"
+                    if was_signed
+                        Badge "signed (follows its versions)" tone=success
+                    else
+                        Select statuses value<=>f_status
+                Field "Company"
+                    Select co_keys labels=co_labels value<=>f_company
+            Row gap=3
+                Field "Value" error=(tried && !value_ok ? "Enter a number." : "")
+                    TextInput value<=>f_value
+                Field "Currency" error=(tried && !cur_ok ? "Use 1 to 5 letters or digits." : "")
+                    TextInput value<=>f_cur
+                Field "Start"
+                    DateInput value<=>f_start
+                Field "End"
+                    DateInput value<=>f_end
+            Text "A contract becomes signed when every signature on its version is in; it is not set here." tone=mut size=12
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary
+                on click
+                    set tried = true
+                    if f_name.trim() != "" && value_ok && cur_ok
+                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
+                        set draft.holder_company_sid = f_company
+                        set draft.holder_person_sid = f_person
+                        set draft.contract_type = f_type.trim()
+                        set draft.state = json.decode(json.encode(f_status), ContractState).orValue("draft")
+                        set draft.amount = [cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur", f_value == "" ? 0 : int(double(f_value) * 1000000.0)]
+                        set draft.deal_sid = f_deal
+                        set draft.signer_sids = f_signers
+                        if f_start != "": set draft.start = at(f_start)
+                        if f_end != "": set draft.ends_at = at(f_end)
+                        if f_signed != "0": set draft.signed_at = int(f_signed)
+                        if f_renewal != "0": set draft.renewal_at = int(f_renewal)
+                        save()

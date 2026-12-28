@@ -1,0 +1,7 @@
+# hero_business.accounting — signed ocur (1 unit = 1_000_000 micro-units)
+
+# Signed money amount; zero = { amount: [asset, 0], negative: false }.
+SignedAmount = {
+  amount:   ocur  # magnitude
+  negative: bool  # true=credit balance / outflow / refund
+}

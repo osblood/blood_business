@@ -1,0 +1,21 @@
+# hero_business.crm — Interaction: one logged touch; the words stay in Communicator
+
+# Interaction [rootobject]
+Interaction = {
+  subject:         str @nonblank @index
+  channel:         Channel @index
+  direction:       hub:Direction
+  at:              otime
+  person_sids:     [str] @index @ref(Person)
+  company_sid:     str @index @ref(Company)                 # ""=none
+  deal_sids:       [str] @index @ref(deals:Deal)            # deals it moved
+  contract_sids:   [str] @index @ref(capital:Contract)      # contracts it moved
+  lead_sid:        str @index @ref(Lead)                    # ""=none
+  case_sid:        str @index @ref(SupportCase)             # ""=none
+  summary:         str
+  conversation_id: str                                      # Communicator thread; ""=none
+  logged_by_sid:   str @ref(Person)                         # ""=system
+  follow_up_at?:   otime                                    # ?=none
+  follow_up_done:  bool = false @index
+  tags:            [str]
+}

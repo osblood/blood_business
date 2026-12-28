@@ -1,0 +1,16 @@
+# hero_business.hr — Opening
+
+OpeningStatus = "open" | "paused" | "filled" | "cancelled"
+
+# Opening [rootobject]
+Opening = {
+  title:          str @index
+  department_sid: str @index @ref(Department)    # ""=company-wide
+  status:         OpeningStatus
+  fte:            f64           # 1.0=full time
+  salary_min:     ocur          # yearly
+  salary_max:     ocur          # yearly
+  location:       str
+  opened_date:    otime
+  description:    str
+}

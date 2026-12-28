@@ -1,0 +1,25 @@
+# hero_business.crm — Activity (planned sales to-do)
+
+ActivityKind = "call" | "email" | "meeting" | "follow_up" | "demo" | "other"
+
+# Shared with SupportCase
+CrmPriority = "low" | "normal" | "high" | "urgent"
+
+# Activity [rootobject]
+Activity = {
+  subject:         str @nonblank @index
+  kind:            ActivityKind
+  priority:        CrmPriority
+  due_date?:       otime
+  done:            bool @index
+  done_date?:      otime
+  owner_sid:       str @index @ref(Person)                # ""=unassigned
+  company_sid:     str @index @ref(Company)               # ""=none
+  person_sid:      str @index @ref(Person)                # ""=none
+  lead_sid:        str @index @ref(Lead)                  # ""=none
+  deal_sid:        str @index @ref(deals:Deal)            # ""=none
+  case_sid:        str @index @ref(SupportCase)           # ""=none
+  interaction_sid: str @ref(Interaction)                  # logged on completion; ""=none
+  event_sid:       str @ref(calendar:Event)               # ""=none
+  notes:           str
+}

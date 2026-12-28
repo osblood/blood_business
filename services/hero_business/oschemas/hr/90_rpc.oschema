@@ -1,0 +1,86 @@
+# hero_business.hr — custom RPCs (compensation, payroll, expenses, grants)
+
+CompensationRecordReq = {
+  employee_sid:       str
+  effective_date:     otime
+  salary:             ocur         # 0=contractor
+  salary_period:      SalaryPeriod
+  rate?:              ocur         # ?=salaried
+  rate_unit?:         RateUnit
+  fte:                f64
+  reason:             str
+  change_request_sid: str          # ""=none
+}
+
+# Request to draft a payroll run for a pay period and currency.
+PayRunDraftReq = {
+  period_start: otime
+  period_end:   otime
+  pay_date:     otime
+  book_sid:     str    # ""=none
+  currency:     str    # ocur code; mismatches refused
+}
+
+PayRunCancelReq = {
+  sid:    str
+  date:   otime  # open period for reversal if approved
+  reason: str
+}
+
+# Self-service request to submit a reimbursable employee expense claim.
+ExpenseClaimReq = {
+  date:        otime
+  amount:      ocur
+  category:    str
+  description: str    # required
+  receipt_sid: str    # Attachment; ""=none
+}
+
+ExpenseDecideReq = {
+  sid:     str
+  approve: bool
+  note:    str
+}
+
+# Computed vesting and exercise summary for a ShareGrant.
+GrantStatus = {
+  grant:           ShareGrant
+  vested:          i64
+  unvested:        i64
+  exercised:       i64
+  next_vest_date?: otime       # ?=fully vested
+}
+
+PayRunBankReq = {
+  sid:              str
+  bank_account_sid: str  # accounting:BankAccount; ""=Book's sole active one
+}
+
+ExpenseReceiptReq = {
+  sid:         str
+  receipt_sid: str  # business:Attachment; ""=none
+}
+
+service HrService {
+  version:     "0.1.0"
+  description: "hero_business HR — employees (compensation lives here), departments, cost centers."
+
+  hr_ping()                                       -> str @readonly # liveness probe; returns "pong"
+  employee_list_mine()                            -> [Employee]           error: Refused | Forbidden | NotFound @readonly # list employee records linked to the caller's Person
+  share_grant_list_mine()                         -> [ShareGrant]         error: Refused | Forbidden | NotFound @readonly # list equity share grants belonging to the caller
+  compensation_record(req: CompensationRecordReq) -> CompensationChange   error: Refused | Forbidden | NotFound   # record compensation change, update Employee, and append history (admin)
+  compensation_list_mine()                        -> [CompensationChange] error: Refused | Forbidden | NotFound @readonly # list compensation history records for the caller
+  pay_run_draft(req: PayRunDraftReq)              -> PayRun               error: Refused | Forbidden | NotFound   # create draft pay run with one payslip per active salaried employee (admin)
+  pay_run_approve(sid: str)                       -> PayRun               error: Refused | Forbidden | NotFound   # freeze pay run and book payroll journal entry if book_sid is set (admin)
+  pay_run_mark_paid(sid: str)                     -> PayRun               error: Refused | Forbidden | NotFound   # mark approved pay run paid, reimburse claims, and book bank payment (admin)
+  pay_run_cancel(req: PayRunCancelReq)            -> PayRun               error: Refused | Forbidden | NotFound   # cancel unpaid pay run and reverse journal entry if already approved (admin)
+  payslip_list_mine()                             -> [Payslip]            error: Refused | Forbidden | NotFound @readonly # list payslips belonging to the caller
+  expense_claim_submit(req: ExpenseClaimReq)      -> ExpenseClaim         error: Refused | Forbidden | NotFound   # submit a new employee expense claim for approval (self-service)
+  expense_claim_list_mine()                       -> [ExpenseClaim]       error: Refused | Forbidden | NotFound @readonly # list expense claims submitted by the caller
+  expense_claim_decide(req: ExpenseDecideReq)     -> ExpenseClaim         error: Refused | Forbidden | NotFound   # approve or reject a submitted expense claim with note (admin)
+  share_grant_status_mine()                       -> [GrantStatus]        error: Refused | Forbidden | NotFound @readonly # compute vested, unvested, and exercised counts for caller's share grants
+  employee_save(data: Employee)                   -> Employee             error: Refused | Forbidden | NotFound   # upsert employee enforcing pay via compensation_record; employee_set refused (admin)
+  payslip_save(data: Payslip)                     -> Payslip              error: Refused | Forbidden | NotFound   # save payslip in draft pay runs only and recompute totals (admin)
+  pay_run_bank_set(req: PayRunBankReq)            -> PayRun               error: Refused | Forbidden | NotFound   # set bank account on unpaid pay runs only (admin)
+  expense_claim_receipt_set(req: ExpenseReceiptReq) -> ExpenseClaim       error: Refused | Forbidden | NotFound  # claimant while submitted, or admin
+}

@@ -1,0 +1,15 @@
+# hero_business.finance — PnlEntry
+
+EntryKind = "revenue" | "cost"
+
+# PnlEntry [rootobject]
+PnlEntry = {
+  month:           otime       # 1st of month
+  kind:            EntryKind
+  category:        str @index  # e.g. "subscriptions", "salaries", "cloud", "legal"
+  amount:          ocur        # positive; kind carries sign
+  cost_center_sid: str @index @ref(hr:CostCenter)  # ""=none
+  product_sid:     str @index @ref(Product)         # ""=none
+  company_sid:     str @ref(crm:Company)            # ""=none
+  description:     str
+}

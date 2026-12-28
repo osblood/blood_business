@@ -1,0 +1,50 @@
+# hero_business.finance — custom RPCs (share ledger, invoices); the cap table and
+# SAFE / convertible conversion are capital's (capital.cap_table, capital.instrument_convert)
+
+ShareIssueReq = {
+  shareholder_sid: str
+  kind:            IssuanceKind
+  share_class:     str
+  shares:          i64          # negative for transfer_out / cancellation
+  price_per_share: ocur
+  date:            otime
+  round_sid:       str          # ""=none
+  notes:           str
+}
+
+InvoicePostReq = {
+  sid:      str  # draft→sent
+  book_sid: str  # accounting:Book
+}
+
+# Request to record a payment against a booked Invoice and post its bank entry.
+InvoicePaymentReq = {
+  sid:              str   # booked Invoice
+  amount:           ocur  # invoice currency; <=open
+  date:             otime # bank booking date
+  bank_account_sid: str   # ""=Book's sole active BankAccount
+  reference:        str   # bank tx ref (deduped); ""=none
+}
+
+InvoiceCancelReq = {
+  sid:    str
+  date:   otime  # open period for reversal
+  reason: str
+}
+
+service FinanceService {
+  version:     "0.1.0"
+  description: "hero_business finance — products, invoices, P&L actuals, revenue projections, budgets, share register, rounds, valuations."
+
+  finance_ping()                                 -> str @readonly # liveness probe; returns "pong"
+  shareholder_list_mine()                        -> [Shareholder]   error: Refused | Forbidden | NotFound @readonly # list shareholder records belonging to the caller
+  shareholder_save(holder: Shareholder)          -> Shareholder     error: Refused | Forbidden | NotFound        # upsert shareholder with shares=0 only; use share_issue for share changes (admin)
+  shareholder_remove(sid: str)                   -> bool            error: Refused | Forbidden | NotFound        # delete shareholder with 0 shares and 0 issuances (admin)
+  share_issue(req: ShareIssueReq)                -> ShareIssuance   error: Refused | Forbidden | NotFound        # record share issuance, transfer, or cancellation and update shareholder balance (admin)
+  share_issuance_list_mine()                     -> [ShareIssuance] error: Refused | Forbidden | NotFound @readonly # list share issuance records for the caller's shareholder entries
+  invoice_post(req: InvoicePostReq)              -> Invoice         error: Refused | Forbidden | NotFound        # post draft invoice into accounting book once and mark sent (admin)
+  invoice_payment_record(req: InvoicePaymentReq) -> Invoice         error: Refused | Forbidden | NotFound        # record payment, book bank entry, and reconcile when fully paid (admin)
+  invoice_cancel(req: InvoiceCancelReq)          -> Invoice         error: Refused | Forbidden | NotFound        # cancel invoice and post reversal entry if already booked (admin)
+  invoice_save(invoice: Invoice)                 -> Invoice         error: Refused | Forbidden | NotFound        # upsert invoice; invoice_set refused and booked edits restricted (admin)
+  invoice_remove(sid: str)                       -> bool            error: Refused | Forbidden | NotFound        # delete unbooked invoice only; invoice_delete refused (admin)
+}

@@ -1,0 +1,35 @@
+# hero_business.accounting — FixedAsset (book depreciation)
+
+# straight_line=(cost-salvage)/life_months; declining_balance=rate%/yr switching to SL; none=land/art
+DepreciationMethod = "straight_line" | "declining_balance" | "none"
+
+# active=depreciating; depreciated=fully written down to salvage; disposed=sold or scrapped.
+AssetStatus = "active" | "depreciated" | "disposed"
+
+# FixedAsset [rootobject]
+FixedAsset = {
+  book_sid:            str @index @ref(Book, restrict)
+  code:                str @index @unique(book_sid)    # e.g. "FA-2026-007"
+  name:                str @index
+  category:            str @index
+  acquisition_date:    otime
+  in_service_date:     otime                           # depreciation start month
+  cost:                ocur                            # book currency incl. non-deductible tax
+  salvage:             ocur                            # 0=none
+  method:              DepreciationMethod
+  life_months:         u32                             # useful life in months
+  declining_rate:      f64                             # %/yr for declining_balance; 0=n/a
+  asset_account_sid:   str @ref(Account)
+  accum_account_sid:   str @ref(Account)
+  expense_account_sid: str @ref(Account)
+  journal_sid:         str @ref(Journal)
+  partner_sid:         str @ref(Partner)               # ""=unknown
+  purchase_entry_sid:  str @ref(JournalEntry)          # ""=opening/unlinked
+  depreciated:         ocur                            # accumulated booked
+  depreciated_until?:  otime                           # last month-end booked; ?=none
+  status:              AssetStatus @index
+  disposal_date?:      otime                           # ?=held
+  disposal_amount?:    ocur                            # proceeds excl. tax (0=scrapped); ?=held
+  disposal_entry_sid:  str @ref(JournalEntry)          # ""=not booked
+  notes?:              str
+}

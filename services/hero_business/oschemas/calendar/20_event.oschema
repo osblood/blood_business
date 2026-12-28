@@ -1,0 +1,100 @@
+# hero_business.calendar — Event, recurrence & attendee types
+
+# draft=admins only; cancelled=never busy
+EventStatus = "draft" | "published" | "cancelled" | "completed"
+
+# Visual importance level for a calendar event.
+EventPriority = "low" | "normal" | "urgent"
+
+# busy=blocks free/busy; free=never blocks
+EventTransparency = "busy" | "free"
+
+# RSVP state of an event attendee.
+AttendanceStatus = "pending" | "accepted" | "declined" | "tentative"
+
+# Whether a meeting location is online, in-person, or hybrid.
+EventLocationCat = "online" | "physical" | "hybrid"
+
+# Delivery channel for an event reminder.
+ReminderMethod = "notification" | "email"
+
+AttendeeLog = {
+  timestamp: otime
+  status:    AttendanceStatus
+  remark?:   str
+}
+
+# Internal: person_sid set; external: person_sid=None, email required
+Attendee = {
+  person_sid?:     str               # ?=external (email required)
+  name?:           str               # ?=Person's name
+  email?:          str               # ?=Person's email; required if external
+  status:          AttendanceStatus
+  required:        bool              # false=optional
+  admin:           bool              # may edit event
+  invited_by_sid?: str               # ?=organizer
+  invite_note?:    str
+  responded_at?:   otime             # ?=unanswered
+  log:             [AttendeeLog]     # oldest first
+}
+
+# Document or link attached to a calendar event (agenda, minutes, slides).
+EventDoc = {
+  url:    str
+  title?: str   # ?=show url
+  cat?:   str   # lowercase, e.g. "agenda", "minutes"
+  public: bool  # false=organizer & attendees only
+}
+
+# Physical room, office, or online meeting link for an event.
+EventLocation = {
+  name:         str
+  description?: str
+  cat:          EventLocationCat
+  url?:         str               # meeting link (online/hybrid)
+  office_sid?:  str               # hr:Office
+}
+
+Reminder = {
+  before_minutes: u32            # minutes before start
+  method:         ReminderMethod
+}
+
+# External record owning this event; native events have source=None
+EventSource = {
+  service: str  # e.g. "hero_business", "hero_planner"
+  kind:    str  # e.g. "contract", "milestone"
+  sid:     str
+  link?:   str  # route into owning app
+}
+
+# Event [rootobject]
+Event = {
+  title:                 str @index
+  description?:          str
+  tags:                  [str]
+  start_time:            otime                            # all-day: 00:00 UTC first day
+  end_time:              otime                            # exclusive (> start_time); all-day: 00:00 UTC day after
+  is_all_day:            bool
+  timezone?:             str                              # IANA zone; ?=Calendar's
+  rrule?:                str                              # RFC 5545; ?=non-recurring
+  exdates:               [otime]                          # excluded occurrence starts
+  recurrence_parent_sid: str @index @ref(Event, restrict) # override→series; ""=not override
+  recurrence_id?:        otime                            # replaced series start
+  uid?:                  str @index                       # imported iCal UID; ?=native
+  calendar_sid:          str @index @ref(Calendar, restrict)
+  status:                EventStatus
+  priority:              EventPriority
+  transparency:          EventTransparency
+  public:                bool
+  attendees:             [Attendee]
+  docs:                  [EventDoc]
+  locations:             [EventLocation]
+  resource_sids:         [str] @index @ref(Resource, restrict)
+  reminders:             [Reminder]
+  color?:                str                              # hex; ?=Calendar's
+  organizer_sid:         str @index @ref(crm:Person)      # ""=none
+  company_sid:           str @index @ref(crm:Company)     # ""=none
+  deal_sid:              str @index @ref(deals:Deal)      # ""=none
+  source?:               EventSource                      # ?=native
+}

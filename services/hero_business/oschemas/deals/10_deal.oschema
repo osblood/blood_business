@@ -1,0 +1,23 @@
+# hero_business.deals — Deal: one thing we pursue, from lead to won or lost (was crm Opportunity + Deal)
+
+# Deal [rootobject]
+Deal = {
+  name:            str @nonblank @index
+  kind:            DealKind @index
+  stage:           DealStage = "lead" @index
+  company_sid:     str @index @ref(crm:Company)          # counterparty; ""=none
+  person_sids:     [str] @index @ref(crm:Person)         # their side
+  owner_sid:       str @index @ref(crm:Person)           # ""=unassigned
+  value:           ocur                                  # expected
+  probability?:    u8                                    # 0..100; ?=stage default
+  expected_close?: otime
+  closed_at?:      otime                                 # set on won | lost
+  lost_reason:     str                                   # ""=not lost
+  source:          str                                   # intro / inbound / event / …
+  next_step:       str
+  lead_sid:        str @index @ref(crm:Lead)             # ""=none
+  campaign_sid:    str @index @ref(crm:Campaign)         # ""=none
+  instrument_sid:  str @index @ref(capital:Instrument)   # what a won investment | fundraise became; ""=none
+  about:           str
+  tags:            [str]
+}

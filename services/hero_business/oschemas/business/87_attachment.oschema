@@ -1,0 +1,24 @@
+# hero_business.business — Attachment: a kept file and the records it belongs to
+
+# what an upload is kept on
+AttachKind = "person" | "company" | "deal" | "instrument" | "contract" | "contract_version" | "expense_claim" | "payslip" | "product"
+
+# Attachment [rootobject]
+Attachment = {
+  name:                  str @nonblank @index
+  url:                   str                                       # /api/business/files/<sha256> when uploaded; ""=placeholder
+  mime:                  str
+  size:                  i64                                       # bytes; 0=unknown
+  uploaded_by:           str                                       # caller sign-in; service-set
+  note:                  str
+  sha256?:               str                                       # hex; ?=external link
+  person_sids:           [str] @index @ref(crm:Person)
+  company_sids:          [str] @index @ref(crm:Company)
+  deal_sids:             [str] @index @ref(deals:Deal)
+  instrument_sids:       [str] @index @ref(capital:Instrument)
+  contract_sids:         [str] @index @ref(capital:Contract)
+  contract_version_sids: [str] @index @ref(capital:ContractVersion)
+  expense_claim_sids:    [str] @index @ref(hr:ExpenseClaim)
+  payslip_sids:          [str] @index @ref(hr:Payslip)
+  product_sids:          [str] @index @ref(finance:Product)
+}

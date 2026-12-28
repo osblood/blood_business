@@ -1,0 +1,27 @@
+# hero_business.business — ChangeRequest
+
+ChangeRequestStatus = "pending" | "approved" | "refused" | "withdrawn"
+
+# what a change request is about
+ChangeSubject = "none" | "person" | "employee" | "contract" | "instrument" | "payslip" | "expense_claim" | "share_grant" | "invoice"
+
+# ChangeRequest [rootobject]
+ChangeRequest = {
+  requested_by:       str @index                              # service-set from caller
+  for_person_sid:     str @index @ref(crm:Person)             # ""=unknown
+  summary:            str @nonblank
+  proposed:           str                                     # JSON field values; ""=none
+  reason:             str
+  status:             ChangeRequestStatus @index
+  decided_by?:        str                                     # "box" for box caller
+  decided_at?:        otime
+  decision_note?:     str
+  person_sids:        [str] @index @ref(crm:Person)           # the records it is about
+  employee_sids:      [str] @index @ref(hr:Employee)
+  contract_sids:      [str] @index @ref(capital:Contract)
+  instrument_sids:    [str] @index @ref(capital:Instrument)
+  payslip_sids:       [str] @index @ref(hr:Payslip)
+  expense_claim_sids: [str] @index @ref(hr:ExpenseClaim)
+  share_grant_sids:   [str] @index @ref(hr:ShareGrant)
+  invoice_sids:       [str] @index @ref(finance:Invoice)
+}

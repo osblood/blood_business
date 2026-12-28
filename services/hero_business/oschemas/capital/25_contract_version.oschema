@@ -1,0 +1,21 @@
+# hero_business.capital — ContractVersion & ContractSignature
+
+ContractSignature = {
+  person_sid: str                                          # crm:Person
+  signed_at?: otime                                        # ?=pending
+  signed_by:  str                                          # caller sign-in; service-set; ""=pending
+}
+
+# ContractVersion [rootobject]
+ContractVersion = {
+  contract_sid:    str @index @ref(Contract, restrict)
+  version:         u32                                     # 1=original, 2+=amendment
+  title:           str @nonblank
+  summary:         str
+  terms:           str                                     # inline text when no document
+  effective_date?: otime
+  value?:          ocur                                    # contract value at this version
+  document_sid:    str @index @ref(business:Attachment)    # ""=none
+  state:           ContractVersionState @index
+  signatures:      [ContractSignature]
+}

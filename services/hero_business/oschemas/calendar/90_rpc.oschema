@@ -1,0 +1,110 @@
+# hero_business.calendar — custom RPCs (recurrence, free/busy, reminders, attendees, iCal)
+
+EventRangeReq = {
+  calendar_sid?: str    # ?=all calendars
+  start_time:    otime  # inclusive
+  end_time:      otime  # exclusive; > start_time
+}
+
+# Expanded single instance of a recurring or non-recurring event in a time range.
+EventOccurrence = {
+  event:          Event
+  start_time:     otime
+  end_time:       otime  # exclusive
+  recurrence_id?: otime  # ?=not recurring
+}
+
+EventSkipOccurrenceReq = {
+  event_sid:     str    # series Event
+  recurrence_id: otime
+}
+
+# Request for busy time slots across people and bookable resources.
+EventBusyReq = {
+  person_sids:       [str]  # crm:Person sids
+  resource_sids:     [str]  # Resource sids
+  start_time:        otime  # inclusive
+  end_time:          otime  # exclusive; > start_time
+  ignore_event_sid?: str    # excluded event (reschedule check)
+}
+
+# Occupied time window for a person or resource.
+BusySlot = {
+  who_sid:    str    # Person or Resource
+  event_sid:  str    # ""=out-of-service resource
+  start_time: otime
+  end_time:   otime  # exclusive
+}
+
+EventDueRemindersReq = {
+  start_time: otime  # inclusive
+  end_time:   otime  # exclusive; > start_time
+}
+
+# Upcoming reminder firing within a requested time window.
+DueReminder = {
+  event_sid:        str
+  title:            str
+  occurrence_start: otime
+  remind_at:        otime
+  before_minutes:   u32             # minutes
+  method:           ReminderMethod
+  recipients:       [Attendee]      # non-declined attendees
+}
+
+# Request to add an internal person or external email as an event attendee.
+EventAttendeeAddReq = {
+  event_sid:       str
+  person_sid?:     str   # ?=external (email required)
+  email?:          str   # external email; ?=internal
+  name?:           str   # external display name
+  required:        bool  # false=optional
+  invited_by_sid?: str   # ?=organizer
+  note?:           str
+}
+
+EventAttendeeReq = {
+  event_sid: str
+  attendee:  str  # Person sid or external email
+}
+
+# Request to record an attendee's RSVP response on an event.
+EventAttendeeStatusReq = {
+  event_sid: str
+  attendee:  str               # Person sid or external email
+  status:    AttendanceStatus  # accepted / declined / tentative
+  remark?:   str
+}
+
+CalendarImportIcsReq = {
+  calendar_sid: str
+  ics:          str  # RFC 5545 VCALENDAR
+}
+
+CalendarImportIcsResult = {
+  created: u32
+  updated: u32  # matched by UID
+}
+
+service CalendarService {
+  version:     "0.2.0"
+  description: "hero_business calendar — the company's shared calendars, events (recurring, linked to CRM companies and opportunities), attendees, bookable resources, free/busy and iCalendar exchange."
+
+  calendar_ping() -> str @readonly # liveness probe; returns "pong"
+
+  # ── calendars ─────────────────────────────────────────────────────────────
+  calendar_get_ics(calendar_sid: str)            -> str                     error: Refused | Forbidden | NotFound @readonly # VCALENDAR text
+  calendar_import_ics(req: CalendarImportIcsReq) -> CalendarImportIcsResult error: Refused | Forbidden | NotFound  # upsert VEVENTs by UID
+
+  # ── events ────────────────────────────────────────────────────────────────
+  event_get_in_range(req: EventRangeReq)             -> [EventOccurrence] error: Refused | Forbidden | NotFound @readonly # expanded, start asc
+  event_get_busy(req: EventBusyReq)                  -> [BusySlot]        error: Refused | Forbidden | NotFound @readonly # start asc
+  event_get_due_reminders(req: EventDueRemindersReq) -> [DueReminder]     error: Refused | Forbidden | NotFound @readonly # remind_at asc
+  event_get_pending_invites(attendee: str)           -> [Event]           error: Refused | Forbidden | NotFound @readonly # Person sid or email
+  event_skip_occurrence(req: EventSkipOccurrenceReq) -> Event             error: Refused | Forbidden | NotFound  # appends to series exdates
+
+  # ── attendees ─────────────────────────────────────────────────────────────
+  event_add_attendee(req: EventAttendeeAddReq)              -> Event error: Refused | Forbidden | NotFound  # add internal or external attendee to event; idempotent
+  event_remove_attendee(req: EventAttendeeReq)              -> Event error: Refused | Forbidden | NotFound  # remove attendee from event by person sid or email; idempotent
+  event_update_attendee_status(req: EventAttendeeStatusReq) -> Event error: Refused | Forbidden | NotFound  # appends AttendeeLog
+}
