@@ -1,0 +1,103 @@
+/// Matching: which lines of an account settle each other, whole or in part.
+namespace biz.accounting
+
+/// What is still open of one line in a match.
+@derive(Copy)
+priv struct Open { priv item: u64, priv date: i64, priv left: i64, priv debit: bool }
+
+priv fn fetch(items: Vec<LineRef>) -> Map<str, JournalEntry> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out: Map<str, JournalEntry> = Map.new()
+    for x in items { if !out.contains(x.entry_sid) { let _ = out.insert(x.entry_sid.clone(), entry(x.entry_sid)?) } }
+    out
+}
+/// In the order of their sids.
+priv fn write_back(entries: Map<str, JournalEntry>) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let sids = entries.keys()
+    sids.sort_by() { a, b => std.text.cmp(a, b) }
+    for s in sids { if entries.lookup(s) is .Some(e) { let _ = store.set(e)? } }
+}
+
+/// Without `partial` both sides must be equal. Else the smaller side is settled, against the oldest lines of the other.
+pub fn match_lines(book_sid: str, items: Vec<LineRef>, partial: bool) -> Reconciliation needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if items.len() < 2 { fail biz.bad("items: at least two lines") }
+    for i in 0..items.len() { for k in 0..i { if items[k].entry_sid == items[i].entry_sid && items[k].line == items[i].line { fail biz.bad("items: a line is named twice") } } }
+    let currency = currency_of(book(book_sid)?)
+    let entries = fetch(items)?
+    for x in items { if entries.lookup(x.entry_sid) is .Some(e) && (e.book_sid != book_sid || e.status == .Draft) { fail biz.bad("entry ${x.entry_sid}: not a posted entry of this book") } }
+    let (account, partner, one_partner) = ("", "", true)
+    let (debit, credit): (i64, i64) = (0, 0)
+    let open: Vec<Open> = []
+    for i in 0..items.len() {
+        let e = entries.lookup(items[i].entry_sid) ?? entry(items[i].entry_sid)?
+        let n = items[i].line.to_u64()
+        if n >= e.lines.len() { fail biz.bad("entry ${e.number}: no line $n") }
+        let l = e.lines[n].clone()
+        let left = size(l) - settled(l)
+        if left <= 0 || l.match_sid is .Some(_) { fail biz.bad("entry ${e.number} line $n: already matched") }
+        if i == 0 { account = l.account_sid.clone(); partner = (l.partner_sid ?? "").clone() }
+        if l.account_sid != account { fail biz.bad("items: all lines must be on the same account") }
+        if (l.partner_sid ?? "") != partner { one_partner = false }
+        if l.debit.1 > 0 { debit += left } else { credit += left }
+        open.push(Open { item: i, date: e.date.secs, left, debit: l.debit.1 > 0 })
+    }
+    let a = store.get<Account>(account)?
+    if !a.reconcile { fail biz.bad("account ${a.code} is not a reconcile account") }
+    if !partial && debit != credit { fail biz.bad("not balanced: debit ${shown(debit, currency)} ≠ credit ${shown(credit, currency)}") }
+    if debit == 0 || credit == 0 { fail biz.bad("items: a match needs lines on both sides") }
+    let settle = if debit < credit { debit } else { credit }
+    open.sort_by() { a, b => a.date.cmp(b.date) }
+    let (left_debit, left_credit) = (settle, settle)
+    let gives: Vec<i64> = [0 for _ in items]
+    for o in open {
+        let pool = if o.debit { left_debit } else { left_credit }
+        let part = if o.left < pool { o.left } else { pool }
+        gives[o.item] = part
+        if o.debit { left_debit -= part } else { left_credit -= part }
+    }
+    let used: Vec<LineRef> = []
+    let date: Option<i64> = .None
+    for i in 0..items.len() {
+        if gives[i] == 0 { continue }
+        used.push(LineRef { entry_sid: items[i].entry_sid.clone(), line: items[i].line, amount: .Some(amount(currency, gives[i])) })
+        if entries.lookup(items[i].entry_sid) is .Some(e) && e.date.secs > (date ?? e.date.secs - 1) { date = .Some(e.date.secs) }
+    }
+    let r = store.put(Reconciliation {
+        book_sid: book_sid.clone(), account_sid: account, partner_sid: if one_partner { partner.clone() } else { "" }, items: used.clone(), date: biz.at(date ?? 0),
+        amount: amount(currency, settle), partial: if debit != credit { .Some(true) } else { .None },
+    })?
+    for x in used {
+        let e = entries.lookup(x.entry_sid) ?? entry(x.entry_sid)?
+        let n = x.line.to_u64()
+        let now = settled(e.lines[n]) + part_of(x, 0)
+        e.lines[n].matched = .Some(amount(currency, now))
+        if now >= size(e.lines[n]) { e.lines[n].match_sid = r.sid.clone() }
+        let _ = entries.insert(x.entry_sid.clone(), e)
+    }
+    write_back(entries)?
+    r
+}
+
+priv fn part_of(x: LineRef, else_: i64) -> i64 { if x.amount is .Some(m) { biz.micro(m) } else { else_ } }
+
+pub fn undo_match(sid: str) -> bool needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let r = store.get<Reconciliation>(sid)?
+    let currency = currency_of(book(r.book_sid)?)
+    let entries = fetch(r.items)?
+    for x in r.items {
+        let e = entries.lookup(x.entry_sid) ?? entry(x.entry_sid)?
+        let n = x.line.to_u64()
+        if n < e.lines.len() && e.lines[n].match_sid is .Some(later) && later != sid { fail biz.bad("entry ${e.number} line $n was settled by a later match $later: undo that one first") }
+    }
+    for x in r.items {
+        let e = entries.lookup(x.entry_sid) ?? entry(x.entry_sid)?
+        let n = x.line.to_u64()
+        if n >= e.lines.len() { continue }
+        // A match without an amount is of before the matches in part: it settled the whole line.
+        let left = settled(e.lines[n]) - part_of(x, size(e.lines[n]))
+        e.lines[n].match_sid = .None
+        e.lines[n].matched = if left > 0 { .Some(amount(currency, left)) } else { .None }
+        let _ = entries.insert(x.entry_sid.clone(), e)
+    }
+    write_back(entries)?
+    store.delete<Reconciliation>(sid)?
+}

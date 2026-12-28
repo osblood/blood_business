@@ -1,0 +1,229 @@
+/// The ledger: what an entry must obey, how it is posted, and the balances. A posted entry is never
+/// changed: it is corrected with a reversal.
+namespace biz.accounting
+
+// Amounts. In the ledger all is in the currency of the book, and calculated in `i64`.
+
+pub fn signed(currency: str, v: i64) -> SignedAmount { SignedAmount { amount: amount(currency, v), negative: v < 0 } }
+pub fn value(s: SignedAmount) -> i64 { if s.negative { 0 - biz.micro(s.amount) } else { biz.micro(s.amount) } }
+/// Without its sign.
+pub fn amount(currency: str, v: i64) -> (str, u64) { (currency.clone(), (if v < 0 { 0 - v } else { v }).to_u64()) }
+/// `1234.50 eur`
+pub fn shown(v: i64, currency: str) -> str { "${std.text.fmt_f64_fixed_ties_even(v.to_f64() / 1000000.0, 2)} $currency" }
+pub fn round_cent(v: i64) -> i64 { std.i64.div_floor(v + 5000, 10000) * 10000 }
+pub fn quoted(s: str) -> str { std.json.encode(s) }
+pub fn filled(s: Option<str>) -> Option<str> { if s is .Some(x) && !biz.is_empty(x) { .Some(x.clone()) } else { .None } }
+
+pub fn either(a: Option<str>, b: Option<str>) -> Option<str> { if filled(a) is .Some(x) { .Some(x) } else { filled(b) } }
+
+pub fn currency_of(b: Book) -> str { std.text.lower(biz.trim(b.currency)) }
+
+/// A line on the debit side, or for an amount below zero on the credit side.
+pub fn line(currency: str, account: str, v: i64) -> EntryLine {
+    EntryLine { account_sid: account.clone(), debit: amount(currency, if v > 0 { v } else { 0 }), credit: amount(currency, if v < 0 { v } else { 0 }) }
+}
+pub fn net(l: EntryLine) -> i64 { biz.micro(l.debit) - biz.micro(l.credit) }
+pub fn size(l: EntryLine) -> i64 { biz.micro(l.debit) + biz.micro(l.credit) }
+/// What matches have settled of a line: all of it, or a part.
+pub fn settled(l: EntryLine) -> i64 {
+    if l.match_sid is .Some(_) { return size(l) }
+    let part = if l.matched is .Some(m) { biz.micro(m) } else { 0 }
+    if part < size(l) { part } else { size(l) }
+}
+
+// What a book has.
+
+pub fn book(sid: str) -> Book needs { sql.Db, store.Place } fails { rpcbin.Fault } { if known<Book>(sid)? is .Some(b) { b } else { fail biz.bad("book_sid: no Book $sid") } }
+pub fn entry(sid: str) -> JournalEntry needs { sql.Db, store.Place } fails { rpcbin.Fault } { if known<JournalEntry>(sid)? is .Some(e) { e } else { fail biz.bad("no JournalEntry $sid") } }
+pub fn year(sid: str) -> FiscalYear needs { sql.Db, store.Place } fails { rpcbin.Fault } { if known<FiscalYear>(sid)? is .Some(y) { y } else { fail biz.bad("no FiscalYear $sid") } }
+/// None also for a text that is no sid.
+pub fn known<T: store.Row + store.Obin>(sid: str) -> Option<T> needs { sql.Db, store.Place } fails { rpcbin.Fault } { if rpcbin.number_of(sid) is .None { .None } else { store.find<T>(sid)? } }
+
+pub fn accounts_of(book_sid: str) -> Vec<Account> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [a.clone() for a in store.all<Account>()? if a.book_sid == book_sid] }
+pub fn taxes_of(book_sid: str) -> Vec<TaxCode> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [t.clone() for t in store.all<TaxCode>()? if t.book_sid == book_sid] }
+pub fn journals_of(book_sid: str) -> Vec<Journal> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [j.clone() for j in store.all<Journal>()? if j.book_sid == book_sid] }
+pub fn years_of(book_sid: str) -> Vec<FiscalYear> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [y.clone() for y in store.all<FiscalYear>()? if y.book_sid == book_sid] }
+/// Drafts too.
+pub fn entries_of(book_sid: str) -> Vec<JournalEntry> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [e.clone() for e in store.all<JournalEntry>()? if e.book_sid == book_sid] }
+
+pub fn by_sid<T: store.Row + std.Clone>(rows: Vec<T>) -> Map<str, T> {
+    let out: Map<str, T> = Map.new()
+    for r in rows { let _ = out.insert(store.Row.sid(r), r.clone()) }
+    out
+}
+
+/// What is posted, by date and then number. A reversed entry and its mirror are both in it.
+pub fn ledger(book_sid: str) -> Vec<JournalEntry> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out = [e.clone() for e in entries_of(book_sid)? if e.status != .Draft]
+    out.sort_by() { a, b => if a.date.secs == b.date.secs { std.text.cmp(a.number, b.number) } else { a.date.secs.cmp(b.date.secs) } }
+    out
+}
+
+// Posting.
+
+/// All that is against posting an entry, and the year and the period it falls in. The entry that closes
+/// a year may go in a locked period.
+pub fn problems(e: JournalEntry, in_locked: bool) -> (Vec<str>, Option<(FiscalYear, Period)>) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let .Some(b) = known<Book>(e.book_sid)? else { return (["book_sid: no Book ${quoted(e.book_sid)}"], .None) }
+    let p: Vec<str> = []
+    let currency = currency_of(b)
+    if b.status == .Archived { p.push("the book is archived") }
+    if !is_currency(currency) { p.push("book currency ${quoted(b.currency)} is not an ocur asset code (lowercase, 1–5 letters/digits)") }
+    if known<Journal>(e.journal_sid)? is .Some(j) {
+        if j.book_sid != e.book_sid { p.push("journal_sid: the journal belongs to another book") } else if !j.active { p.push("journal ${j.code} is inactive") }
+    } else { p.push("journal_sid: no Journal ${quoted(e.journal_sid)}") }
+    if e.lines.len() < 2 { p.push("an entry needs at least two lines") }
+    let accounts = by_sid(accounts_of(e.book_sid)?)
+    let taxes = by_sid(taxes_of(e.book_sid)?)
+    let partners = [(x.sid ?? "").clone() for x in store.all<Partner>()? if x.book_sid == e.book_sid]
+    let (debit, credit): (i64, i64) = (0, 0)
+    for i in 0..e.lines.len() {
+        let l = e.lines[i].clone()
+        for x in line_problems(l, currency, accounts.lookup(l.account_sid)) { p.push("line $i: $x") }
+        if filled(l.partner_sid) is .Some(x) && !partners.contains(x) { p.push("line $i: partner_sid is not a partner of this book") }
+        if filled(l.tax_sid) is .Some(x) && !taxes.contains(x) { p.push("line $i: tax_sid is not a tax code of this book") }
+        debit += biz.micro(l.debit)
+        credit += biz.micro(l.credit)
+    }
+    if debit != credit { p.push("unbalanced: debit ${shown(debit, currency)} ≠ credit ${shown(credit, currency)}") } else if debit == 0 { p.push("the entry moves nothing") }
+    let at = calendar(e, in_locked, mut p)?
+    (p, at)
+}
+
+priv fn is_currency(s: str) -> bool {
+    if s.len() < 1 || s.len() > 5 { return false }
+    for i in 0..s.len() { let c = s.byte(i); if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { return false } }
+    true
+}
+
+priv fn line_problems(l: EntryLine, currency: str, account: Option<Account>) -> Vec<str> {
+    let p: Vec<str> = []
+    if (l.debit.1 > 0) == (l.credit.1 > 0) { p.push("exactly one of debit / credit must be non-zero") }
+    if l.debit.1 != 0 && l.debit.0 != currency { p.push("debit is in ${quoted(l.debit.0)}, the book is in ${quoted(currency)}") }
+    if l.credit.1 != 0 && l.credit.0 != currency { p.push("credit is in ${quoted(l.credit.0)}, the book is in ${quoted(currency)}") }
+    if account is .Some(a) {
+        if !a.postable { p.push("account ${a.code} is a group account") }
+        if !a.active { p.push("account ${a.code} is inactive") }
+        if filled(a.currency) is .Some(only) {
+            let has = if l.amount_currency is .Some(m) { m.0.clone() } else { "" }
+            if has != std.text.lower(biz.trim(only)) { p.push("account ${a.code} only takes $only lines (amount_currency + rate)") }
+        }
+    } else { p.push("account_sid is not an account of this book") }
+    if (l.amount_currency is .Some(_)) != (l.rate is .Some(_)) { p.push("amount_currency and rate go together") }
+    p
+}
+
+/// The year and the period of an entry; what is against them goes in `p`.
+priv fn calendar(e: JournalEntry, in_locked: bool, mut p: Vec<str>) -> Option<(FiscalYear, Period)> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let date = biz.day_of(e.date.secs)
+    for y in years_of(e.book_sid)? {
+        if date < y.start.secs || date > y.end.secs { continue }
+        if y.status == .Closed { p.push("fiscal year ${y.name} is closed") }
+        for x in y.periods {
+            if date < x.start.secs || date > x.end.secs { continue }
+            if x.status == .Locked && !in_locked { p.push("period ${x.name} is locked") }
+            return .Some((y.clone(), x.clone()))
+        }
+        p.push("no period of ${y.name} covers ${biz.ymd(date)}")
+        return .None
+    }
+    p.push("no fiscal year covers ${biz.ymd(date)}")
+    .None
+}
+
+/// Posts an entry: it gets its number and its period, and each line the boxes of the tax return it counts in.
+pub fn post(draft: JournalEntry, in_locked: bool) -> JournalEntry needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let e = draft.clone()
+    let (against, at) = problems(e, in_locked)?
+    if against.len() > 0 { fail biz.bad(std.text.join(against, "; ")) }
+    let .Some((y, period)) = at else { fail biz.bad("no period for the entry date") }
+    let taxes = by_sid(taxes_of(e.book_sid)?)
+    for i in 0..e.lines.len() { e.lines[i].grids = boxes(e.lines[i], taxes) }
+    let j = store.get<Journal>(e.journal_sid)?
+    if j.sequence_year != y.name { j.sequence_year = y.name.clone(); j.next_number = 1 }
+    let n = if j.next_number < 1 { 1 } else { j.next_number }
+    let digits = "$n"
+    while digits.len() < 4 { digits = "0$digits" }
+    e.number = "${j.prefix}${biz.date_of(y.start.secs).year}-$digits"
+    j.next_number = n + 1
+    let _ = store.set(j)?
+    e.date = biz.at(biz.day_of(e.date.secs))
+    e.period = period.name.clone()
+    e.status = .Posted
+    e.posted_at = .Some(biz.at(biz.now()))
+    e.posted_by = by()
+    store.put(e)?
+}
+
+/// Who a booking is written down as.
+pub fn by() -> str needs { rpcbin.Caller } { biz.caller_name() ?? "system" }
+
+priv fn boxes(l: EntryLine, taxes: Map<str, TaxCode>) -> Option<Vec<str>> {
+    let .Some(t) = taxes.lookup(l.tax_sid ?? "") else { return .None }
+    let out = if l.tax_base is .None { t.base_grids.clone() } else if is_reverse(l, t) { t.reverse_grids.clone() } else { t.tax_grids.clone() }
+    if out.len() == 0 { .None } else { .Some(out) }
+}
+/// Whether a line is what a buyer owes under reverse charge.
+pub fn is_reverse(l: EntryLine, t: TaxCode) -> bool { !biz.is_empty(t.reverse_account_sid) && l.account_sid == t.reverse_account_sid }
+
+/// Posts the mirror of an entry, and marks that one as reversed.
+pub fn reverse(sid: str, date: i64, reason: str) -> JournalEntry needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let was = entry(sid)?
+    if was.status != .Posted { fail biz.bad("only a posted entry can be reversed; ${was.number} is ${if was.status == .Draft { "Draft" } else { "Reversed" }}") }
+    let lines: Vec<EntryLine> = []
+    for l in was.lines {
+        let m = l.clone()
+        m.debit = l.credit.clone()
+        m.credit = l.debit.clone()
+        m.match_sid = .None
+        m.matched = .None
+        m.grids = .None
+        lines.push(m)
+    }
+    let mirror = post(JournalEntry {
+        book_sid: was.book_sid.clone(), journal_sid: was.journal_sid.clone(), date: biz.at(date), status: .Draft, source: .Reversal, source_sid: sid.clone(),
+        reference: was.number.clone(), description: "Reversal of ${was.number}: $reason", partner_sid: was.partner_sid.clone(), lines, reversal_of: sid.clone(),
+    }, false)?
+    was.status = .Reversed
+    was.reversed_by = (mirror.sid ?? "").clone()
+    let _ = store.set(was)?
+    mirror
+}
+
+// Balances.
+
+/// What one account had before a period, and its debit and credit in it.
+@derive(Copy)
+pub struct Balance { pub opening: i64 = 0, pub debit: i64 = 0, pub credit: i64 = 0 }
+pub fn Balance.closing(b: Balance) -> i64 { b.opening + b.debit - b.credit }
+
+/// By account. Without `since` all counts as movement.
+pub fn balances(entries: Vec<JournalEntry>, since: Option<i64>, until: i64, without_closing: bool) -> Map<str, Balance> {
+    let out: Map<str, Balance> = Map.new()
+    for e in entries {
+        if e.date.secs > until || (without_closing && e.source == .Closing) { continue }
+        let before = since is .Some(f) && e.date.secs < f
+        for l in e.lines {
+            let b = out.lookup(l.account_sid) ?? Balance {}
+            if before { b.opening += net(l) } else { b.debit += biz.micro(l.debit); b.credit += biz.micro(l.credit) }
+            let _ = out.insert(l.account_sid.clone(), b)
+        }
+    }
+    out
+}
+
+/// The accounts of these kinds that have a balance or a movement, by code.
+pub fn balance_rows(accounts: Vec<Account>, all: Map<str, Balance>, currency: str, kinds: Vec<AccountKind>, with_opening: bool) -> Vec<BalanceRow> {
+    let out: Vec<BalanceRow> = []
+    for a in accounts {
+        let .Some(b) = all.lookup(a.sid ?? "") else { continue }
+        if !with_opening { b.opening = 0 }
+        if !kinds.contains(a.kind) || (b.opening == 0 && b.debit == 0 && b.credit == 0) { continue }
+        out.push(BalanceRow {
+            account_sid: (a.sid ?? "").clone(), code: a.code.clone(), name: a.name.clone(), kind: a.kind, opening: signed(currency, b.opening),
+            debit: amount(currency, b.debit), credit: amount(currency, b.credit), closing: signed(currency, b.closing()),
+        })
+    }
+    out.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    out
+}

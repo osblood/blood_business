@@ -1,0 +1,133 @@
+/// The demo company: the rows of Rust's `data/`, and then its books (demo_books.blood). It only goes in an empty
+/// vault, for the rows come with sids of their own.
+namespace biz.system
+
+/// corpus.bin, in this program. `main` provides it.
+pub shareable extern service Corpus {
+    fn size() -> u64 = "demo_corpus_size"
+    fn copy(mut out: [u8]) = "demo_corpus_copy"
+}
+
+/// A row as Rust stores it.
+pub struct Seed {
+    kind: str,
+    sid: str,
+    row: Vec<u8>,
+}
+
+/// corpus.bin: kind, sid and row, each after its length in 4 bytes, the low one first.
+pub fn seeds() -> Vec<Seed> needs { Corpus } {
+    let all: Vec<u8> = Vec.filled(Corpus.size(), 0u8)
+    Corpus.copy(mut all)
+    let out: Vec<Seed> = []
+    let at: u64 = 0
+    while at < all.len() {
+        let kind = part(all, mut at)
+        let sid = part(all, mut at)
+        let row = part(all, mut at)
+        out.push(Seed { kind: words(kind), sid: words(sid), row })
+    }
+    out
+}
+priv fn words(b: Vec<u8>) -> str { std.text.from_utf8(b) ?? "" }
+priv fn part(all: Vec<u8>, mut at: u64) -> Vec<u8> {
+    let n = all[at].to_u64() + all[at + 1].to_u64() * 256 + all[at + 2].to_u64() * 65536
+    let from = at + 4
+    at = from + n
+    all[from..at].to_vec()
+}
+
+/// The rows of one type, made now.
+priv fn seed<T: store.Row + store.Obin>(all: Vec<Seed>, now: str) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let kind = store.Row.kind<T>()
+    let n: u64 = 0
+    for s in all {
+        if s.kind != kind { continue }
+        let x: T = store.row_of<T>(s.row) catch { rpcbin.Malformed { .. } => fail biz.internal("demo data: $kind ${s.sid} does not fit its type: make corpus.bin again") }
+        store.Row.stamp(mut x, s.sid, now, now)
+        store.put_row(store.Row.domain<T>(), store.Row.index_fields<T>(), kind, s.sid, store.row_bytes(x), store.Row.cells(x)) catch { e => fail store.broken(e) }
+        n += 1
+    }
+    n
+}
+
+priv fn load_demo() -> DemoLoadResult needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller, Corpus } fails { rpcbin.Fault } {
+    for k in counts()? {
+        if k.count > 0 { fail biz.bad("vault ${store.Place.vault()} already holds ${k.count} ${k.domain}.${k.kind} records; demo data goes into an empty vault only") }
+    }
+    let all = seeds()
+    let now = "${biz.now()}"
+    let n: u64 = 0
+    n += seed<biz.accounting.Book>(all, now)?
+    n += seed<biz.accounting.Account>(all, now)?
+    n += seed<biz.accounting.TaxCode>(all, now)?
+    n += seed<biz.accounting.FiscalYear>(all, now)?
+    n += seed<biz.accounting.Journal>(all, now)?
+    n += seed<biz.accounting.JournalEntry>(all, now)?
+    n += seed<biz.accounting.Partner>(all, now)?
+    n += seed<biz.accounting.Reconciliation>(all, now)?
+    n += seed<biz.accounting.BankAccount>(all, now)?
+    n += seed<biz.accounting.BankStatement>(all, now)?
+    n += seed<biz.accounting.FixedAsset>(all, now)?
+    n += seed<biz.accounting.TaxReturn>(all, now)?
+    n += seed<biz.business.Attachment>(all, now)?
+    n += seed<biz.business.ChangeRequest>(all, now)?
+    n += seed<biz.business.ProfService>(all, now)?
+    n += seed<biz.business.ServiceRequest>(all, now)?
+    n += seed<biz.business.ServiceBooking>(all, now)?
+    n += seed<biz.business.Sla>(all, now)?
+    n += seed<biz.business.ServiceAvailability>(all, now)?
+    n += seed<biz.calendar.Calendar>(all, now)?
+    n += seed<biz.calendar.Event>(all, now)?
+    n += seed<biz.calendar.Resource>(all, now)?
+    n += seed<biz.capital.Instrument>(all, now)?
+    n += seed<biz.capital.Contract>(all, now)?
+    n += seed<biz.capital.ContractVersion>(all, now)?
+    n += seed<biz.capital.Transaction>(all, now)?
+    n += seed<biz.capital.Currency>(all, now)?
+    n += seed<biz.capital.ExchangeRate>(all, now)?
+    n += seed<biz.commerce.CommerceProduct>(all, now)?
+    n += seed<biz.commerce.CommerceOrder>(all, now)?
+    n += seed<biz.contacts.Contact>(all, now)?
+    n += seed<biz.contacts.Group>(all, now)?
+    n += seed<biz.hub.ExternalLink>(all, now)?
+    n += seed<biz.hub.Segment>(all, now)?
+    n += seed<biz.crm.Company>(all, now)?
+    n += seed<biz.crm.Address>(all, now)?
+    n += seed<biz.crm.Person>(all, now)?
+    n += seed<biz.crm.Affiliation>(all, now)?
+    n += seed<biz.crm.Interaction>(all, now)?
+    n += seed<biz.crm.Lead>(all, now)?
+    n += seed<biz.crm.Activity>(all, now)?
+    n += seed<biz.crm.Quote>(all, now)?
+    n += seed<biz.crm.Campaign>(all, now)?
+    n += seed<biz.crm.SupportCase>(all, now)?
+    n += seed<biz.deals.Deal>(all, now)?
+    n += seed<biz.finance.Product>(all, now)?
+    n += seed<biz.finance.PnlEntry>(all, now)?
+    n += seed<biz.finance.RevenueProjection>(all, now)?
+    n += seed<biz.finance.Budget>(all, now)?
+    n += seed<biz.finance.Shareholder>(all, now)?
+    n += seed<biz.finance.ShareIssuance>(all, now)?
+    n += seed<biz.finance.Round>(all, now)?
+    n += seed<biz.finance.Valuation>(all, now)?
+    n += seed<biz.finance.Invoice>(all, now)?
+    n += seed<biz.hr.Employee>(all, now)?
+    n += seed<biz.hr.CompensationChange>(all, now)?
+    n += seed<biz.hr.Department>(all, now)?
+    n += seed<biz.hr.CostCenter>(all, now)?
+    n += seed<biz.hr.Opening>(all, now)?
+    n += seed<biz.hr.Candidate>(all, now)?
+    n += seed<biz.hr.TimeOff>(all, now)?
+    n += seed<biz.hr.ShareGrant>(all, now)?
+    n += seed<biz.hr.Office>(all, now)?
+    n += seed<biz.hr.PayRun>(all, now)?
+    n += seed<biz.hr.Payslip>(all, now)?
+    n += seed<biz.hr.ExpenseClaim>(all, now)?
+    n += seed<biz.notes.Notebook>(all, now)?
+    n += seed<biz.notes.Note>(all, now)?
+    if n != all.len() { fail biz.internal("demo data: ${all.len() - n} rows are of no known type: make corpus.bin again") }
+    // A step that the ledger refuses stops all of it, and nothing is kept: so there are no warnings to give.
+    let (book, entries) = biz.accounting.demo_books()?
+    DemoLoadResult { vault: store.Place.vault().to_u32(), counts: [k.clone() for k in counts()? if k.count > 0], book_sid: book, entries_posted: entries.to_u32() }
+}

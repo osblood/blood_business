@@ -1,0 +1,204 @@
+/// The books of the demo company, for 2026 up to its "today", 25 November: made with the same calls a person
+/// makes, so every number in them follows the rules of the ledger. Rust: `accounting_demo.rs`.
+namespace biz.accounting
+
+priv const YEAR: i64 = 1767225600 // 1 January 2026
+
+priv fn on(month: i64, day: i64) -> i64 { biz.months_later(YEAR, month - 1) + (day - 1) * 86400 }
+priv fn last_of(month: i64) -> i64 { biz.month_end(on(month, 1)) }
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+priv fn eur(units: f64) -> (str, u64) { ("eur", std.f64.round(units * 1000000.0).to_u64()) }
+
+/// The book, and the sids of its accounts and journals by their code.
+priv struct Demo {
+    book: str,
+    codes: Map<str, str>,
+    journals: Map<str, str>,
+}
+priv fn Demo.account(d: Demo, code: str) -> str fails { rpcbin.Fault } { if d.codes.lookup(code) is .Some(s) { s.clone() } else { fail biz.bad("demo data: no account $code") } }
+priv fn Demo.journal(d: Demo, code: str) -> str fails { rpcbin.Fault } { if d.journals.lookup(code) is .Some(s) { s.clone() } else { fail biz.bad("demo data: no journal $code") } }
+
+/// An entry by hand: account codes, with debit above zero.
+priv fn by_hand(d: Demo, journal: str, day: i64, text: str, reference: str, lines: Vec<(str, i64)>) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let all: Vec<EntryLine> = []
+    for (code, v) in lines { all.push(line("eur", d.account(code)?, v)) }
+    let e = store.put(JournalEntry {
+        book_sid: d.book.clone(), journal_sid: d.journal(journal)?, date: biz.at(day), description: text.clone(), reference: reference.clone(),
+        status: .Draft, source: .Manual, lines: all,
+    })?
+    let _ = post(e, false)?
+}
+
+priv struct Item {
+    text: str,
+    product: str = "",
+    quantity: f64 = 1.0,
+    price: f64,
+    account: str,
+}
+/// `paid`: the day, and the part; without a part all of it.
+priv struct Bill {
+    number: str,
+    kind: biz.finance.InvoiceKind,
+    company: str,
+    contract: str = "",
+    issued: i64,
+    due: i64,
+    tax: f64,
+    items: Vec<Item>,
+    paid: Option<i64> = .None,
+    part: Option<f64> = .None,
+}
+
+priv fn bill(d: Demo, b: Bill) -> str needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let subtotal: i64 = 0
+    let tax: i64 = 0
+    let lines: Vec<biz.finance.InvoiceLine> = []
+    for x in b.items {
+        let v = std.f64.round(x.quantity * x.price * 1000000.0).to_i64()
+        subtotal += v
+        tax += std.f64.round(v.to_f64() * b.tax / 100.0).to_i64()
+        lines.push(biz.finance.InvoiceLine {
+            product_sid: .Some(x.product.clone()), description: x.text.clone(), quantity: x.quantity, unit_price: eur(x.price), discount_pct: .Some(0.0),
+            tax_pct: .Some(b.tax), amount: amount("eur", v), account_sid: .Some(d.account(x.account)?),
+        })
+    }
+    // Hosting is for Engineering, any other cost for General & Admin; a sale has no cost centre.
+    let center = if b.kind != .Purchase { "" } else if b.items[0].account == "616000" { "0003" } else { "0001" }
+    let sid = store.sent(biz.finance.Invoice {
+        number: b.number.clone(), kind: b.kind, status: .Draft, company_sid: b.company.clone(), contract_sid: b.contract.clone(), cost_center_sid: center,
+        issue_date: biz.at(b.issued), due_date: biz.at(b.due), lines, subtotal: amount("eur", subtotal), tax: amount("eur", tax),
+        total: amount("eur", subtotal + tax), paid: amount("eur", 0),
+    })?
+    let _ = invoice_post(biz.finance.InvoicePostReq { sid: sid.clone(), book_sid: d.book.clone() })?
+    if b.paid is .Some(day) {
+        let v = if b.part is .Some(p) { eur(p) } else { amount("eur", subtotal + tax) }
+        let _ = invoice_payment_record(biz.finance.InvoicePaymentReq { sid: sid.clone(), amount: v, date: biz.at(day), reference: "PAY-${b.number}" })?
+    }
+    sid
+}
+
+/// One month: drafted from the employees, the withholding tax and the social security put on each payslip,
+/// approved, and paid. What is owed for it goes to the State on the 15th of the next month.
+priv fn payroll(d: Demo, month: i64) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let run = biz.hr.draft_run(biz.hr.PayRunDraftReq { period_start: biz.at(on(month, 1)), period_end: biz.at(last_of(month)), pay_date: biz.at(on(month, 25)), book_sid: d.book.clone(), currency: "eur" })?
+    let run_sid = (run.sid ?? "").clone()
+    let tax: i64 = 0
+    let social: i64 = 0
+    let ours: i64 = 0
+    for slip in store.all<biz.hr.Payslip>()? {
+        if slip.pay_run_sid != run_sid { continue }
+        let base: i64 = 0
+        for l in slip.lines { if l.kind == .Earning { base += biz.micro(l.amount) } }
+        let a = std.f64.round(base.to_f64() * 27.0 / 100.0).to_i64()
+        let b = std.f64.round(base.to_f64() * 13.07 / 100.0).to_i64()
+        let c = std.f64.round(base.to_f64() * 25.0 / 100.0).to_i64()
+        tax += a
+        social += b
+        ours += c
+        let next = slip.clone()
+        next.lines.push(biz.hr.PayslipLine { kind: .Deduction, label: "Withholding tax", amount: amount("eur", a) })
+        next.lines.push(biz.hr.PayslipLine { kind: .Deduction, label: "Employee social security", amount: amount("eur", b) })
+        next.lines.push(biz.hr.PayslipLine { kind: .EmployerContribution, label: "Employer social security", amount: amount("eur", c) })
+        let _ = store.sent(next)?
+    }
+    let _ = biz.hr.approve_run(run_sid)?
+    let _ = biz.hr.pay_run(run_sid)?
+    let of = "2026-${two(month)}"
+    by_hand(d, "BNK1", on(month + 1, 15), "Withholding tax $of to the tax office", "BV-$of", [("453000", tax), ("550000", 0 - tax)])?
+    by_hand(d, "BNK1", on(month + 1, 15), "Social security $of to RSZ/ONSS", "RSZ-$of", [("453000", social), ("454000", ours), ("550000", 0 - social - ours)])?
+}
+
+/// The VAT of a quarter: worked out, filed, and settled through the bank.
+priv fn vat(d: Demo, quarter: i64) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let first = (quarter - 1) * 3 + 1
+    let sid = store.sent(TaxReturn {
+        book_sid: d.book.clone(), kind: .Vat, period_start: biz.at(on(first, 1)), period_end: biz.at(last_of(first + 2)), payable: signed("eur", 0),
+        status: .Draft, reference: "VAT-2026-Q$quarter",
+    })?
+    let r = compute_return(sid)?
+    r.status = .Filed
+    r.filed_date = .Some(biz.at(on(first + 3, 18)))
+    let _ = store.sent(r)?
+    let _ = settle_return(TaxSettleReq { sid, date: biz.at(on(first + 3, 20)), pay: true })?
+}
+
+/// What the bank charged and paid in November.
+priv fn november(d: Demo, bank: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let before: i64 = 0
+    for r in trial_balance(ReportReq { book_sid: d.book.clone(), to: biz.at(on(11, 24)) })? { if r.code == "550000" { before = value(r.closing) } }
+    let fees: i64 = -45300000
+    let interest: i64 = 312400000
+    let sid = store.sent(BankStatement {
+        book_sid: d.book.clone(), bank_account_sid: bank.clone(), number: "2026-011", date: biz.at(on(11, 25)), start_balance: signed("eur", before),
+        end_balance: signed("eur", before + fees + interest), source: .Manual, status: .Open,
+        lines: [
+            BankLine { date: biz.at(on(11, 24)), amount: signed("eur", fees), counterparty: .Some("KBC Bank"), communication: .Some("Account fees November"), bank_reference: .Some("KBC-2026-11-FEES"), account_sid: .Some(d.account("657000")?) },
+            BankLine { date: biz.at(on(11, 25)), amount: signed("eur", interest), counterparty: .Some("KBC Bank"), communication: .Some("Interest on savings sweep"), bank_reference: .Some("KBC-2026-11-INT"), account_sid: .Some(d.account("750000")?) },
+        ],
+    })?
+    let _ = post_statement(sid)?
+}
+
+priv fn sales(d: Demo) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let robots = "Robot Lease, 10 units x 3 months"
+    let _ = bill(d, Bill { number: "INV-2026-0001", kind: .Sales, company: "0006", contract: "0004", issued: on(1, 20), due: on(2, 19), tax: 0.0, paid: .Some(on(2, 18)), items: [
+        Item { text: "Deployment & Commissioning", product: "0003", price: 12000.0, account: "705000" },
+        Item { text: "Robot Lease, 6 units x 1 month", product: "0002", quantity: 6.0, price: 1450.0, account: "700000" },
+    ] })?
+    let _ = bill(d, Bill { number: "INV-2026-0002", kind: .Sales, company: "0006", contract: "0004", issued: on(3, 31), due: on(4, 30), tax: 0.0, paid: .Some(on(4, 28)), items: [Item { text: "Pilot services, milestone 2", product: "0003", price: 21000.0, account: "705000" }] })?
+    let _ = bill(d, Bill { number: "INV-2026-0003", kind: .Sales, company: "0005", issued: on(5, 15), due: on(6, 14), tax: 21.0, paid: .Some(on(6, 12)), items: [Item { text: robots.clone(), product: "0002", quantity: 30.0, price: 1450.0, account: "700000" }] })?
+    let _ = bill(d, Bill { number: "INV-2026-0004", kind: .Sales, company: "0002", contract: "0002", issued: on(7, 1), due: on(7, 31), tax: 0.0, paid: .Some(on(7, 30)), items: [Item { text: "Data partnership, Q3 2026", price: 24000.0, account: "705000" }] })?
+    let _ = bill(d, Bill { number: "INV-2026-0005", kind: .Sales, company: "0005", issued: on(8, 14), due: on(9, 13), tax: 21.0, paid: .Some(on(9, 10)), part: .Some(20000.0), items: [Item { text: robots, product: "0002", quantity: 30.0, price: 1450.0, account: "700000" }] })?
+    let late = bill(d, Bill { number: "INV-2026-0006", kind: .Sales, company: "0007", issued: on(9, 15), due: on(10, 15), tax: 0.0, items: [Item { text: "Reseller starter kit, 2 demo units", quantity: 2.0, price: 18000.0, account: "700000" }] })?
+    let x = store.get<biz.finance.Invoice>(late)?
+    x.status = .Overdue
+    let _ = store.set(x)?
+    // Two invoices of November that the demo data has already: booked, and not yet paid.
+    for sid in ["0001", "0002"] { let _ = invoice_post(biz.finance.InvoicePostReq { sid: sid.clone(), book_sid: d.book.clone() })? }
+}
+
+/// Gives the sid of the book, and how many entries are in it.
+pub fn demo_books() -> (str, u64) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let sid = store.sent(Book {
+        name: "Acme Robotics NV", legal_name: "Acme Robotics NV", company_sid: "0001", country: "BE", framework: .BeGaap, currency: "eur",
+        registration_no: .Some("0712.345.678"), vat_number: .Some("BE0712345678"), tax_filing: .Quarterly, fy_start_month: 1, accounts: BookAccounts {},
+        status: .Active, notes: .Some("Demo company books (Settings → Populate demo data)."),
+    })?
+    let _ = set_up(sid, .BePcmn)?
+    let year = open_year(FiscalYearOpenReq { book_sid: sid.clone(), name: "FY2026", start: biz.at(YEAR), months: 12 })?
+    let codes: Map<str, str> = Map.new()
+    for a in accounts_of(sid)? { let _ = codes.insert(a.code.clone(), (a.sid ?? "").clone()) }
+    let journals: Map<str, str> = Map.new()
+    for j in journals_of(sid)? { let _ = journals.insert(j.code.clone(), (j.sid ?? "").clone()) }
+    let d = Demo { book: sid.clone(), codes, journals }
+    let bank = store.sent(BankAccount {
+        book_sid: sid.clone(), name: "KBC current account", bank_name: "KBC Bank", iban: .Some("BE68539007547034"), bic: .Some("KREDBEBB"), currency: "eur",
+        account_sid: d.account("550000")?, journal_sid: d.journal("BNK1")?, active: true,
+    })?
+    // What 2025 left: cash, the robots after half a year, and the loss carried forward.
+    by_hand(d, "OUV", on(1, 1), "Opening balances FY2026", "OPEN-2026", [("550000", 412000000000), ("230000", 60000000000), ("230900", -6000000000), ("141000", 234000000000), ("100000", -700000000000)])?
+    let bought = biz.at(biz.months_later(YEAR, -6))
+    let _ = store.sent(FixedAsset {
+        book_sid: sid.clone(), code: "FA-2025-001", name: "Demo robot fleet (4 units)", category: "machinery", acquisition_date: bought, in_service_date: bought,
+        cost: eur(60000.0), salvage: eur(0.0), method: .StraightLine, life_months: 60, asset_account_sid: d.account("230000")?,
+        accum_account_sid: d.account("230900")?, expense_account_sid: d.account("630000")?, journal_sid: d.journal("OD")?, depreciated: eur(6000.0),
+        depreciated_until: .Some(biz.at(YEAR - 86400)), status: .Active, notes: .Some("Field-test and demo units."),
+    })?
+    by_hand(d, "BNK1", on(1, 15), "Series A capital increase (Round 0001)", "SHA-2026-01", [("550000", 2000000000000), ("100000", -2000000000000)])?
+    for m in 1i64..12 {
+        let _ = bill(d, Bill { number: "HH-2026-${two(m)}", kind: .Purchase, company: "0011", issued: on(m, 1), due: on(m, 5), tax: 21.0, paid: .Some(on(m, 5)), items: [Item { text: "Office rent, Rue de la Loi 42", price: 6500.0, account: "610000" }] })?
+        let _ = bill(d, Bill { number: "SC-2026-${two(m)}", kind: .Purchase, company: "0012", issued: on(m, 1), due: on(m, 5), tax: 21.0, paid: .Some(on(m, 5)), items: [Item { text: "Cloud hosting and fleet telemetry", price: 3200.0, account: "616000" }] })?
+    }
+    let legal: Vec<(str, i64, i64, f64)> = [("SL-2026-011", on(1, 31), on(2, 20), 4500.0), ("SL-2026-047", on(6, 30), on(7, 21), 3800.0), ("SL-2026-082", on(10, 31), on(11, 20), 2950.0)]
+    for (number, issued, paid, price) in legal {
+        let _ = bill(d, Bill { number: number.clone(), kind: .Purchase, company: "0008", contract: "0005", issued, due: paid, tax: 21.0, paid: .Some(paid), items: [Item { text: "Legal counsel (engagement letter)", price, account: "613000" }] })?
+    }
+    sales(d)?
+    for m in 1i64..11 { payroll(d, m)? }
+    let _ = depreciate(sid, on(10, 31))?
+    for q in 1i64..4 { vat(d, q)? }
+    november(d, bank)?
+    for m in 1i64..10 { let _ = set_period(PeriodReq { fiscal_year_sid: (year.sid ?? "").clone(), period: "2026-${two(m)}" }, .Locked)? }
+    (sid, ledger(sid)?.len())
+}

@@ -1,0 +1,390 @@
+/// Calendars as text, RFC 5545: events out, and events in.
+namespace biz.calendar
+
+// Out.
+
+priv fn ics_text(s: str) -> str {
+    let out = std.text.replace(s, "\\", "\\\\")
+    for (sign, written) in [(";", "\\;"), (",", "\\,"), ("\r\n", "\\n"), ("\n", "\\n")] { out = std.text.replace(out, sign, written) }
+    out
+}
+
+/// A line of at most 75 bytes; what is left goes on in the next one, behind a blank.
+priv fn ics_line(mut out: str, line: str) {
+    let width: u64 = 0
+    for c in line.chars() {
+        let size: u64 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if width + size > 75 { out.push("\r\n "); width = 1 }
+        out.push_scalar(c)
+        width += size
+    }
+    out.push("\r\n")
+}
+
+/// The day only, or the moment in UTC. Nothing for a year that no calendar has.
+priv fn ics_time(secs: i64, day_only: bool) -> str {
+    if !is_a_time(secs) { return "" }
+    let n = now_of(secs)
+    let day = "${year_text(n.year)}${two(n.month)}${two(n.day)}"
+    if day_only { day } else { "${day}T${two(n.hour)}${two(n.minute)}${two(n.second)}Z" }
+}
+
+priv fn ics_when(name: str, secs: i64, all_day: bool) -> str { "$name${if all_day { ";VALUE=DATE" } else { "" }}:${ics_time(secs, all_day)}" }
+
+/// What an event is called in other calendars.
+priv fn uid_of(e: Event) -> str { if e.uid is .Some(uid) { uid.clone() } else { "${e.sid ?? ""}@hero_business" } }
+
+/// `RRULE:` in front of a rule may be left out, or be there more than once.
+priv fn bare_rule(rule: str) -> str {
+    let out = biz.trim(rule)
+    while out.starts_with("RRULE:") { out = out[6..].clone() }
+    out
+}
+
+/// `series`: the uid of the series that this event changes one time of.
+priv fn ics_event(mut out: str, e: Event, series: Option<str>, now: i64) {
+    ics_line(mut out, "BEGIN:VEVENT")
+    ics_line(mut out, "UID:${ics_text(series ?? uid_of(e))}")
+    ics_line(mut out, "DTSTAMP:${ics_time(now, false)}")
+    ics_line(mut out, ics_when("DTSTART", e.start_time.secs, e.is_all_day))
+    ics_line(mut out, ics_when("DTEND", e.end_time.secs, e.is_all_day))
+    if e.recurrence_id is .Some(at) { ics_line(mut out, ics_when("RECURRENCE-ID", at.secs, e.is_all_day)) }
+    if e.rrule is .Some(rule) { ics_line(mut out, "RRULE:${bare_rule(rule)}") }
+    for at in e.exdates { ics_line(mut out, ics_when("EXDATE", at.secs, e.is_all_day)) }
+    ics_line(mut out, "SUMMARY:${ics_text(e.title)}")
+    if e.description is .Some(d) { ics_line(mut out, "DESCRIPTION:${ics_text(d)}") }
+    if e.locations.len() > 0 { ics_line(mut out, "LOCATION:${ics_text(e.locations[0].name)}") }
+    for l in e.locations { if l.url is .Some(url) { ics_line(mut out, "URL:$url"); break } }
+    ics_line(mut out, "STATUS:${match e.status { .Cancelled => "CANCELLED", .Draft => "TENTATIVE", _ => "CONFIRMED" }}")
+    ics_line(mut out, "TRANSP:${match e.transparency { .Free => "TRANSPARENT", .Busy => "OPAQUE" }}")
+    if e.tags.len() > 0 { ics_line(mut out, "CATEGORIES:${std.text.join([ics_text(t) for t in e.tags], ",")}") }
+    for a in e.attendees {
+        let email = a.email ?? ""
+        if email == "" { continue }
+        let name = if a.name is .Some(n) { ";CN=\"${std.text.replace(n, "\"", "'")}\"" } else { "" }
+        let answer = match a.status { .Pending => "NEEDS-ACTION", .Accepted => "ACCEPTED", .Declined => "DECLINED", .Tentative => "TENTATIVE" }
+        ics_line(mut out, "ATTENDEE$name;ROLE=${if a.required { "REQ" } else { "OPT" }}-PARTICIPANT;PARTSTAT=$answer:mailto:$email")
+    }
+    for r in e.reminders {
+        ics_line(mut out, "BEGIN:VALARM")
+        ics_line(mut out, "ACTION:${match r.method { .Email => "EMAIL", .Notification => "DISPLAY" }}")
+        ics_line(mut out, "TRIGGER:-PT${r.before_minutes}M")
+        ics_line(mut out, "DESCRIPTION:${ics_text(e.title)}")
+        ics_line(mut out, "END:VALARM")
+    }
+    ics_line(mut out, "END:VEVENT")
+}
+
+pub fn ics_of(c: Calendar, events: Vec<Event>, now: i64) -> str {
+    let uids: Map<str, str> = Map.new()
+    for e in events { uids.insert((e.sid ?? "").clone(), uid_of(e)) }
+    let out = ""
+    for line in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//hero_business//calendar//EN", "CALSCALE:GREGORIAN"] { ics_line(mut out, line) }
+    ics_line(mut out, "X-WR-CALNAME:${ics_text(c.name)}")
+    if c.timezone is .Some(zone) { ics_line(mut out, "X-WR-TIMEZONE:$zone") }
+    for e in events { ics_event(mut out, e, uids.lookup(e.recurrence_parent_sid), now) }
+    ics_line(mut out, "END:VCALENDAR")
+    out
+}
+
+// In: first the text as parts with lines.
+
+struct Line { name: str, value: str, params: Vec<(str, Option<str>)> }
+struct Part { name: str, lines: Vec<Line> = [], parts: Vec<Part> = [] }
+
+/// Where the text is wrong, from the inside out. `is_end`: not a part at all, or one that does not go on.
+struct Wrong { places: Vec<(u64, str)>, is_end: bool = false }
+
+/// `last_crlf`: where the last `\r\n` is, 0 when there is none.
+struct Reader { text: str, at: u64 = 0, last_crlf: u64 }
+
+priv fn Reader.peek(r: Reader, at: u64) -> u8 { if at < r.text.len() { std.text.byte(r.text, at) } else { 0 } }
+
+/// Whether this word is here, in any case.
+priv fn Reader.sees(r: Reader, word: str) -> bool {
+    for i in 0..word.len() { if std.text.ascii_upper(r.peek(r.at + i)) != std.text.byte(word, i) { return false } }
+    true
+}
+
+priv fn Reader.skip_end(mut r: Reader) -> bool {
+    if r.peek(r.at) == '\n' { r.at += 1; return true }
+    if r.peek(r.at) == '\r' && r.peek(r.at + 1) == '\n' { r.at += 2; return true }
+    false
+}
+
+priv fn Reader.skip_ends(mut r: Reader) { while r.skip_end() { () } }
+
+/// Up to the first of `stops`, or to the end.
+priv fn Reader.until(mut r: Reader, stops: str) -> str {
+    let from = r.at
+    while r.at < r.text.len() && !stops.contains(std.text.from_scalar(r.peek(r.at).to_u32())) { r.at += 1 }
+    r.text[from..r.at].clone()
+}
+
+priv fn Reader.name(mut r: Reader) -> str {
+    let out = ""
+    for c in r.text[r.at..].chars() {
+        if c != '.' && c != ',' && c != '/' && c != '_' && c != '-' && !std.text.is_alphanumeric(std.text.Char(c)) { break }
+        out.push_scalar(c)
+    }
+    r.at += out.len()
+    out
+}
+
+/// `"a"`, or `"a","b"`, which stays as it is written.
+priv fn Reader.quoted(mut r: Reader) -> Option<str> {
+    let (from, count): (u64, u64) = (r.at, 0)
+    let first = ""
+    loop {
+        let back = r.at
+        if count > 0 && r.peek(r.at) == ',' { r.at += 1 }
+        if r.peek(r.at) != '"' || (count > 0 && r.at == back) { r.at = back; break }
+        r.at += 1
+        let inside = r.until("\"")
+        if inside == "" || r.at == r.text.len() { r.at = back; break }
+        r.at += 1
+        if count == 0 { first = inside }
+        count += 1
+    }
+    if count == 0 { .None } else if count == 1 { .Some(first) } else { .Some(r.text[from..r.at].clone()) }
+}
+
+priv fn Reader.params(mut r: Reader) -> Vec<(str, Option<str>)> {
+    let out: Vec<(str, Option<str>)> = []
+    while r.peek(r.at) == ';' {
+        r.at += 1
+        while r.peek(r.at) == ' ' || r.peek(r.at) == '\t' { r.at += 1 }
+        let name = r.name()
+        let value: Option<str> = .None
+        if r.peek(r.at) == '=' {
+            r.at += 1
+            value = r.quoted()
+            if value is .None { let plain = r.until(";:"); if plain != "" { value = .Some(plain) } }
+        }
+        out.push((name, value))
+    }
+    out
+}
+
+/// One line. What is no `NAME:value` is a name without a value, as far as it goes.
+priv fn Reader.line(mut r: Reader) -> Line fails { Wrong } {
+    let from = r.at
+    while r.at < r.text.len() && std.text.is_ascii_space(r.peek(r.at)) { r.at += 1 }
+    for (word, size) in [("BEGIN", 5u64), ("END", 3)] {
+        let next = r.peek(r.at + size)
+        if r.sees(word) && (next == ':' || next == ';' || r.at + size == r.text.len()) {
+            fail Wrong { places: [(r.at, "Satisfy"), (from, "property cannot be END or BEGIN"), (from, "property")] }
+        }
+    }
+    let name = r.name()
+    let params = r.params()
+    if r.peek(r.at) != ':' {
+        r.at = from
+        let l = Line { name: r.name(), value: "", params: [] }
+        let _ = r.skip_end()
+        return l
+    }
+    r.at += 1
+    let start = r.at
+    // Lines end as the text does from here on: in `\r\n` as long as there is one.
+    r.at = if start <= r.last_crlf { std.text.find_from(r.text, "\r\n", start) ?? r.last_crlf } else { std.text.find_from(r.text, "\n", start) ?? r.text.len() }
+    let value = r.text[start..r.at].clone()
+    let _ = r.skip_end()
+    if is_text(name, params) { value = unescaped(value) }
+    Line { name, value, params }
+}
+
+priv fn is_text(name: str, params: Vec<(str, Option<str>)>) -> bool {
+    let lists: Vec<str> = ["CATEGORIES", "RESOURCES"]
+    if lists.contains(std.text.ascii_upper_str(name)) { return false }
+    let others: Vec<str> = ["BINARY", "BOOLEAN", "CAL-ADDRESS", "DATE", "DATE-TIME", "DURATION", "FLOAT", "INTEGER", "PERIOD", "RECUR", "TIME", "URI", "UTC-OFFSET"]
+    for (key, value) in params {
+        if key != "VALUE" { continue }
+        if value == .Some("TEXT") { return true }
+        if others.contains(value ?? "") { return false }
+        break
+    }
+    let texts: Vec<str> = ["UID", "SUMMARY", "DESCRIPTION", "LOCATION", "STATUS", "TRANSP"]
+    texts.contains(name)
+}
+
+priv fn unescaped(s: str) -> str {
+    let out = ""
+    let escape = false
+    for c in s.chars() {
+        if !escape { if c == '\\' { escape = true } else { out.push_scalar(c) }; continue }
+        escape = false
+        if c == 'n' || c == 'N' { out.push("\n"); continue }
+        if c != '\\' && c != ',' && c != ';' && c != ':' { out.push("\\") }
+        out.push_scalar(c)
+    }
+    if escape { out.push("\\") }
+    out
+}
+
+/// `BEGIN:NAME`, its lines and the parts in it, `END:NAME`.
+priv fn Reader.part(mut r: Reader) -> Part fails { Wrong } {
+    r.skip_ends()
+    if !r.sees("BEGIN:") { fail Wrong { places: [(r.at, "Tag")], is_end: true } }
+    r.at += 6
+    let p = Part { name: r.name() }
+    r.skip_ends()
+    loop {
+        let from = r.at
+        r.skip_ends()
+        if r.sees("END:") {
+            r.at += 4
+            if !std.text.matches_at(r.text, r.at, p.name) { fail Wrong { places: [(r.at, "Tag"), (r.at, "mismatching end")] } }
+            r.at += p.name.len()
+            r.skip_ends()
+            return p
+        }
+        let here = r.at
+        try {
+            if r.sees("BEGIN:") {
+                try { p.parts.push(r.part()?) } catch {
+                    // A part that does not go on is read as a line, which it cannot be.
+                    Wrong { places, is_end } => if is_end { r.at = here; let _ = r.line()? } else { fail Wrong { places } },
+                }
+            } else { p.lines.push(r.line()?) }
+        } catch {
+            Wrong { places, .. } => { let all = places.clone(); all.push((from, "component")); fail Wrong { places: all } },
+        }
+        r.skip_ends()
+        if r.at == from { fail Wrong { places: [(from, "Many0")], is_end: true } }
+    }
+}
+
+/// The places as the lines of the text, with a mark under each.
+priv fn shown(text: str, places: Vec<(u64, str)>) -> str {
+    let out = "ics: error: "
+    for i in 0..places.len() {
+        let (at, what) = (places[i].0, places[i].1.clone())
+        if text == "" { out.push("$i: in $what, got empty input\n\n"); continue }
+        let start = at
+        while start > 0 && std.text.byte(text, start - 1) != '\n' { start -= 1 }
+        let end = at
+        while end < text.len() && std.text.byte(text, end) != '\n' { end += 1 }
+        let line = biz.trim_wide(text[start..end].clone(), false)
+        out.push("$i: at line ${std.text.count(text[0..at].clone(), "\n") + 1}, in $what:\n$line\n${std.text.repeat(" ", at - start)}^\n\n")
+    }
+    out
+}
+
+/// The events of a text: those in the calendar, or the one that the text is.
+priv fn parts_of(ics: str) -> Vec<Part> fails { rpcbin.Fault } {
+    let text = ics.clone()
+    for fold in ["\r\n ", "\n ", "\r\n\t", "\n\t"] { text = std.text.replace(text, fold, "") }
+    let r = Reader { text: text.clone(), last_crlf: std.text.rfind(text, "\r\n") ?? 0 }
+    let all = try {
+        let root = r.part()?
+        if r.at < text.len() { fail Wrong { places: [(r.at, "Eof")], is_end: true } }
+        if root.name != "VCALENDAR" { root = Part { name: "", parts: [root.clone()] } }
+        root.parts
+    } catch {
+        Wrong { places, is_end } => { let all = places.clone(); if is_end { all.push((0, "Many1")) }; fail biz.bad(shown(text, all)) },
+    }
+    [p.clone() for p in all if p.name == "VEVENT"]
+}
+
+// Then the parts as events.
+
+struct Unreadable { why: str }
+
+/// The next number of a time, of at most `width` digits.
+priv fn digits_at(s: str, mut at: u64, width: u64, least: i64, most: i64) -> i64 fails { Unreadable } {
+    while at < s.len() && std.text.is_ascii_space(std.text.byte(s, at)) { at += 1 }
+    if at == s.len() { fail Unreadable { why: "premature end of input" } }
+    let (n, from): (i64, u64) = (0, at)
+    while at < s.len() && at - from < width && std.text.is_ascii_digit(std.text.byte(s, at)) { n = n * 10 + (std.text.byte(s, at) - '0').to_i64(); at += 1 }
+    if at == from { fail Unreadable { why: "input contains invalid characters" } }
+    if n < least || n > most { fail Unreadable { why: "input is out of range" } }
+    n
+}
+
+/// `20260701`, or `20260701T090000`, as the seconds that a clock in UTC would mean.
+priv fn clock_time(s: str, timed: bool) -> i64 fails { Unreadable } {
+    let at: u64 = 0
+    let year = digits_at(s, mut at, 4, 0, 9999)?
+    let month = digits_at(s, mut at, 2, 1, 12)?
+    let day = digits_at(s, mut at, 2, 1, 31)?
+    let second: i64 = 0
+    if timed {
+        if at == s.len() { fail Unreadable { why: "premature end of input" } }
+        if std.text.byte(s, at) != 'T' { fail Unreadable { why: "input contains invalid characters" } }
+        at += 1
+        second = digits_at(s, mut at, 2, 0, 23)? * 3600
+        second += digits_at(s, mut at, 2, 0, 59)? * 60
+        // The second that is put in now and then has no number of its own.
+        let last = digits_at(s, mut at, 2, 0, 60)?
+        second += if last == 60 { 59 } else { last }
+    }
+    if at < s.len() { fail Unreadable { why: "trailing input" } }
+    if day > month_length(year, month) { fail Unreadable { why: "input is out of range" } }
+    day_number(year, month, day) * biz.DAY + second
+}
+
+priv fn Part.find(p: Part, name: str) -> Option<Line> { for l in p.lines { if l.name == name { return .Some(l.clone()) } }; .None }
+priv fn Part.text(p: Part, name: str) -> Option<str> { if p.find(name) is .Some(l) { .Some(unescaped(l.value)) } else { .None } }
+priv fn Line.param(l: Line, name: str) -> Option<str> { for (key, value) in l.params { if std.text.eq_ignore_ascii_case(key, name) { return value.clone() } }; .None }
+
+/// The moment, and whether it is a whole day. A time without a zone is on the clock of the calendar.
+priv fn Line.time(l: Line, value: str, zone: Option<str>) -> (i64, bool) fails { rpcbin.Fault } {
+    let raw = biz.trim(value)
+    try {
+        if std.text.eq_ignore_ascii_case(l.param("VALUE") ?? "", "DATE") || raw.len() == 8 { return (clock_time(raw, false)?, true) }
+        if raw.ends_with("Z") { return (clock_time(raw[0..raw.len() - 1].clone(), true)?, false) }
+        let local = clock_time(raw, true)?
+        let named: Option<str> = if l.param("TZID") is .Some(n) { .Some(n) } else { zone.clone() }
+        let .Some(name) = named else { return (local, false) }
+        let .Some(z) = zone_of(std.text.trim_matches(name, "\"")) else { fail biz.bad("ics: unknown TZID `$name`") }
+        let (times, secs) = z.when(local)
+        if times == 0 { fail biz.bad("ics: $raw does not exist in $name") }
+        (secs, false)
+    } catch { Unreadable { why } => fail biz.bad("ics: $raw: $why"), _ => ? }
+}
+
+priv fn attendee_of(l: Line) -> Option<Attendee> {
+    let email = biz.trim(l.value)
+    if email.starts_with("mailto:") || email.starts_with("MAILTO:") { email = email[7..].clone() }
+    if email == "" { return .None }
+    let status: AttendanceStatus = match std.text.trim_matches(l.param("PARTSTAT") ?? "", "\"") { "ACCEPTED" => .Accepted, "DECLINED" => .Declined, "TENTATIVE" => .Tentative, _ => .Pending }
+    let name: Option<str> = if l.param("CN") is .Some(n) { .Some(std.text.trim_matches(n, "\"")) } else { .None }
+    .Some(Attendee { name, email: .Some(email), status, required: std.text.trim_matches(l.param("ROLE") ?? "", "\"") != "OPT-PARTICIPANT" })
+}
+
+priv fn places_of(p: Part) -> Vec<EventLocation> {
+    let (url, name) = (p.text("URL"), p.text("LOCATION") ?? "")
+    if name != "" { return [EventLocation { name, cat: if url is .Some(_) { .Hybrid } else { .Physical }, url }] }
+    if url is .Some(_) { [EventLocation { name: "Online", cat: .Online, url }] } else { [] }
+}
+
+priv fn event_of(p: Part, calendar_sid: str, zone: Option<str>) -> Event fails { rpcbin.Fault } {
+    let .Some(uid) = p.text("UID") else { fail biz.bad("ics: a VEVENT without UID") }
+    let .Some(start) = p.find("DTSTART") else { fail biz.bad("ics: $uid: no DTSTART") }
+    let (from, all_day) = start.time(start.value, zone)?
+    let to = if p.find("DTEND") is .Some(l) { l.time(l.value, zone)?.0 } else if all_day { from + biz.DAY } else { from }
+    let changes: Option<rpcbin.Time> = if p.find("RECURRENCE-ID") is .Some(l) { .Some(biz.at(l.time(l.value, zone)?.0)) } else { .None }
+    let exdates: Vec<rpcbin.Time> = []
+    for l in p.lines { if l.name == "EXDATE" { for v in l.value.split(",") { exdates.push(biz.at(l.time(v, zone)?.0)) } } }
+    let attendees: Vec<Attendee> = []
+    for l in p.lines { if l.name == "ATTENDEE" && attendee_of(l) is .Some(a) { attendees.push(a) } }
+    let description = p.text("DESCRIPTION")
+    Event {
+        title: p.text("SUMMARY") ?? "(untitled)",
+        description: if description == .Some("") { .None } else { description },
+        tags: [biz.trim(t) for t in (p.text("CATEGORIES") ?? "").split(",") if biz.trim(t) != ""],
+        start_time: biz.at(from), end_time: biz.at(to), is_all_day: all_day,
+        rrule: if changes is .Some(_) { .None } else { p.text("RRULE") },
+        exdates, recurrence_id: changes, uid: .Some(uid), calendar_sid: calendar_sid.clone(),
+        status: match p.text("STATUS") ?? "" { "CANCELLED" => .Cancelled, "TENTATIVE" => .Draft, _ => .Published },
+        priority: .Normal,
+        transparency: if p.text("TRANSP") == .Some("TRANSPARENT") { .Free } else { .Busy },
+        public: true, attendees, locations: places_of(p),
+    }
+}
+
+/// The events of a calendar text. `zone`: the one of the calendar that they go to.
+pub fn events_of(ics: str, calendar_sid: str, zone: Option<str>) -> Vec<Event> fails { rpcbin.Fault } {
+    [event_of(p, calendar_sid, zone)? for p in parts_of(ics)?]
+}

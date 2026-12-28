@@ -8,7 +8,7 @@ edition = "2024"
 
 [dependencies]
 # The checkout beside this repo, on whatever branch it is.
-hero_business_server = { path = "../../../hero_business/crates/hero_business_server" }
+hero_business_server = { git = "https://forge.ourworld.tf/lhumina_code/hero_business.git", branch = "development" }
 hero_lifecycle = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git", branch = "development" }
 herolib_core = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib.git", branch = "development" }
 tokio = { version = "1", features = ["full"] }

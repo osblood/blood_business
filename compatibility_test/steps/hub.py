@@ -1,9 +1,9 @@
 def steps(c):
     c("hub_ping")
-    p = c("person_set", data={"name": "Ann Lee", "title": "CFO", "email": "ann@x.example"})
-    k = c("company_set", data={"name": "Lee Works", "industry": "steel"})
-    c("affiliation_set", data={"person_sid": p, "company_sid": k, "title": "CFO"})
-    c("external_link_set", data={"title": "Site", "url": "https://x.example", "company_sids": [k]})
+    p = c("person_save", data={"name": "Ann Lee", "title": "CFO", "email": "ann@x.example"})
+    k = c("company_set", data={"types": ["customer"], "name": "Lee Works", "industry": "steel"})
+    c("affiliation_set", data={"person_sid": p, "company_sid": k, "title": "CFO", "role": "employee"})
+    c("external_link_set", data={"target": "url", "address": "https://x.example", "company_sids": [k]})
     c("item_search", req={"query": "lee"})
     c("item_search", req={"query": "  "})
     c("item_search", req={"query": "LEE cfo", "limit": 1})

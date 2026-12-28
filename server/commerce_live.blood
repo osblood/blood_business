@@ -11,7 +11,7 @@ pub layer CommerceApi.Live: CommerceApi needs { sql.Db, store.Place, std.sys.Clo
             if p.sku != sku || p.status != .Active { continue }
             return ProductQuote {
                 on_sale: true, sku: p.sku.clone(), sid: (p.sid ?? "").clone(), name: p.name.clone(), description: p.description.clone(), amount: p.price.clone(),
-                amount_text: biz.amount_text(p.price), currency: std.text.upper(std.text.trim(p.price.0)), provider: p.provider.clone(),
+                amount_text: biz.amount_text(p.price), currency: std.text.upper(biz.trim(p.price.0)), provider: p.provider.clone(),
             }
         }
         none
@@ -47,9 +47,9 @@ pub layer CommerceApi.Live: CommerceApi needs { sql.Db, store.Place, std.sys.Clo
     fn commerce_product_save(data: CommerceProduct) -> CommerceProduct fails { rpcbin.Fault } {
         biz.admin_only("commerce_product_save")?
         let p = data.clone()
-        p.sku = std.text.trim(p.sku)
+        p.sku = biz.trim(p.sku)
         if p.sku == "" { fail biz.bad("sku: a product needs a sku") }
-        let mine = std.text.trim(p.sid ?? "")
+        let mine = biz.trim(p.sid ?? "")
         for o in store.all<CommerceProduct>()? {
             if (o.sid ?? "") != mine && biz.same_text(o.sku, p.sku) { fail biz.bad("sku ${p.sku} is already the sku of ${o.name}; each product has its own") }
         }

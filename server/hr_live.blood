@@ -1,23 +1,152 @@
-/// What the domain `hr` does. This file is yours: `oschema` made it once, and never writes it again.
+/// The people who work here: their employment, pay, grants and expense claims. This file is yours.
 namespace biz.hr
 
-pub layer HrApi.Live: HrApi {
-    fn hr_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("hr_ping")? }
-    fn employee_list_mine() -> std.Vec<Employee> fails { rpcbin.Fault } { rpcbin.not_made("employee_list_mine")? }
-    fn share_grant_list_mine() -> std.Vec<ShareGrant> fails { rpcbin.Fault } { rpcbin.not_made("share_grant_list_mine")? }
-    fn compensation_record(req: CompensationRecordReq) -> CompensationChange fails { rpcbin.Fault } { rpcbin.not_made("compensation_record")? }
-    fn compensation_list_mine() -> std.Vec<CompensationChange> fails { rpcbin.Fault } { rpcbin.not_made("compensation_list_mine")? }
-    fn pay_run_draft(req: PayRunDraftReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_draft")? }
-    fn pay_run_approve(sid: str) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_approve")? }
-    fn pay_run_mark_paid(sid: str) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_mark_paid")? }
-    fn pay_run_cancel(req: PayRunCancelReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_cancel")? }
-    fn payslip_list_mine() -> std.Vec<Payslip> fails { rpcbin.Fault } { rpcbin.not_made("payslip_list_mine")? }
-    fn expense_claim_submit(req: ExpenseClaimReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_submit")? }
-    fn expense_claim_list_mine() -> std.Vec<ExpenseClaim> fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_list_mine")? }
-    fn expense_claim_decide(req: ExpenseDecideReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_decide")? }
-    fn share_grant_status_mine() -> std.Vec<GrantStatus> fails { rpcbin.Fault } { rpcbin.not_made("share_grant_status_mine")? }
-    fn employee_save(data: Employee) -> Employee fails { rpcbin.Fault } { rpcbin.not_made("employee_save")? }
-    fn payslip_save(data: Payslip) -> Payslip fails { rpcbin.Fault } { rpcbin.not_made("payslip_save")? }
-    fn pay_run_bank_set(req: PayRunBankReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_bank_set")? }
-    fn expense_claim_receipt_set(req: ExpenseReceiptReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_receipt_set")? }
+pub layer HrApi.Live: HrApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn hr_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn employee_list_mine() -> std.Vec<Employee> fails { rpcbin.Fault } { my_employees()? }
+    fn share_grant_list_mine() -> std.Vec<ShareGrant> fails { rpcbin.Fault } { my_grants()? }
+    /// The new pay counts from its date: one of today or earlier is on the Employee at once.
+    fn compensation_record(req: CompensationRecordReq) -> CompensationChange fails { rpcbin.Fault } {
+        biz.admin_only("compensation_record")?
+        let e = store.get<Employee>(req.employee_sid)?
+        let request = biz.trim(req.change_request_sid)
+        if request != "" { approved_for(request, e)? }
+        let sid = store.set(CompensationChange {
+            employee_sid: req.employee_sid.clone(), effective_date: req.effective_date, salary: req.salary.clone(), salary_period: req.salary_period,
+            rate: req.rate.clone(), rate_unit: req.rate_unit, fte: req.fte, reason: req.reason.clone(), change_request_sid: request, decided_by: biz.decider(),
+        })?
+        take_due_pay(mut e, store.all<CompensationChange>()?)?
+        store.get<CompensationChange>(sid)?
+    }
+    /// Oldest first.
+    fn compensation_list_mine() -> std.Vec<CompensationChange> fails { rpcbin.Fault } {
+        let mine = [(e.sid ?? "").clone() for e in my_employees()?]
+        if mine.len() == 0 { return [] }
+        let out = [c.clone() for c in store.all<CompensationChange>()? if mine.contains(c.employee_sid)]
+        out.sort_by() { a, b => a.effective_date.secs.cmp(b.effective_date.secs) }
+        out
+    }
+    /// Pay has a history, so here only a new record may bring its pay: that is the first row of the history.
+    fn employee_save(data: Employee) -> Employee fails { rpcbin.Fault } {
+        biz.admin_only("employee_save")?
+        if biz.is_empty(data.person_sid) { fail biz.bad("an employment record needs the person it is for") }
+        if store.find<Employee>(data.sid ?? "")? is .Some(found) {
+            let was = found.clone()
+            take_due_pay(mut was, store.all<CompensationChange>()?)?
+            let changed: Vec<str> = []
+            if data.salary != was.salary { changed.push("salary") }
+            if data.salary_period != was.salary_period { changed.push("salary_period") }
+            if data.rate != was.rate { changed.push("rate") }
+            if data.rate_unit != was.rate_unit { changed.push("rate_unit") }
+            if data.fte != was.fte { changed.push("fte") }
+            if changed.len() > 0 { fail biz.bad("${std.text.join(changed, ", ")} change through compensation_record, which keeps the pay history") }
+            return store.put(data)?
+        }
+        let e = store.put(data)?
+        let _ = store.set(CompensationChange {
+            employee_sid: (e.sid ?? "").clone(), effective_date: e.start_date, salary: e.salary.clone(), salary_period: e.salary_period,
+            rate: e.rate.clone(), rate_unit: e.rate_unit, fte: e.fte, reason: "Hire", decided_by: biz.decider(),
+        })?
+        e
+    }
+
+    fn pay_run_draft(req: PayRunDraftReq) -> PayRun fails { rpcbin.Fault } { biz.admin_only("pay_run_draft")?; draft_run(req)? }
+    fn pay_run_approve(sid: str) -> PayRun fails { rpcbin.Fault } { biz.admin_only("pay_run_approve")?; approve_run(sid)? }
+    fn pay_run_mark_paid(sid: str) -> PayRun fails { rpcbin.Fault } { biz.admin_only("pay_run_mark_paid")?; pay_run(sid)? }
+    fn pay_run_cancel(req: PayRunCancelReq) -> PayRun fails { rpcbin.Fault } { biz.admin_only("pay_run_cancel")?; cancel_run(req)? }
+    fn payslip_save(data: Payslip) -> Payslip fails { rpcbin.Fault } { biz.admin_only("payslip_save")?; save_slip(data)? }
+    fn pay_run_bank_set(req: PayRunBankReq) -> PayRun fails { rpcbin.Fault } {
+        biz.admin_only("pay_run_bank_set")?
+        let run = store.get<PayRun>(req.sid)?
+        if run.status != .Draft && run.status != .Approved { fail biz.bad("the bank account of a paid or cancelled pay run no longer changes") }
+        let bank = biz.trim(req.bank_account_sid)
+        run.bank_account_sid = if bank == "" { .None } else { .Some(bank) }
+        store.put(run)?
+    }
+    /// Only of runs that an admin has approved.
+    fn payslip_list_mine() -> std.Vec<Payslip> fails { rpcbin.Fault } {
+        let me = biz.my_person_sids()?
+        if me.len() == 0 { return [] }
+        let released = [(r.sid ?? "").clone() for r in store.all<PayRun>()? if r.status == .Approved || r.status == .Paid]
+        [p.clone() for p in store.all<Payslip>()? if me.contains(p.person_sid) && released.contains(p.pay_run_sid)]
+    }
+
+    /// Who claims comes from the call. Payroll pays it back to who has an active salaried record.
+    fn expense_claim_submit(req: ExpenseClaimReq) -> ExpenseClaim fails { rpcbin.Fault } {
+        let .Some(claimant) = biz.caller_name() else { fail biz.bad("an expense claim needs a signed-in claimant") }
+        if biz.is_empty(req.description) || req.amount.1 == 0 { fail biz.bad("say what the expense was for and how much it was") }
+        let me = biz.my_person_sids()?
+        if me.len() == 0 { fail biz.bad("your sign-in name is not linked to a person in the records yet; ask an admin") }
+        let employee_sid = ""
+        for e in store.all<Employee>()? { if me.contains(e.person_sid) && on_payroll(e) { employee_sid = (e.sid ?? "").clone(); break } }
+        store.put(ExpenseClaim {
+            claimed_by: claimant, person_sid: me[0].clone(), employee_sid, date: req.date, amount: req.amount.clone(), category: req.category.clone(),
+            description: req.description.clone(), receipt_sid: req.receipt_sid.clone(), status: .Submitted,
+        })?
+    }
+    fn expense_claim_list_mine() -> std.Vec<ExpenseClaim> fails { rpcbin.Fault } {
+        if biz.caller_name() is .None { return [] }
+        [c.clone() for c in store.all<ExpenseClaim>()? if biz.is_caller(c.claimed_by)]
+    }
+    fn expense_claim_decide(req: ExpenseDecideReq) -> ExpenseClaim fails { rpcbin.Fault } {
+        biz.admin_only("expense_claim_decide")?
+        let c = store.get<ExpenseClaim>(req.sid)?
+        if c.status != .Submitted { fail biz.bad("only a submitted expense claim can be decided") }
+        c.status = if req.approve { .Approved } else { .Refused }
+        c.decided_by = .Some(biz.decider())
+        c.decided_at = .Some(biz.at(biz.now()))
+        c.decision_note = .Some(req.note.clone())
+        store.put(c)?
+    }
+    /// The claimant may until the claim is decided, an admin until it is paid back.
+    fn expense_claim_receipt_set(req: ExpenseReceiptReq) -> ExpenseClaim fails { rpcbin.Fault } {
+        let c = store.get<ExpenseClaim>(req.sid)?
+        if biz.is_admin(rpcbin.Caller.who()) {
+            if c.status == .Reimbursed { fail biz.bad("the claim is reimbursed; its receipt no longer changes") }
+        } else {
+            if !biz.is_caller(c.claimed_by) { fail biz.forbidden("only the person who filed an expense claim can change its receipt") }
+            if c.status != .Submitted { fail biz.bad("the claim is decided; ask an admin to change its receipt") }
+        }
+        let receipt = biz.trim(req.receipt_sid)
+        if receipt != "" && !store.get<biz.business.Attachment>(receipt)?.expense_claim_sids.contains(req.sid) {
+            fail biz.bad("receipt_sid: the attachment is not kept on this expense claim")
+        }
+        c.receipt_sid = receipt
+        store.put(c)?
+    }
+
+    fn share_grant_status_mine() -> std.Vec<GrantStatus> fails { rpcbin.Fault } {
+        let now = biz.now()
+        let out: Vec<GrantStatus> = []
+        for g in my_grants()? {
+            let step: i64 = match g.vest_frequency { .Some(.Quarterly) => 3, .Some(.Yearly) => 12, _ => 1 }
+            let (vested, next) = biz.vesting(g.quantity, g.granted_date.secs, g.vest_years, g.cliff_months, step, now)
+            let next_vest_date: Option<rpcbin.Time> = if next is .Some(t) { .Some(biz.at(t)) } else { .None }
+            out.push(GrantStatus { grant: g.clone(), vested, unvested: g.quantity - vested, exercised: g.exercised ?? 0, next_vest_date })
+        }
+        out
+    }
+}
+
+/// The caller's own records, with the pay that is in force today.
+priv fn my_employees() -> Vec<Employee> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let me = biz.my_person_sids()?
+    if me.len() == 0 { return [] }
+    [e.clone() for e in employees_with_due_pay()? if me.contains(e.person_sid)]
+}
+
+priv fn my_grants() -> Vec<ShareGrant> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let mine = [(e.sid ?? "").clone() for e in my_employees()?]
+    if mine.len() == 0 { return [] }
+    [g.clone() for g in store.all<ShareGrant>()? if mine.contains(g.employee_sid)]
+}
+
+/// A pay change may name a change request, but only an approved one about this person.
+priv fn approved_for(sid: str, e: Employee) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let r = store.get<biz.business.ChangeRequest>(sid)?
+    if r.status != .Approved {
+        let status = "${r.status}".split(".")
+        fail biz.bad("change request $sid is ${status[status.len() - 1]}, not approved; decide it first")
+    }
+    if r.for_person_sid != "" && r.for_person_sid != e.person_sid { fail biz.bad("change request $sid is about someone else, not this employee") }
 }

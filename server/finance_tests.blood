@@ -1,0 +1,59 @@
+namespace biz.finance
+
+priv fn member(key: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some(key.clone()), ends_at: biz.at(0) } }
+priv fn box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
+
+priv fn holder(name: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let person_sid = store.set(biz.crm.Person { name: name.clone(), pubkey: name.clone() })?
+    store.set(Shareholder { name: name.clone(), holder_type: .Founder, person_sid, invested: ("eur", 0), since: biz.at(0) })?
+}
+
+priv fn issue(sid: str, kind: IssuanceKind, shares: i64) -> ShareIssueReq { ShareIssueReq { shareholder_sid: sid.clone(), kind, shares, price_per_share: ("eur", 0), date: biz.at(0) } }
+
+test "a member sees only their own holding and its movements, and moves nothing" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        biz.crm.open_rows()?
+        open_rows()?
+        let (hers, his) = (holder("alice")?, holder("bob")?)
+        provide { rpcbin.Caller.Is(box()) } { provide { FinanceApi.Live } {
+            let _ = FinanceApi.share_issue(issue(hers, .Founding, 600))?
+            let _ = FinanceApi.share_issue(issue(hers, .Cancellation, -100))?
+            let _ = FinanceApi.share_issue(issue(his, .Founding, 20))?
+            assert (try FinanceApi.share_issue(issue(hers, .Cancellation, -501))) is .Err(_)
+        } }
+        provide { rpcbin.Caller.Is(member("alice")) } { provide { FinanceApi.Live } {
+            let mine = FinanceApi.shareholder_list_mine()?
+            assert mine.len() == 1
+            assert mine[0].shares == 500
+            assert FinanceApi.share_issuance_list_mine()?.len() == 2
+            assert (try FinanceApi.share_issue(issue(hers, .Founding, 1))) is .Err(_)
+            assert (try FinanceApi.shareholder_save(mine[0])) is .Err(_)
+        } }
+        provide { rpcbin.Caller.Is(member("carol")) } { provide { FinanceApi.Live } { assert FinanceApi.share_issuance_list_mine()?.len() == 0 } }
+    }
+}
+
+priv fn none() -> (str, u64) { ("eur", 0) }
+priv fn refusal(was: Invoice, next: Invoice) -> str { try { let _ = booked_edit(was, next)?; "" } catch { rpcbin.Fault { text, .. } => text } }
+
+test "a booked invoice changes only in what does not touch the books" {
+    let was = Invoice {
+        number: "INV-1", kind: .Sales, status: .Overdue, company_sid: "0001", issue_date: biz.at(1), due_date: biz.at(2),
+        lines: [InvoiceLine { quantity: 1.0, unit_price: none(), amount: none() }],
+        subtotal: none(), tax: none(), total: none(), paid: none(), book_sid: .Some("0001"),
+    }
+    let next = was.clone()
+    next.status = .Sent
+    next.notes = .Some("late")
+    next.paid_date = .Some(biz.at(5))
+    let kept = booked_edit(was, next)?
+    assert kept.status == .Sent && kept.notes == Option.Some("late")
+    assert kept.paid_date is .None
+    next.total = ("eur", 1)
+    next.lines[0].quantity = 2.0
+    next.book_sid = .None
+    assert refusal(was, next).ends_with("may change, not book_sid, lines, total")
+    next.status = .Paid
+    assert refusal(was, next).starts_with("the invoice is booked: its status moves from Overdue through")
+}

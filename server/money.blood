@@ -11,8 +11,8 @@ pub fn money(currency: str, amount: i64) -> (str, u64) fails { rpcbin.Fault } {
     if amount < 0 { fail bad("the result would be negative") }
     (currency.clone(), amount.to_u64())
 }
-pub fn zero(currency: str) -> (str, u64) { (std.text.lower(std.text.trim(currency)), 0) }
-pub fn is_in(m: (str, u64), currency: str) -> bool { std.text.lower(m.0) == std.text.lower(std.text.trim(currency)) }
+pub fn zero(currency: str) -> (str, u64) { (std.text.lower(biz.trim(currency)), 0) }
+pub fn is_in(m: (str, u64), currency: str) -> bool { std.text.lower(m.0) == std.text.lower(biz.trim(currency)) }
 
 priv fn one_currency(a: (str, u64), b: (str, u64), what: str) fails { rpcbin.Fault } {
     if std.text.lower(a.0) != std.text.lower(b.0) { fail bad("cannot $what ${a.0} and ${b.0}") }

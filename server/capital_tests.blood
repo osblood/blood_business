@@ -1,0 +1,99 @@
+namespace biz.capital
+
+priv fn eur(units: u64) -> (str, u64) { ("eur", units * 1000000) }
+priv fn member(key: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some(key.clone()), ends_at: biz.at(0) } }
+priv fn box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
+priv fn person(name: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } { store.set(biz.crm.Person { name: name.clone(), pubkey: name.clone() })? }
+
+priv fn sign_as(name: str, sid: str) -> ContractVersion needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    provide { rpcbin.Caller.Is(member(name)) } { provide { Ecb.Is(""), CapitalApi.Live } { CapitalApi.contract_version_sign(sid)? } }
+}
+
+test "an amount is read in either decimal style" {
+    assert amount_in("1.234,56") == Option.Some(1234560000)
+    assert amount_in("-1,234.56") == Option.Some(-1234560000)
+    assert amount_in("12.50-") == Option.Some(-12500000)
+    assert amount_in("1.234.567") == Option.Some(1234567000000)
+    assert amount_in("EUR 500") == Option.Some(500000000)
+    assert amount_in("none") == Option.None
+    assert amount_in("9999999999999999") == Option.None
+}
+
+test "a day is read in the ways that banks write it" {
+    for text in ["2026-01-20", "20/01/2026", "20.1.2026", "20260120", "2026-01-20T10:00:00"] { assert day_in(text) == Option.Some(1768867200) }
+    for text in ["31.02.2026", "01/02/1969", "1/2/2107", "soon", ""] { assert day_in(text) == Option.None }
+}
+
+test "the header of a statement is found under what stands above it" {
+    let lines = csv_lines("Statement for test\n\nDate;Amount;Currency;Description;Name\n20/01/2026;5000,00;EUR;test_ref 1;\"a; \"\"b\"\"\"\n")?
+    assert lines.len() == 1
+    assert lines[0].amount == eur(5000)
+    assert lines[0].reference == "test_ref 1"
+    assert lines[0].counterparty == "a; \"b\""
+    assert (try csv_lines("Date;Amount\n20/01/2026;-1\n")) is .Err(_)
+}
+
+test "an entry of CAMT.053 is read, with its prefix" {
+    let xml = "<Stmt><Acct><Id><IBAN>BE00</IBAN></Id></Acct><n:Ntry><n:Amt Ccy=\"USD\">250.00</n:Amt><n:CdtDbtInd>CRDT</n:CdtDbtInd><n:BookgDt><n:Dt>2026-01-20</n:Dt></n:BookgDt><n:RltdPties><n:Dbtr><n:Nm>payer</n:Nm></n:Dbtr></n:RltdPties></n:Ntry></Stmt>"
+    let lines = camt_lines(xml)?
+    assert lines.len() == 1
+    assert lines[0].amount == ("usd", 250000000)
+    assert lines[0].date.secs == 1768867200
+    assert lines[0].counterparty == "payer"
+    assert lines[0].account == "BE00"
+}
+
+test "a version takes force when its last signer signs, and only signers see it" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        biz.crm.open_rows()?
+        open_rows()?
+        let (alice, bob) = (person("alice")?, person("bob")?)
+        let _ = person("carol")?
+        let contract = store.set(Contract { name: "Consulting", holder_person_sid: alice.clone(), amount: eur(10) })?
+        let _ = store.set(Contract { name: "Of nobody here", amount: eur(1) })?
+        let v = provide { rpcbin.Caller.Is(box()) } { provide { Ecb.Is(""), CapitalApi.Live } {
+            CapitalApi.contract_version_add(ContractVersionAddReq { contract_sid: contract.clone(), title: "Original", value: .Some(eur(12)), signers: [alice, bob] })?
+        } }
+        let sid = v.sid ?? ""
+        assert v.state == .OutForSignature
+        assert (try sign_as("carol", sid)) is .Err(_)
+        let half = sign_as("alice", sid)?
+        assert half.state == .OutForSignature
+        assert half.signatures[0].signed_by == "alice"
+        assert (try sign_as("alice", sid)) is .Err(_)
+        assert store.get<Contract>(contract)?.amount == eur(10)
+        assert sign_as("bob", sid)?.state == .Signed
+        let c = store.get<Contract>(contract)?
+        assert c.amount == eur(12)
+        assert c.state == .Signed
+        let sees: Vec<(str, u64)> = [("alice", 1), ("bob", 1), ("carol", 0)]
+        for (name, n) in sees {
+            provide { rpcbin.Caller.Is(member(name)) } { provide { Ecb.Is(""), CapitalApi.Live } {
+                assert CapitalApi.contract_list_mine()?.len() == n
+                assert CapitalApi.contract_version_list_mine()?.len() == n
+                assert (try CapitalApi.contract_version_add(ContractVersionAddReq { contract_sid: contract.clone(), title: "Mine" })) is .Err(_)
+                assert (try CapitalApi.cap_table("0001")) is .Err(_)
+            } }
+        }
+    }
+}
+
+test "a loan accrues simple interest on what is still open, less what was paid" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        open_rows()?
+        let loan = store.set(Instrument { name: "Loan", kind: .Loan, interest_pct: .Some(10.0) })?
+        let contract = store.set(Contract { name: "Lent", instrument_sid: loan, amount: eur(1500) })?
+        let year_ago = biz.at(biz.now() - 31556952)
+        let _ = store.set(Transaction { contract_sid: contract.clone(), kind: .Investment, flow: .ToIssuer, amount: eur(1200), date: year_ago })?
+        let _ = store.set(Transaction { contract_sid: contract.clone(), kind: .Repayment, flow: .ToHolder, amount: eur(200), date: year_ago })?
+        let _ = store.set(Transaction { contract_sid: contract.clone(), kind: .Interest, flow: .ToHolder, amount: eur(40), date: year_ago })?
+        let b = balance(contract)?
+        assert b.outstanding == eur(300)
+        assert b.principal_open == eur(1000)
+        // 100 a year, less the 40 that were paid.
+        assert b.interest_due == eur(60)
+        assert b.returned == eur(240)
+    }
+}

@@ -7,7 +7,7 @@ def steps(c):
     a = c("deal_set", data={"name": "A", "kind": "sale", "value": ["eur", 1000000000], "stage": "lead"})
     b = c("deal_set", data={"name": "B", "kind": "sale", "value": ["usd", 333333333], "stage": "proposal", "probability": 33})
     d = c("deal_set", data={"name": "C", "kind": "sale", "value": ["xyz", 5000000], "stage": "closing"})
-    c("interaction_set", data={"kind": "call", "subject": "Hi", "at": old, "deal_sids": [a]})
+    c("interaction_set", data={"channel": "call", "direction": "outbound", "subject": "Hi", "at": old, "deal_sids": [a]})
     c("deal_pipeline", req={})
     c("deal_pipeline", req={"kind": "sale", "owner_sid": "0001"})
     c("deal_stale", req={"days": 30})

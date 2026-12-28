@@ -1,0 +1,243 @@
+/// Bank statements: a CSV with a header, or CAMT.053. Each line is matched with a transaction or a contract, and
+/// nothing is written.
+namespace biz.capital
+
+priv fn matched(req: BankImportReq) -> Vec<BankLine> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let lines = match req.format { .Csv => csv_lines(req.content)?, .Camt053 => camt_lines(req.content)? }
+    let (moved, contracts) = (store.all<Transaction>()?, store.all<Contract>()?)
+    let taken: Set<str> = Set.new()
+    for i in 0..lines.len() {
+        if transaction_of(lines[i], moved, taken) is .Some(t) {
+            let sid = (t.sid ?? "").clone()
+            let _ = taken.insert(sid.clone())
+            lines[i].match_sid = sid
+            lines[i].contract_sid = t.contract_sid.clone()
+        } else { lines[i].contract_sid = contract_of(lines[i], contracts) }
+    }
+    lines
+}
+
+priv fn same_money(a: (str, u64), b: (str, u64)) -> bool { a.1 == b.1 && biz.is_in(a, b.0) }
+
+/// The first of this amount that is within a week, or whose reference the bank gives.
+priv fn transaction_of(line: BankLine, moved: Vec<Transaction>, taken: Set<str>) -> Option<Transaction> {
+    let said = std.text.lower(line.reference)
+    for t in moved {
+        if t.flow != .ToIssuer || !same_money(t.amount, line.amount) || taken.contains(t.sid ?? "") { continue }
+        let days = (t.date.secs - line.date.secs).abs()
+        let own = std.text.lower(biz.trim(t.reference))
+        if days <= 7 * biz.DAY || (own != "" && said.contains(own)) { return .Some(t.clone()) }
+    }
+    .None
+}
+
+/// The contract that the bank names, or else one of this amount. "": none.
+priv fn contract_of(line: BankLine, contracts: Vec<Contract>) -> str {
+    let said = std.text.lower("${line.reference} ${line.counterparty}")
+    for c in contracts {
+        let name = std.text.lower(biz.trim(c.name))
+        if name.len() > 3 && said.contains(name) { return (c.sid ?? "").clone() }
+    }
+    for c in contracts { if (c.state == .Signed || c.state == .Active) && same_money(c.amount, line.amount) { return (c.sid ?? "").clone() } }
+    ""
+}
+
+/// The schema has no amount below zero, so a statement with money that went out is refused as a whole.
+priv fn received(currency: str, amount: i64, at: u64) -> (str, u64) fails { rpcbin.Fault } {
+    if amount < 0 { fail biz.internal("the answer: field `[$at].amount[1]`: $amount is not between 0 and 18446744073709551615") }
+    (currency.clone(), amount.to_u64())
+}
+
+priv fn whole(digits: str) -> i64 { std.text.parse_i64(digits) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+/// Where the decimals start when there is one sort of sign: `1.234.567` has none.
+priv fn decimals_at(t: str, sign: str) -> Option<u64> {
+    let at: Option<u64> = try std.text.rfind(t, sign)
+    if at is .Some(i) && t.len() - i == 4 && std.text.count(t, sign) > 1 { .None } else { at }
+}
+
+/// `1.234,56`, `-1,234.56` or `12.50-` in millionths.
+priv fn amount_in(text: str) -> Option<i64> {
+    let t = ""
+    for c in text.chars() { if (c >= 48 && c <= 57) || (c >= 43 && c <= 46) { t.push_scalar(c) } }
+    if t == "" { return .None }
+    let negative = t.starts_with("-") || biz.trim(text).ends_with("-")
+    t = std.text.replace(std.text.replace(t, "-", ""), "+", "")
+    let point: Option<u64> = if t.contains(".") && t.contains(",") { try std.text.rfind(std.text.replace(t, ",", "."), ".") } else { decimals_at(t, if t.contains(",") { "," } else { "." }) }
+    let split = point ?? t.len()
+    let units = std.text.replace(std.text.replace(t[0..split].clone(), ".", ""), ",", "")
+    let rest = if split < t.len() { biz.first_chars(t[split + 1..t.len()], 6) } else { "" }
+    while rest.len() < 6 { rest.push("0") }
+    let micro = try { std.i64.checked_add(std.i64.checked_mul(whole(units), biz.MICRO)?, whole(rest))? } catch { std.Overflow { .. } => return .None }
+    .Some(if negative { 0 - micro } else { micro })
+}
+
+/// `2026-01-20`, `20/01/2026`, `20.01.2026` or `20260120`, as seconds.
+priv fn day_in(text: str) -> Option<i64> {
+    let spaced = ""
+    for c in text.chars() { spaced.push_scalar(if c >= 48 && c <= 57 { c } else { 32 }) }
+    let p = std.text.split_whitespace(spaced)
+    let ymd: Vec<str> = if p.len() == 1 && p[0].len() == 8 { [p[0][0..4].clone(), p[0][4..6].clone(), p[0][6..8].clone()] }
+        else if p.len() >= 3 && p[0].len() == 4 { [p[0].clone(), p[1].clone(), p[2].clone()] }
+        else if p.len() >= 3 && p[2].len() == 4 { [p[2].clone(), p[1].clone(), p[0].clone()] }
+        else { return .None }
+    let date = std.time.parse_date("${ymd[0]}-${two(ymd[1])}-${two(ymd[2])}") catch { std.Malformed { .. } => return .None }
+    let secs = std.time.days_from_civil(date) * biz.DAY
+    if secs < 0 || secs > 4294967295 { .None } else { .Some(secs) }
+}
+priv fn two(digits: str) -> str { let n = whole(digits); if n < 10 { "0$n" } else { "$n" } }
+
+/// The cells of a line. A separator within double quotes is text, and `""` there is a quote.
+priv fn cells(line: str, sep: str) -> Vec<str> {
+    let by = sep.byte(0).to_u32()
+    let chars = [c for c in line.chars()]
+    let out: Vec<str> = []
+    let (cell, quoted) = ("", false)
+    let i: u64 = 0
+    while i < chars.len() {
+        let c = chars[i]
+        if c == 34 && quoted && i + 1 < chars.len() && chars[i + 1] == 34 { cell.push("\""); i += 1 }
+        else if c == 34 { quoted = !quoted }
+        else if c == by && !quoted { out.push(biz.trim(cell)); cell = "" }
+        else { cell.push_scalar(c) }
+        i += 1
+    }
+    out.push(biz.trim(cell))
+    out
+}
+
+priv struct Columns { date: u64, amount: Option<u64>, credit: Option<u64>, debit: Option<u64>, currency: Option<u64>, reference: Option<u64>, counterparty: Option<u64>, account: Option<u64> }
+
+/// The first column whose title has one of the words that banks use.
+priv fn column(head: Vec<str>, words: Vec<str>) -> Option<u64> {
+    for i in 0..head.len() {
+        let title = std.text.lower(head[i])
+        for w in words { if title.contains(w) { return .Some(i) } }
+    }
+    .None
+}
+
+/// None: this line is no header.
+priv fn columns(head: Vec<str>) -> Option<Columns> {
+    let .Some(date) = column(head, ["date", "datum", "valuta"]) else { return .None }
+    let amount = column(head, ["amount", "bedrag", "montant", "betrag", "value"])
+    let credit: Option<u64> = if amount is .None { column(head, ["credit", "in"]) } else { .None }
+    let debit: Option<u64> = if amount is .None { column(head, ["debit", "out"]) } else { .None }
+    if amount is .None && credit is .None && debit is .None { return .None }
+    .Some(Columns {
+        date, amount, credit, debit, currency: column(head, ["currency", "munt", "devise", "währung", "ccy"]),
+        reference: column(head, ["reference", "description", "communication", "mededeling", "details", "memo", "remittance"]),
+        counterparty: column(head, ["counterparty", "name", "naam", "beneficiary", "payee", "payer", "tegenpartij"]), account: column(head, ["iban", "account", "rekening"]),
+    })
+}
+
+priv fn cell(row: Vec<str>, at: Option<u64>) -> str { if at is .Some(i) && i < row.len() { row[i].clone() } else { "" } }
+
+/// Of a bank with a column for what came in and one for what went out, money out is below zero.
+priv fn amount_of(row: Vec<str>, at: Columns) -> Option<i64> {
+    if at.amount is .Some(_) { return amount_in(cell(row, at.amount)) }
+    if amount_in(cell(row, at.credit)) is .Some(c) && c != 0 { return .Some(c.abs()) }
+    if amount_in(cell(row, at.debit)) is .Some(d) && d != 0 { return .Some(0 - d.abs()) }
+    .None
+}
+
+/// Banks put text above the header, so it is looked for. A line without a date or an amount is passed over.
+priv fn csv_lines(content: str) -> Vec<BankLine> fails { rpcbin.Fault } {
+    let lines = [l.clone() for l in std.text.lines(content) if !biz.is_empty(l)]
+    let (sep, most): (str, u64) = (",", 0)
+    for s in [",", "\t", ";"] {
+        let n: u64 = 0
+        for i in 0..std.num.min(lines.len(), 5) { n += std.text.count(lines[i], s) }
+        if n > most { sep = s.clone(); most = n }
+    }
+    let (head, found): (u64, Option<Columns>) = (0, .None)
+    while head < lines.len() && head < 20 && found is .None { found = columns(cells(lines[head], sep)); head += 1 }
+    let .Some(at) = found else { fail biz.bad("no header row naming a date and an amount column was found") }
+    let out: Vec<BankLine> = []
+    for i in head..lines.len() {
+        let row = cells(lines[i], sep)
+        let .Some(date) = day_in(cell(row, .Some(at.date))) else { continue }
+        let .Some(amount) = amount_of(row, at) else { continue }
+        let currency = std.text.lower(cell(row, at.currency))
+        out.push(BankLine {
+            date: biz.at(date), amount: received(if currency == "" { "eur" } else { currency }, amount, out.len())?,
+            reference: cell(row, at.reference), counterparty: cell(row, at.counterparty), account: cell(row, at.account),
+        })
+    }
+    out
+}
+
+/// A piece of XML: what stands in its tag behind the name, its content, and where that ends.
+priv struct Element { attrs: str, body: str, end: u64 }
+
+/// The first element `name` from byte `from` on, whatever its prefix. One that is never closed goes on to the end.
+priv fn element(xml: str, name: str, from: u64) -> Option<Element> {
+    let at = from
+    while true {
+        let lt = std.text.find_from(xml, "<", at) catch { std.NotFound { .. } => return .None }
+        let gt = std.text.find_from(xml, ">", lt + 1) catch { std.NotFound { .. } => return .None }
+        at = lt + 1
+        let tag = biz.trim(xml[at..gt])
+        let words = std.text.split_whitespace(tag)
+        if words.len() == 0 || tag.starts_with("/") || tag.starts_with("?") || tag.starts_with("!") { continue }
+        let parts = words[0].split(":")
+        let own = parts[parts.len() - 1].clone()
+        while own.ends_with("/") { own = own[0..own.len() - 1].clone() }
+        if own != name { continue }
+        let attrs = tag[words[0].len()..tag.len()].clone()
+        if tag.ends_with("/") { return .Some(Element { attrs, body: "", end: gt + 1 }) }
+        let end = std.text.find_from(xml, "</${words[0]}>", gt + 1) catch { std.NotFound { .. } => xml.len() }
+        return .Some(Element { attrs, body: xml[gt + 1..end].clone(), end })
+    }
+    .None
+}
+
+/// The text at the end of a path of elements.
+priv fn text_at(xml: str, path: Vec<str>) -> Option<str> {
+    let body = xml.clone()
+    for name in path {
+        let .Some(e) = element(body, name, 0) else { return .None }
+        body = e.body.clone()
+    }
+    .Some(biz.trim(body))
+}
+
+/// The text at the first of these paths that is there.
+priv fn text_of(xml: str, paths: Vec<Vec<str>>) -> Option<str> {
+    for p in paths { if text_at(xml, p) is .Some(t) { return .Some(t) } }
+    .None
+}
+
+priv fn attribute(attrs: str, name: str) -> Option<str> {
+    let at = std.text.find(attrs, "$name=") catch { std.NotFound { .. } => return .None }
+    let rest = attrs[at + name.len() + 1..attrs.len()].clone()
+    let quote = biz.first_chars(rest, 1)
+    if quote == "" { return .None }
+    let end = std.text.find_from(rest, quote, quote.len()) catch { std.NotFound { .. } => return .None }
+    .Some(rest[quote.len()..end].clone())
+}
+
+priv fn camt_lines(content: str) -> Vec<BankLine> fails { rpcbin.Fault } {
+    if !content.contains("Ntry") { fail biz.bad("not a CAMT.053 statement: it has no entries (Ntry)") }
+    let own_account = text_at(content, ["Stmt", "Acct", "Id", "IBAN"]) ?? ""
+    let out: Vec<BankLine> = []
+    let at: u64 = 0
+    while element(content, "Ntry", at) is .Some(entry) {
+        at = entry.end
+        let x = entry.body.clone()
+        let .Some(money) = element(x, "Amt", 0) else { continue }
+        let .Some(amount) = amount_in(money.body) else { continue }
+        let is_out = (text_at(x, ["CdtDbtInd"]) ?? "") == "DBIT"
+        let party = if is_out { "Cdtr" } else { "Dbtr" }
+        let date: Option<i64> = .None
+        if text_of(x, [["BookgDt", "Dt"], ["BookgDt", "DtTm"], ["ValDt", "Dt"]]) is .Some(d) { date = day_in(d) }
+        let currency = std.text.lower(attribute(money.attrs, "Ccy") ?? "EUR")
+        out.push(BankLine {
+            date: biz.at(date ?? 0), amount: received(currency, if is_out { 0 - amount.abs() } else { amount.abs() }, out.len())?,
+            reference: text_of(x, [["RmtInf", "Ustrd"], ["AcctSvcrRef"], ["NtryRef"]]) ?? "",
+            counterparty: text_of(x, [["RltdPties", party.clone(), "Nm"], ["RltdPties", party.clone(), "Pty", "Nm"]]) ?? "",
+            account: text_at(x, ["RltdPties", "${party}Acct", "IBAN"]) ?? own_account.clone(),
+        })
+    }
+    out
+}

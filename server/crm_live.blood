@@ -1,16 +1,195 @@
-/// What the domain `crm` does. This file is yours: `oschema` made it once, and never writes it again.
+/// The people and companies, who works where, and what is still to be followed up. This file is yours.
 namespace biz.crm
 
-pub layer CrmApi.Live: CrmApi {
-    fn crm_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("crm_ping")? }
-    fn person_me() -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("person_me")? }
-    fn person_save(data: Person) -> str fails { rpcbin.Fault } { rpcbin.not_made("person_save")? }
-    fn company_people(company_sid: str) -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("company_people")? }
-    fn company_tree(company_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } { rpcbin.not_made("company_tree")? }
-    fn company_conflicts(company_sid: str) -> std.Vec<CompanyConflictCopy> fails { rpcbin.Fault } { rpcbin.not_made("company_conflicts")? }
-    fn person_companies(person_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } { rpcbin.not_made("person_companies")? }
-    fn person_by_pubkey(pubkey: str) -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("person_by_pubkey")? }
-    fn person_merge(req: PersonMergeReq) -> Person fails { rpcbin.Fault } { rpcbin.not_made("person_merge")? }
-    fn interaction_followups(req: FollowupReq) -> std.Vec<Interaction> fails { rpcbin.Fault } { rpcbin.not_made("interaction_followups")? }
-    fn interaction_done(interaction_sid: str) -> Interaction fails { rpcbin.Fault } { rpcbin.not_made("interaction_done")? }
+pub layer CrmApi.Live: CrmApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn crm_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn person_me() -> std.Vec<Person> fails { rpcbin.Fault } {
+        if biz.caller_keys().len() == 0 { return [] }
+        [p.clone() for p in store.all<Person>()? if biz.is_me(p)]
+    }
+    /// A sign-in name decides whose records a caller sees, so it belongs to one person.
+    fn person_save(data: Person) -> str fails { rpcbin.Fault } {
+        biz.admin_only("person_save")?
+        let p = data.clone()
+        p.username = biz.trim(data.username)
+        if p.username == "" {
+            if data.username != "" { fail biz.bad("username: a sign-in name of spaces only names nobody; leave it empty instead") }
+            return store.sent(p)?
+        }
+        let mine = p.sid ?? ""
+        for other in store.all<Person>()? {
+            if (other.sid ?? "") != mine && std.text.eq_ignore_ascii_case(biz.trim(other.username), p.username) {
+                fail biz.bad("username ${p.username} is already the sign-in name of ${other.name}; each person has their own")
+            }
+        }
+        store.sent(p)?
+    }
+    fn company_people(company_sid: str) -> std.Vec<Person> fails { rpcbin.Fault } {
+        biz.admin_only("company_people")?
+        let here = [a.person_sid.clone() for a in current()? if a.company_sid == company_sid]
+        [p.clone() for p in store.all<Person>()? if here.contains(p.sid ?? "")]
+    }
+    /// The company first, then the ones below it, level by level.
+    fn company_tree(company_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } {
+        biz.admin_only("company_tree")?
+        let all = store.all<Company>()?
+        let out = [c.clone() for c in all if (c.sid ?? "") == company_sid]
+        if out.len() == 0 { fail biz.missing("no company $company_sid") }
+        let seen: Set<str> = Set.new()
+        let _ = seen.insert(company_sid.clone())
+        let i: u64 = 0
+        while i < out.len() {
+            let parent = (out[i].sid ?? "").clone()
+            for c in all { if c.parent_sid == parent && seen.insert((c.sid ?? "").clone()) { out.push(c.clone()) } }
+            i += 1
+        }
+        out
+    }
+    /// Copies are left behind where two Heroes write one row. One SQLite file never has them.
+    fn company_conflicts(company_sid: str) -> std.Vec<CompanyConflictCopy> fails { rpcbin.Fault } {
+        biz.admin_only("company_conflicts")?
+        let _ = store.get<Company>(company_sid)?
+        []
+    }
+    fn person_companies(person_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } {
+        biz.admin_only("person_companies")?
+        let links = [a.clone() for a in current()? if a.person_sid == person_sid]
+        let out: Vec<Company> = []
+        let seen: Set<str> = Set.new()
+        for primary in [true, false] {
+            for a in links {
+                if a.primary != primary || !seen.insert(a.company_sid.clone()) { continue }
+                if store.find<Company>(a.company_sid)? is .Some(c) { out.push(c.clone()) }
+            }
+        }
+        out
+    }
+    fn person_by_pubkey(pubkey: str) -> std.Vec<Person> fails { rpcbin.Fault } {
+        biz.admin_only("person_by_pubkey")?
+        let key = biz.trim(pubkey)
+        if key == "" { return [] }
+        [p.clone() for p in store.all<Person>()? if std.text.eq_ignore_ascii_case(biz.trim(p.pubkey), key)]
+    }
+    fn person_merge(req: PersonMergeReq) -> Person fails { rpcbin.Fault } {
+        biz.admin_only("person_merge")?
+        if req.keep_sid == req.drop_sid { fail biz.bad("a person cannot be merged into itself") }
+        let keep = store.get<Person>(req.keep_sid)?
+        let gone = store.get<Person>(req.drop_sid)?
+        move_references(req.drop_sid, req.keep_sid)?
+        take_over(mut keep, gone)
+        // First, so that its sign-in name is free.
+        let _ = store.delete<Person>(req.drop_sid)?
+        store.put(keep)?
+    }
+    fn interaction_followups(req: FollowupReq) -> std.Vec<Interaction> fails { rpcbin.Fault } {
+        biz.admin_only("interaction_followups")?
+        let until = biz.now() + req.days.to_i64() * biz.DAY
+        let out: Vec<(i64, Interaction)> = []
+        for i in store.all<Interaction>()? {
+            if i.follow_up_done || (req.owner_sid != "" && i.logged_by_sid != req.owner_sid) { continue }
+            if i.follow_up_at is .Some(at) && at.secs <= until { out.push((at.secs, i.clone())) }
+        }
+        out.sort_by() { a, b => a.0.cmp(b.0) }
+        [i.clone() for (_, i) in out]
+    }
+    fn interaction_done(interaction_sid: str) -> Interaction fails { rpcbin.Fault } {
+        biz.admin_only("interaction_done")?
+        let i = store.get<Interaction>(interaction_sid)?
+        i.follow_up_done = true
+        store.put(i)?
+    }
+}
+
+/// Who works where today.
+priv fn current() -> Vec<Affiliation> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let now = biz.now()
+    [a.clone() for a in store.all<Affiliation>()? if a.until is .None || (a.until ?? biz.at(0)).secs > now]
+}
+
+priv fn fill(mut mine: str, theirs: str) { if biz.is_empty(mine) { mine = theirs.clone() } }
+
+priv fn add_new<T: std.Eq + std.Clone>(mut mine: Vec<T>, theirs: Vec<T>) { for x in theirs { if !mine.contains(x) { mine.push(x.clone()) } } }
+
+/// What the kept person has not, comes from the one that goes.
+priv fn take_over(mut keep: Person, gone: Person) {
+    fill(mut keep.email, gone.email)
+    fill(mut keep.phone, gone.phone)
+    fill(mut keep.pubkey, gone.pubkey)
+    fill(mut keep.title, gone.title)
+    fill(mut keep.country, gone.country)
+    fill(mut keep.about, gone.about)
+    fill(mut keep.owner_sid, gone.owner_sid)
+    fill(mut keep.username, gone.username)
+    let emails: Vec<str> = [gone.email.clone()]
+    for e in gone.emails { emails.push(e.clone()) }
+    let main = keep.email.clone()
+    add_new(mut keep.emails, [e.clone() for e in emails if !biz.is_empty(e) && e != main])
+    add_new(mut keep.roles, gone.roles)
+    add_new(mut keep.tags, gone.tags)
+    add_new(mut keep.address_sids, gone.address_sids)
+    if keep.owner_sid == (gone.sid ?? "") { keep.owner_sid = "" }
+}
+
+/// One person in place of another, in the fields of one row.
+struct Swap { old: str, new: str, changed: bool = false }
+
+priv fn Swap.one(mut s: Swap, mut sid: str) { if sid == s.old { sid = s.new.clone(); s.changed = true } }
+
+priv fn Swap.maybe(mut s: Swap, mut sid: Option<str>) { if sid is .Some(x) && x == s.old { sid = .Some(s.new.clone()); s.changed = true } }
+
+/// A person who was in the list already is not in it twice.
+priv fn Swap.each(mut s: Swap, mut sids: Vec<str>) {
+    if !sids.contains(s.old) { return }
+    let out: Vec<str> = []
+    for sid in sids { let now = if sid == s.old { s.new.clone() } else { sid.clone() }; if !out.contains(now) { out.push(now) } }
+    sids = out
+    s.changed = true
+}
+
+/// Writes the rows of one type that `change` changes. The rules of the type do not look at them, and
+/// `updated_at` stays: nobody edited the row.
+priv fn swap_in<T: store.Row + store.Obin + std.Clone>(old: str, new: str, change: |mut T, mut Swap| -> ()) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for row in store.all<T>()? {
+        let x = row.clone()
+        let s = Swap { old: old.clone(), new: new.clone() }
+        change(mut x, mut s)
+        if s.changed {
+            store.put_row(store.Row.domain<T>(), store.Row.index_fields<T>(), store.Row.kind<T>(), store.Row.sid(x), store.row_bytes(x), store.Row.cells(x)) catch { e => fail store.broken(e) }
+        }
+    }
+}
+
+/// Every row of every domain that names the person `old` names `new`.
+priv fn move_references(old: str, new: str) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    swap_in<Company>(old, new) { x, s => s.one(mut x.owner_sid) }?
+    swap_in<Person>(old, new) { x, s => s.one(mut x.owner_sid) }?
+    swap_in<Affiliation>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<Interaction>(old, new) { x, s => s.each(mut x.person_sids); s.one(mut x.logged_by_sid) }?
+    swap_in<Lead>(old, new) { x, s => s.one(mut x.owner_sid); s.one(mut x.converted_person_sid) }?
+    swap_in<Activity>(old, new) { x, s => s.one(mut x.owner_sid); s.one(mut x.person_sid) }?
+    swap_in<Quote>(old, new) { x, s => s.one(mut x.person_sid); s.one(mut x.owner_sid) }?
+    swap_in<Campaign>(old, new) { x, s => s.one(mut x.owner_sid) }?
+    swap_in<SupportCase>(old, new) { x, s => s.one(mut x.person_sid); s.one(mut x.owner_sid) }?
+    swap_in<biz.deals.Deal>(old, new) { x, s => s.each(mut x.person_sids); s.one(mut x.owner_sid) }?
+    swap_in<biz.capital.Contract>(old, new) { x, s => s.one(mut x.holder_person_sid); s.each(mut x.signer_sids) }?
+    swap_in<biz.capital.ContractVersion>(old, new) { x, s => for signature in mut x.signatures { s.one(mut signature.person_sid) } }?
+    swap_in<biz.notes.Note>(old, new) { x, s => s.one(mut x.author_sid); s.each(mut x.person_sids) }?
+    swap_in<biz.notes.Notebook>(old, new) { x, s => s.one(mut x.owner_sid) }?
+    swap_in<biz.hub.ExternalLink>(old, new) { x, s => s.each(mut x.person_sids) }?
+    swap_in<biz.hub.Segment>(old, new) { x, s => s.each(mut x.person_sids); s.one(mut x.owner_sid) }?
+    swap_in<biz.business.Attachment>(old, new) { x, s => s.each(mut x.person_sids) }?
+    swap_in<biz.business.ChangeRequest>(old, new) { x, s => s.one(mut x.for_person_sid); s.each(mut x.person_sids) }?
+    swap_in<biz.finance.Shareholder>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.finance.Invoice>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.hr.Employee>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.hr.ExpenseClaim>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.hr.Payslip>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.calendar.Calendar>(old, new) { x, s => s.one(mut x.owner_person_sid) }?
+    swap_in<biz.calendar.Event>(old, new) { x, s =>
+        s.one(mut x.organizer_sid)
+        for a in mut x.attendees { s.maybe(mut a.person_sid); s.maybe(mut a.invited_by_sid) }
+    }?
+    swap_in<biz.contacts.Contact>(old, new) { x, s => s.one(mut x.person_sid) }?
+    swap_in<biz.commerce.CommerceOrder>(old, new) { x, s => s.one(mut x.buyer_sid) }?
+    swap_in<biz.accounting.Partner>(old, new) { x, s => s.one(mut x.person_sid) }?
 }

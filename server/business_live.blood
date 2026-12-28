@@ -13,7 +13,7 @@ pub layer BusinessApi.Live: BusinessApi needs { sql.Db, store.Place, std.sys.Clo
             if mine.len() > 0 { person = mine[0].clone() }
         } else if !biz.is_admin(rpcbin.Caller.who()) && !mine.contains(person) { fail biz.forbidden("a change request can only be filed for yourself") }
         let r = ChangeRequest { requested_by: asker, for_person_sid: person, summary: req.summary.clone(), proposed: req.proposed.clone(), reason: req.reason.clone(), status: .Pending }
-        let subject = std.text.trim(req.subject_sid)
+        let subject = biz.trim(req.subject_sid)
         if subject != "" {
             match req.subject {
                 .None => (),
@@ -58,12 +58,12 @@ pub layer BusinessApi.Live: BusinessApi needs { sql.Db, store.Place, std.sys.Clo
         if name is .None && !who.box { fail biz.bad("an upload needs a signed-in person") }
         if biz.is_empty(req.record_sid) { fail biz.bad("say which record the file is kept on") }
         if !biz.is_admin(who) { own_claim(req.kind, req.record_sid)? }
-        let text = std.text.trim(req.content_base64)
+        let text = biz.trim(req.content_base64)
         let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text)[..], .Standard) catch { std.Malformed { .. } => fail biz.bad("content_base64: this is not base64") }
         let size = bytes.len().to_i64()
         let sha = biz.files.keep(bytes)?
         let a = Attachment { name: req.name.clone(), url: biz.files.url_of(sha), mime: req.mime.clone(), size, uploaded_by: name ?? "box", note: req.note.clone(), sha256: .Some(sha) }
-        let sid = std.text.trim(req.record_sid)
+        let sid = biz.trim(req.record_sid)
         match req.kind {
             .Person => a.person_sids = [sid],
             .Company => a.company_sids = [sid],

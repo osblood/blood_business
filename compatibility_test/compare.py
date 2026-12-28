@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """The same calls to the real Rust hero_business and to the Blood one, and the answers side by side.
 
-    compare.py [--demo] [--show] [DOMAIN...]
+    compare.py [--demo | --back] [--show] [DOMAIN...]
+    compare.py --corpus      make server/corpus.bin again: the rows of hero_business/data, as Rust stores them
 
 steps/<domain>.py has `def steps(c)`: `c("deal_move", req={...})` calls, writes the answer down, and gives
 it back (an error is given back as None). Without --demo both start empty. With --demo Rust first fills
 itself with the demo company, and Blood starts on a copy of that file: steps/<domain>.py then has `demo(c)`.
+--back is the same with a file that Blood made: so each reads what the other wrote.
 Both run at their standard sockets, and are called as JSON through hero_router. One run at a time.
 """
-import fcntl, importlib.util, json, os, pathlib, shutil, signal, socket, subprocess, sys, time
+import contextlib, fcntl, importlib.util, json, os, pathlib, shutil, signal, socket, sqlite3, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -84,8 +86,8 @@ def domains():
     return out
 
 
-def start(service, command, log):
-    p = subprocess.Popen(command, stdout=open(log, "wb"), stderr=subprocess.STDOUT, cwd=REPO)
+def start(service, command, log, **env):
+    p = subprocess.Popen(command, env={**os.environ, **env}, stdout=open(log, "wb"), stderr=subprocess.STDOUT, cwd=REPO)
     for _ in range(300):
         if p.poll() is not None:
             sys.exit(f"{service} stopped at once:\n" + pathlib.Path(log).read_text(errors="replace")[-1500:])
@@ -125,10 +127,31 @@ def difference(a, b, at=""):
     return [] if a == b else [f"{at}: rust {json.dumps(a)[:300]} | blood {json.dumps(b)[:300]}"]
 
 
+def corpus(judge):
+    """Each row as kind, sid and value, each after its length in 4 bytes. `server/demo.blood` reads it."""
+    file = WORK / "corpus.sqlite"
+    for old in WORK.glob("corpus.sqlite*"):
+        old.unlink()
+    j = start(RUST, [judge, "--server", "--demo"], WORK / "rust.log", JUDGE_FILE=str(file))
+    stop(j)
+    out, n = b"", 0
+    with contextlib.closing(sqlite3.connect(file)) as db:
+        for key, value in db.execute("SELECT key, value FROM osis_kv WHERE db = 0 ORDER BY key"):
+            head, _, sid = key.rpartition(":")
+            if not head.startswith(f"osis:{RUST}:") or sid == "_seq":
+                continue
+            for part in (head.split(":")[2].encode(), sid.encode(), bytes(value)):
+                out += len(part).to_bytes(4, "little") + part
+            n += 1
+    (REPO / "server/corpus.bin").write_bytes(out)
+    print(f"server/corpus.bin: {n} rows, {len(out)} bytes")
+
+
 def main():
     global DOMAIN_OF
     args = sys.argv[1:]
-    demo, show = "--demo" in args, "--show" in args
+    back, show = "--back" in args, "--show" in args
+    demo = back or "--demo" in args
     wanted = [a for a in args if not a.startswith("-")] or sorted(p.stem for p in (HERE / "steps").glob("*.py"))
     DOMAIN_OF = domains()
     kind = "demo" if demo else "steps"
@@ -140,15 +163,24 @@ def main():
     judge = subprocess.run([LAB, "builder", "target-dir"], capture_output=True, text=True, check=True).stdout.strip() + "/release/business_judge"
     if (VAR / "sockets/local" / RUST / "rpc_bin.sock").exists() and Call(RUST).raw("system", "system_health", {}).get("result") == "ok":
         sys.exit("a hero_business is running on this Hero: stop it first, the judge needs its name")
+    if "--corpus" in args:
+        return corpus(judge)
     wrong = calls = 0
-    keep = WORK / "demo.sqlite"
+    keep = WORK / ("demo_of_blood.sqlite" if back else "demo.sqlite")
+    ours = lambda file: [str(REPO / "target/blood_business"), "--server", BLOOD, str(file)]
+    if back:
+        keep.unlink(missing_ok=True)  # another build may write another file
     if demo and not keep.exists():
-        j = start(RUST, [judge, str(WORK / "making.sqlite")], WORK / "rust.log")
-        made = Call(RUST).raw("system", "system_demo_load", {})
+        for old in WORK.glob("making.sqlite*"):  # of a run that broke off
+            old.unlink()
+        file = WORK / "making.sqlite"
+        j = start(BLOOD, ours(file), WORK / "blood.log") if back else start(RUST, [judge, "--server"], WORK / "rust.log", JUDGE_FILE=str(file))
+        made = Call(BLOOD if back else RUST).raw("system", "system_demo_load", {})
         stop(j)
         if "error" in made:
             sys.exit(f"the demo company: {made['error']}")
-        subprocess.run(["sqlite3", str(WORK / "making.sqlite"), "PRAGMA wal_checkpoint(TRUNCATE)"], check=True, capture_output=True)
+        with contextlib.closing(sqlite3.connect(WORK / "making.sqlite")) as db:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         (WORK / "making.sqlite").rename(keep)
     for d, f in mods:
         logs = {}
@@ -158,7 +190,7 @@ def main():
                 old.unlink()
             if demo:
                 shutil.copy(keep, file)
-        ps = [start(RUST, [judge, str(files[RUST])], WORK / "rust.log"), start(BLOOD, [str(REPO / "target/blood_business"), "--server", BLOOD, str(files[BLOOD])], WORK / "blood.log")]
+        ps = [start(RUST, [judge, "--server"], WORK / "rust.log", JUDGE_FILE=str(files[RUST])), start(BLOOD, ours(files[BLOOD]), WORK / "blood.log")]
         try:
             for s in (RUST, BLOOD):
                 c = Call(s)
@@ -185,9 +217,14 @@ def main():
         broke = [x for x in logs[RUST] if x[0].startswith("(")]
         for x in broke:
             print(f"WRONG {d}: with Rust {x[0]} {x[2]}")
+        # Parameters of a wrong form are refused by both, so such a call compares nothing: the list is wrong.
+        for x in logs[RUST]:
+            if isinstance(x[2], dict) and str(x[2].get("error", {}).get("message", "") if isinstance(x[2].get("error"), dict) else "").startswith("invalid params for"):
+                broke.append(x)
+                print(f"WRONG {d}: this step compares nothing: {x[0]}: {x[2]['error']['message']}")
         n = len(logs[RUST])
         said_no = sum(1 for x in logs[RUST] if isinstance(x[2], dict) and set(x[2]) == {"error"})
-        print(f"{d} ({kind}): {n} calls, {bad} different; Rust refused {said_no} of them")
+        print(f"{d} ({'back' if back else kind}): {n} calls, {bad} different; Rust refused {said_no} of them")
         wrong, calls = wrong + bad + len(broke), calls + n
     print(f"{calls} calls, {wrong} wrong")
     sys.exit(1 if wrong or not calls else 0)

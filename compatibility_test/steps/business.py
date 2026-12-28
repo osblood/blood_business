@@ -3,7 +3,7 @@ import base64
 
 def steps(c):
     c("business_ping")
-    p = c("person_set", data={"name": "Ann"})
+    p = c("person_save", data={"name": "Ann"})
     c("change_request_file", req={"subject": "person", "subject_sid": p, "summary": "new name"})
     c("change_request_list_mine")
     c("change_request_set", data={"summary": "x", "status": "pending"})

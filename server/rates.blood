@@ -1,0 +1,65 @@
+/// The exchange rates of the European Central Bank.
+namespace biz.capital
+
+priv const ECB_DAILY: str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+
+/// What the bank has on its page. It is fetched before the call begins to write: others need not wait for it.
+pub shareable service Ecb { fn page() -> str }
+pub layer Ecb.Is(text: str): Ecb { fn page() -> str { text.clone() } }
+
+/// As Rust: by `curl`, for Blood 0.0.25 has no TLS.
+pub fn ecb_page() -> str needs { std.sys.Process } fails { rpcbin.Fault } {
+    let c = std.sys.command("curl")
+    c.args = ["-fsSL", "--max-time", "20", ECB_DAILY.clone()]
+    try { std.sys.Process.run(c)?.stdout.clone() } catch {
+        std.sys.Nonzero { output } => fail biz.bad("ECB rates: curl exited ${if output.status is .Code { code } { "exit status: $code" } else { "by a signal" }}: ${biz.trim(output.stderr)}"),
+        std.sys.IoError { kind, .. } => fail biz.bad("ECB rates (curl): $kind"),
+    }
+}
+
+/// The day of the page, and the units of each currency for one euro.
+priv fn read_ecb(xml: str) -> (i64, Map<str, f64>) fails { rpcbin.Fault } {
+    let day: Option<i64> = .None
+    let rates: Map<str, f64> = Map.new()
+    let parts = [p.clone() for p in xml.split("<Cube")]
+    for i in 1..parts.len() {
+        let tag = parts[i].split(">")[0].clone()
+        if attribute(tag, "time") is .Some(t) { day = day_in(t) }
+        if attribute(tag, "currency") is .Some(code) && attribute(tag, "rate") is .Some(r) {
+            let rate: f64 = std.num.parse_f64(r) catch { std.Malformed { .. } => continue }
+            let _ = rates.insert(std.text.upper(code), rate)
+        }
+    }
+    if day is .Some(d) && rates.len() > 0 { (d, rates) } else { fail biz.bad("the ECB feed held no rates") }
+}
+
+/// A rate for every known currency, against the base currency. One that is there for that day stays as it is.
+priv fn add_rates(xml: str) -> u32 needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let (day, rates) = read_ecb(xml)?
+    let _ = rates.insert("EUR", 1.0)
+    let all = store.all<Currency>()?
+    let base = "EUR"
+    for c in all { if c.base { base = std.text.upper(biz.trim(c.code)); break } }
+    let .Some(of_base) = rates.lookup(base) else { fail biz.bad("the ECB does not quote the base currency $base") }
+    let there = store.all<ExchangeRate>()?
+    let added: u32 = 0
+    for c in all {
+        let code = std.text.upper(biz.trim(c.code))
+        let sid = (c.sid ?? "").clone()
+        if code == base { continue }
+        let .Some(rate) = rates.lookup(code) else { continue }
+        let known = false
+        for r in there { if r.currency_sid == sid && biz.day_of(r.date.secs) == day { known = true } }
+        if known { continue }
+        let _ = store.sent(ExchangeRate { currency_sid: sid, rate_micro: std.f64.round(rate / of_base * 1000000.0).to_i64(), date: biz.at(day), source: "ecb" })?
+        added += 1
+    }
+    added
+}
+
+priv fn ecb_words(xml: str) -> str { try { let (day, rates) = read_ecb(xml)?; "${biz.ymd(day)} ${rates.len()} ${rates.lookup("USD") ?? 0.0}" } catch { rpcbin.Fault { text, .. } => text } }
+
+test "the page of the bank is read, and one without rates is refused" {
+    assert ecb_words("<gesmes:Envelope><Cube><Cube time='2026-12-24'><Cube currency='USD' rate='1.25'/><Cube currency='JPY' rate='x'/><Cube currency='gbp' rate='0.5'/></Cube></Cube></gesmes:Envelope>") == "2026-12-24 2 1.25"
+    assert ecb_words("<html>closed</html>") == "the ECB feed held no rates"
+}

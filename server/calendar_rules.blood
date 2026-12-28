@@ -1,9 +1,20 @@
 /// The rules of `calendar` that its schema cannot say. This file is yours: `oschema` made it once.
-///
-/// `fn before(mut x: Self) fails { rpcbin.Fault }` looks at a row before it is written: it refuses
-/// the row, or puts it right. `store.Rules` has the others. Without them a type has only the rules of the schema.
 namespace biz.calendar
 
 impl store.Rules for Calendar {}
-impl store.Rules for Event {}
 impl store.Rules for Resource {}
+
+impl store.Rules for Event {
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        let (from, to) = (x.start_time.secs, x.end_time.secs)
+        if to < from { fail biz.bad("end_time must not be before start_time") }
+        if x.is_all_day && (from % biz.DAY != 0 || to % biz.DAY != 0) { fail biz.bad("an all-day event starts and ends at 00:00:00 UTC (end = the day after the last day)") }
+        if (x.recurrence_parent_sid == "") == (x.recurrence_id is .Some(_)) { fail biz.bad("recurrence_parent_sid and recurrence_id are set together, on a changed occurrence") }
+        if x.rrule is .Some(rule) {
+            if x.recurrence_parent_sid != "" { fail biz.bad("a changed occurrence cannot carry its own rrule") }
+            // Whoever can expand it can read it.
+            let _ = times_of(x, .None, from, from + 1, Set.new()) catch { rpcbin.Fault { text, .. } => fail biz.bad("rrule `$rule`: $text") }
+        }
+        for a in x.attendees { if a.person_sid is .None && (a.email ?? "") == "" { fail biz.bad("an external attendee (no person_sid) needs an email") } }
+    }
+}

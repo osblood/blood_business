@@ -59,13 +59,13 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "async-trait"
-version = "0.1.92"
+version = "0.1.95"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
+checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -238,9 +238,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.15.0"
+version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -510,7 +510,7 @@ checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -641,6 +641,7 @@ dependencies = [
 [[package]]
 name = "hero_business_server"
 version = "0.1.0"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_business.git?branch=development#c9504bd707207eab9d829d4865713bace25bf332"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -673,6 +674,7 @@ dependencies = [
 [[package]]
 name = "hero_business_types"
 version = "0.1.0"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_business.git?branch=development#c9504bd707207eab9d829d4865713bace25bf332"
 dependencies = [
  "herolib_macros",
  "serde",
@@ -682,7 +684,7 @@ dependencies = [
 [[package]]
 name = "hero_lifecycle"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "anyhow",
  "axum",
@@ -709,7 +711,7 @@ dependencies = [
 [[package]]
 name = "hero_lifecycle_http"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "anyhow",
  "axum",
@@ -743,7 +745,7 @@ dependencies = [
 [[package]]
 name = "hero_osis_db_client"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "async-trait",
  "blake2 0.10.6",
@@ -762,7 +764,7 @@ dependencies = [
 [[package]]
 name = "herolib_blueprinter"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "herolib_oschema",
  "herolib_socketpath",
@@ -773,7 +775,7 @@ dependencies = [
 [[package]]
 name = "herolib_clients_core"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "anyhow",
  "herolib_core",
@@ -787,7 +789,7 @@ dependencies = [
 [[package]]
 name = "herolib_core"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "anyhow",
  "blake2 0.11.0",
@@ -815,17 +817,17 @@ dependencies = [
 [[package]]
 name = "herolib_core_macros"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
 name = "herolib_macros"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "herolib_blueprinter",
  "herolib_oschema",
@@ -836,14 +838,14 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "syn 3.0.10",
+ "syn 3.0.12",
  "toml",
 ]
 
 [[package]]
 name = "herolib_openrpc"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -865,7 +867,7 @@ dependencies = [
 [[package]]
 name = "herolib_oschema"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "brotli",
  "herolib_sid",
@@ -881,7 +883,7 @@ dependencies = [
 [[package]]
 name = "herolib_oschema_server"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -896,7 +898,7 @@ dependencies = [
 [[package]]
 name = "herolib_oschema_server_http"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "axum",
  "herolib_oschema_server",
@@ -909,7 +911,7 @@ dependencies = [
 [[package]]
 name = "herolib_osis"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "hero_osis_db_client",
  "herolib_core",
@@ -931,7 +933,7 @@ dependencies = [
 [[package]]
 name = "herolib_route"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "web-sys",
 ]
@@ -939,7 +941,7 @@ dependencies = [
 [[package]]
 name = "herolib_rpc"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 dependencies = [
  "blake3",
  "crc32c",
@@ -957,7 +959,7 @@ dependencies = [
 [[package]]
 name = "herolib_service"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "anyhow",
  "herolib_core",
@@ -973,7 +975,7 @@ dependencies = [
 [[package]]
 name = "herolib_sid"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#aaecd16a1aa40b9e65bed3806705238536f0e7b8"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git?branch=development#059942478b44a3fedde652bf8934546e52e2dd6e"
 dependencies = [
  "serde",
  "thiserror",
@@ -982,7 +984,7 @@ dependencies = [
 [[package]]
 name = "herolib_socketpath"
 version = "0.6.0"
-source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#26263d402b9155f77243d30ea71fd3b11b83c6f7"
+source = "git+https://forge.ourworld.tf/lhumina_code/hero_lib.git?branch=development#363c6e53c3efa046f06af3b7bb0b2511508dd267"
 
 [[package]]
 name = "hex"
@@ -1127,9 +1129,9 @@ dependencies = [
 
 [[package]]
 name = "icalendar"
-version = "0.17.18"
+version = "0.17.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6277671423f0b016de074fd087f908bc4892ae9bddbca0e7498e1fbb7d95324e"
+checksum = "2f4281901bca79b78d829aee55078aa7c131835f0062b60a6adf6f85d0012dd3"
 dependencies = [
  "chrono",
  "iso8601",
@@ -1178,9 +1180,9 @@ dependencies = [
 
 [[package]]
 name = "iso8601"
-version = "0.6.6"
+version = "0.6.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ffd3254cf2b0fc53e38414bdba99719f3e269db8a6519731b68a3a90040c41b"
+checksum = "24c8c1a3ce112da400044896e1ac4d4aa69e792979e7c9163b3b14d72f8d07da"
 dependencies = [
  "nom",
 ]
@@ -1395,19 +1397,19 @@ dependencies = [
 
 [[package]]
 name = "prettyplease"
-version = "0.3.0"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
+checksum = "34578cb2432d558ff01ef44f21674a72cdce9992b1ee50048d0f27c8f7ffdf40"
 dependencies = [
  "proc-macro2",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
 ]
@@ -1573,7 +1575,7 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -1726,9 +1728,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.10"
+version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1753,22 +1755,23 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -1782,9 +1785,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.55.0"
+version = "1.55.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
 dependencies = [
  "bytes",
  "libc",
@@ -1804,7 +1807,7 @@ checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -1919,7 +1922,7 @@ checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
 ]
 
 [[package]]
@@ -2102,7 +2105,7 @@ dependencies = [
  "bumpalo",
  "proc-macro2",
  "quote",
- "syn 3.0.10",
+ "syn 3.0.12",
  "wasm-bindgen-shared",
 ]
 

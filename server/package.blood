@@ -2,8 +2,8 @@
 Package {
     name: "biz"
     entry: "biz.main"
-    // `mallopt`: see memory.blood. `hero_carried_*`: services/hero_business in the program, from `oschema meta`.
-    ffi: Ffi { symbols: ["mallopt", "hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
+    // `mallopt`: see memory.blood. `hero_carried_*`: services/hero_business in the program, from `oschema meta`. `demo_corpus_*`: demo.blood.
+    ffi: Ffi { symbols: ["mallopt", "hero_carried_*", "demo_corpus_*"], common: Link { c_sources: ["gen/carried.c", "corpus.c"], include_dirs: ["gen", "."] } }
     deps: [
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },

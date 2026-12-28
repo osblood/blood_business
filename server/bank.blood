@@ -1,0 +1,104 @@
+/// The bank account money moves through, bank statements, and the depreciation of fixed assets.
+namespace biz.accounting
+
+/// The one that is named, or else the only active one of the book.
+pub fn bank_of(b: Book, wanted: Option<str>) -> BankAccount needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let all = [x.clone() for x in store.all<BankAccount>()? if x.book_sid == (b.sid ?? "")]
+    let found = if filled(wanted) is .Some(w) { [x.clone() for x in all if (x.sid ?? "") == w] } else { [x.clone() for x in all if x.active] }
+    if found.len() == 0 {
+        if filled(wanted) is .Some(_) { fail biz.bad("bank_account_sid: not a bank account of book ${b.name}") }
+        fail biz.bad("book ${b.name} has no active bank account: add one (BankAccount) first")
+    }
+    if found.len() > 1 { fail biz.bad("book ${b.name} has ${found.len()} active bank accounts: name the one the money moved through (bank_account_sid)") }
+    check_bank(found[0], currency_of(b), "payments")?
+    found[0].clone()
+}
+
+priv fn check_bank(x: BankAccount, currency: str, what: str) fails { rpcbin.Fault } {
+    if std.text.lower(biz.trim(x.currency)) != currency { fail biz.bad("${x.name} is a ${x.currency} account in a $currency book: book foreign-currency $what with entry_save") }
+    if biz.is_empty(x.account_sid) || biz.is_empty(x.journal_sid) { fail biz.bad("bank account ${x.name} needs account_sid and journal_sid") }
+}
+
+/// Books every line that names an account and is not booked yet. One line that is refused does not stop
+/// the others: they stay booked, and the answer says what was refused.
+pub fn post_statement(sid: str) -> BankStatement needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let s = store.get<BankStatement>(sid)?
+    let bank = store.get<BankAccount>(s.bank_account_sid)?
+    let currency = currency_of(book(s.book_sid)?)
+    check_bank(bank, currency, "statements")?
+    let refused: Vec<str> = []
+    let (moved, open): (i64, u64) = (0, 0)
+    for i in 0..s.lines.len() {
+        let l = s.lines[i].clone()
+        let v = value(l.amount)
+        moved += v
+        if l.entry_sid is .None && v != 0 && filled(l.account_sid) is .Some(account) {
+            let other = line(currency, account, 0 - v)
+            other.partner_sid = l.partner_sid.clone()
+            let e = JournalEntry {
+                book_sid: s.book_sid.clone(), journal_sid: bank.journal_sid.clone(), date: l.date, status: .Draft, source: .Bank, source_sid: sid.clone(), reference: s.number.clone(),
+                description: if l.communication is .Some(c) { c.clone() } else { l.counterparty ?? "Bank movement" }, partner_sid: l.partner_sid ?? "", lines: [line(currency, bank.account_sid, v), other],
+            }
+            try { s.lines[i].entry_sid = post(e, false)?.sid.clone() } catch { rpcbin.Fault { text, .. } => refused.push("line $i: $text") }
+        }
+        if s.lines[i].entry_sid is .None { open += 1 }
+    }
+    let agrees = value(s.start_balance) + moved == value(s.end_balance)
+    s.status = if agrees && open == 0 { .Reconciled } else { .Open }
+    let out = store.put(s)?
+    if refused.len() > 0 { fail biz.kept("booked what could be booked; refused: ${std.text.join(refused, "; ")}") }
+    if !agrees { fail biz.kept("lines booked, but start_balance + lines ≠ end_balance: check the statement") }
+    out
+}
+
+/// Books what every active asset of a book loses in value up to the end of a month: one entry for each.
+pub fn depreciate(book_sid: str, until: i64) -> Vec<str> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let currency = currency_of(book(book_sid)?)
+    let last = biz.month_end(biz.day_of(until))
+    let out: Vec<str> = []
+    for x in store.all<FixedAsset>()? {
+        if x.book_sid != book_sid || x.status != .Active || x.method == .None { continue }
+        let a = x.clone()
+        let was = biz.micro(a.depreciated)
+        let now = depreciated(a, last)
+        if now == was { continue }
+        let e = post(JournalEntry {
+            book_sid: book_sid.clone(), journal_sid: a.journal_sid.clone(), date: biz.at(last), status: .Draft, source: .Asset, source_sid: (a.sid ?? "").clone(), reference: a.code.clone(),
+            description: "Depreciation ${a.code} ${a.name} to ${biz.ymd(last)}", lines: [line(currency, a.expense_account_sid, now - was), line(currency, a.accum_account_sid, was - now)],
+        }, false) catch { rpcbin.Fault { text, .. } => fail biz.bad("asset ${a.code}: $text") }
+        a.depreciated = amount(currency, now)
+        a.depreciated_until = .Some(biz.at(last))
+        if now >= biz.micro(a.cost) - biz.micro(a.salvage) { a.status = .Depreciated }
+        let _ = store.set(a)?
+        out.push((e.sid ?? "").clone())
+    }
+    out
+}
+
+/// What an asset has lost in all at the end of the month `last`, month after month from where it was.
+pub fn depreciated(a: FixedAsset, last: i64) -> i64 {
+    let cost = biz.micro(a.cost)
+    let base = cost - biz.micro(a.salvage)
+    let done = biz.micro(a.depreciated)
+    let start = biz.month_start(a.in_service_date.secs)
+    let m = if a.depreciated_until is .Some(t) { biz.months_later(biz.month_start(t.secs), 1) } else { start }
+    let life = if a.life_months < 1 { 1 } else { a.life_months.to_i64() }
+    while m <= last && done < base {
+        let k = biz.months_between(start, m) + 1
+        let charge = if a.method == .StraightLine {
+            (if k >= life { base } else { round_cent(share(base, k, life)) }) - done
+        } else {
+            let falling = round_cent(((cost - done).to_f64() * a.declining_rate / 100.0 / 12.0).to_i64())
+            let left = life - k + 1
+            let even = round_cent((base - done) / (if left < 1 { 1 } else { left }))
+            if falling > even { falling } else { even }
+        }
+        if charge > base - done { charge = base - done }
+        if charge > 0 { done += charge }
+        m = biz.months_later(m, 1)
+    }
+    done
+}
+
+/// `v * part / whole`, without overflow in between; for `v` and `part` not below zero.
+pub fn share(v: i64, part: i64, whole: i64) -> i64 { if v <= 0 || part <= 0 { 0 } else { (biz.capital.mul_div(v.to_u64(), part.to_u64(), whole.to_u64()) ?? 0).to_i64() } }

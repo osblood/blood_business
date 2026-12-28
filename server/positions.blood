@@ -1,0 +1,166 @@
+/// Who holds what of a company, and what became of their money.
+namespace biz.capital
+
+/// A year of 365.2425 days, in seconds.
+priv const YEAR: f64 = 31556952.0
+
+/// Put in by the holder, or turned into this contract by a conversion.
+priv fn is_paid_in(t: Transaction) -> bool { t.flow == .ToIssuer && (t.kind == .Investment || t.kind == .Conversion) }
+priv fn is_returned(t: Transaction) -> bool { t.flow == .ToHolder && (t.kind == .Repayment || t.kind == .Interest || t.kind == .Dividend || t.kind == .Exit) }
+/// Whether its units are a part of the company.
+priv fn is_equity(k: InstrumentKind) -> bool { k == .Equity || k == .Options || k == .Warrant }
+priv fn is_held(c: Contract) -> bool { c.state != .Terminated && c.state != .Draft }
+
+priv fn moved_by_contract() -> Map<str, Vec<Transaction>> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let by: Map<str, Vec<Transaction>> = Map.new()
+    for t in store.all<Transaction>()? { by.push_entry(t.contract_sid.clone(), t.clone()) }
+    by
+}
+
+/// The instruments of a company that have not converted, by sid.
+priv fn issued_by(company_sid: str) -> Map<str, InstrumentKind> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let kinds: Map<str, InstrumentKind> = Map.new()
+    for i in store.all<Instrument>()? { if i.issuer_sid == company_sid && i.state != .Converted { let _ = kinds.insert((i.sid ?? "").clone(), i.kind) } }
+    kinds
+}
+
+/// All units of a company, with its options and warrants: what a cap price is spread over.
+priv fn issuer_units(company_sid: str) -> f64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let kinds = issued_by(company_sid)?
+    let sum = 0.0
+    for c in store.all<Contract>()? { if is_held(c) && kinds.lookup(c.instrument_sid) is .Some(k) && is_equity(k) { sum += c.units ?? 0.0 } }
+    sum
+}
+
+/// A sum in one currency, and apart from it what has no rate into that currency.
+priv struct Total { sum: (str, u64), apart: Unconverted }
+
+priv fn Total.of(currency: str) -> Total { Total { sum: (currency.clone(), 0), apart: Unconverted.none() } }
+priv fn Total.add(mut t: Total, fx: Fx, amount: (str, u64), date: Option<i64>) {
+    if fx.convert(amount, t.sum.0, date) is .Some(a) { t.sum.1 += a.1 } else { t.apart.push(amount) }
+}
+/// Without what is in `b`, and never below zero.
+priv fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+/// The name of a person or a company, or its sid when there is none.
+priv fn name_of(kind: biz.hub.ItemKind, sid: str) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if kind == .Company {
+        if store.find<biz.crm.Company>(sid)? is .Some(c) { return c.name.clone() }
+    } else if store.find<biz.crm.Person>(sid)? is .Some(p) { return p.name.clone() }
+    sid.clone()
+}
+
+/// One row for each contract, the largest part of the company first.
+priv fn cap_rows(company_sid: str) -> Vec<CapRow> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let fx = Fx.load()?
+    let kinds = issued_by(company_sid)?
+    let all_units = issuer_units(company_sid)?
+    let moved = moved_by_contract()?
+    let rows: Vec<CapRow> = []
+    for c in store.all<Contract>()? {
+        if !is_held(c) { continue }
+        let .Some(kind) = kinds.lookup(c.instrument_sid) else { continue }
+        let (paid_in, committed) = (Total.of(fx.base), Total.of(fx.base))
+        for t in moved.lookup(c.sid ?? "") ?? [] { if is_paid_in(t) { paid_in.add(fx, t.amount, .None) } }
+        committed.add(fx, c.amount, .None)
+        let holder = biz.hub.ItemRef { kind: .Person, sid: c.holder_person_sid.clone() }
+        if c.holder_company_sid != "" { holder = biz.hub.ItemRef { kind: .Company, sid: c.holder_company_sid.clone() } }
+        let units = c.units ?? 0.0
+        rows.push(CapRow {
+            holder_name: name_of(holder.kind, holder.sid)?, holder, contract_sid: (c.sid ?? "").clone(), instrument_sid: c.instrument_sid.clone(), kind,
+            committed: committed.sum.clone(), committed_not_converted: committed.apart.list(), paid_in: paid_in.sum.clone(), paid_in_not_converted: paid_in.apart.list(),
+            units, pct: if is_equity(kind) && all_units > 0.0 { units * 100.0 / all_units } else { 0.0 },
+        })
+    }
+    rows.sort_by() { a, b => if a.pct > b.pct { .Less } else if a.pct < b.pct { .Greater } else { b.committed.1.cmp(a.committed.1) } }
+    rows
+}
+
+/// In the currency of the contract, each payment at the rate of its day.
+priv fn balance(contract_sid: str) -> ContractBalance needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let c = store.get<Contract>(contract_sid)?
+    let fx = Fx.load()?
+    let zero: (str, u64) = (c.amount.0.clone(), 0)
+    let (paid_in, returned, repaid, interest) = (Total.of(c.amount.0), Total.of(c.amount.0), Total.of(c.amount.0), Total.of(c.amount.0))
+    let first_in: Option<i64> = .None
+    for t in store.all<Transaction>()? {
+        if t.contract_sid != contract_sid { continue }
+        let date: Option<i64> = .Some(t.date.secs)
+        if is_paid_in(t) {
+            paid_in.add(fx, t.amount, date)
+            if !(first_in is .Some(f) && f <= t.date.secs) { first_in = date }
+        }
+        if is_returned(t) { returned.add(fx, t.amount, date) }
+        if t.flow == .ToHolder && t.kind == .Repayment { repaid.add(fx, t.amount, date) }
+        if t.flow == .ToHolder && t.kind == .Interest { interest.add(fx, t.amount, date) }
+    }
+    let now = biz.now()
+    let out = ContractBalance {
+        committed: c.amount.clone(), outstanding: (c.amount.0.clone(), less(c.amount.1, paid_in.sum.1)), paid_in: paid_in.sum.clone(), paid_in_not_converted: paid_in.apart.list(),
+        returned: returned.sum.clone(), returned_not_converted: returned.apart.list(), principal_open: zero.clone(), interest_due: zero,
+    }
+    if c.ends_at is .Some(e) && e.secs >= now { out.next_due = .Some(e) }
+    if c.instrument_sid == "" { return out }
+    let .Some(i) = store.find<Instrument>(c.instrument_sid)? else { return out }
+    if i.maturity is .Some(m) && m.secs >= now { out.next_due = .Some(m) }
+    if i.kind == .Loan || i.kind == .Convertible {
+        out.principal_open.1 = less(paid_in.sum.1, repaid.sum.1)
+        if first_in is .Some(f) && f < now {
+            let accrued = out.principal_open.1.to_f64() * (i.interest_pct ?? 0.0) / 100.0 * ((now - f).to_f64() / YEAR)
+            if accrued > 0.0 { out.interest_due.1 = less(accrued.to_u64(), interest.sum.1) }
+        }
+    }
+    out
+}
+
+/// What somebody has in one company, while it is added up.
+priv struct Stake { p: Position, invested: Total, returned: Total, open: Total }
+
+/// One row for each company, the most invested first. `open` is at cost.
+priv fn positions(holder: biz.hub.ItemRef) -> Vec<Position> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let fx = Fx.load()?
+    let issuer: Map<str, str> = Map.new()
+    for i in store.all<Instrument>()? { let _ = issuer.insert((i.sid ?? "").clone(), i.issuer_sid.clone()) }
+    let moved = moved_by_contract()?
+    let stakes: Vec<Stake> = []
+    for c in store.all<Contract>()? {
+        let is_theirs = (holder.kind == .Person && c.holder_person_sid == holder.sid) || (holder.kind == .Company && c.holder_company_sid == holder.sid)
+        let company = issuer.lookup(c.instrument_sid) ?? ""
+        if !is_theirs || company == "" { continue }
+        let at: u64 = 0
+        while at < stakes.len() && stakes[at].p.company_sid != company { at += 1 }
+        if at == stakes.len() {
+            let p = Position { company_sid: company.clone(), company_name: name_of(.Company, company)?, invested: fx.zero(), returned: fx.zero(), open: fx.zero() }
+            stakes.push(Stake { p, invested: Total.of(fx.base), returned: Total.of(fx.base), open: Total.of(fx.base) })
+        }
+        let (invested, repaid) = (Total.of(fx.base), Total.of(fx.base))
+        for t in moved.lookup(c.sid ?? "") ?? [] {
+            if t.flow == .ToIssuer && t.kind == .Investment { invested.add(fx, t.amount, .None) }
+            if is_returned(t) { stakes[at].returned.add(fx, t.amount, .None) }
+            if t.kind == .Writeoff || (t.flow == .ToHolder && (t.kind == .Repayment || t.kind == .Exit)) { repaid.add(fx, t.amount, .None) }
+        }
+        stakes[at].invested.sum.1 += invested.sum.1
+        stakes[at].invested.apart.merge(invested.apart)
+        stakes[at].open.sum.1 += less(invested.sum.1, repaid.sum.1)
+        for a in invested.apart.list() { stakes[at].open.apart.push((a.0.clone(), less(a.1, repaid.apart.amount_of(a.0)))) }
+        stakes[at].p.contracts += 1
+    }
+    let out: Vec<Position> = []
+    for s in stakes {
+        let p = s.p.clone()
+        p.invested = s.invested.sum.clone()
+        p.invested_not_converted = s.invested.apart.list()
+        p.returned = s.returned.sum.clone()
+        p.returned_not_converted = s.returned.apart.list()
+        p.open = s.open.sum.clone()
+        p.open_not_converted = s.open.apart.list()
+        if p.invested.1 > 0 { p.multiple = (p.returned.1 + p.open.1).to_f64() / p.invested.1.to_f64() }
+        out.push(p)
+    }
+    out.sort_by() { a, b =>
+        let (apart_a, apart_b) = (a.invested_not_converted.len() > 0, b.invested_not_converted.len() > 0)
+        if a.invested.1 != b.invested.1 { b.invested.1.cmp(a.invested.1) }
+        else if apart_a != apart_b { if apart_a { .Less } else { .Greater } } else { std.text.cmp(a.company_name, b.company_name) }
+    }
+    out
+}

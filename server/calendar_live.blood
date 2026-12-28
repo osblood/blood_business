@@ -1,16 +1,223 @@
-/// What the domain `calendar` does. This file is yours: `oschema` made it once, and never writes it again.
+/// The shared calendars: what happens when, who is busy, who is reminded, and the exchange with other calendars. This file is yours.
 namespace biz.calendar
 
-pub layer CalendarApi.Live: CalendarApi {
-    fn calendar_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("calendar_ping")? }
-    fn calendar_get_ics(calendar_sid: str) -> str fails { rpcbin.Fault } { rpcbin.not_made("calendar_get_ics")? }
-    fn calendar_import_ics(req: CalendarImportIcsReq) -> CalendarImportIcsResult fails { rpcbin.Fault } { rpcbin.not_made("calendar_import_ics")? }
-    fn event_get_in_range(req: EventRangeReq) -> std.Vec<EventOccurrence> fails { rpcbin.Fault } { rpcbin.not_made("event_get_in_range")? }
-    fn event_get_busy(req: EventBusyReq) -> std.Vec<BusySlot> fails { rpcbin.Fault } { rpcbin.not_made("event_get_busy")? }
-    fn event_get_due_reminders(req: EventDueRemindersReq) -> std.Vec<DueReminder> fails { rpcbin.Fault } { rpcbin.not_made("event_get_due_reminders")? }
-    fn event_get_pending_invites(attendee: str) -> std.Vec<Event> fails { rpcbin.Fault } { rpcbin.not_made("event_get_pending_invites")? }
-    fn event_skip_occurrence(req: EventSkipOccurrenceReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_skip_occurrence")? }
-    fn event_add_attendee(req: EventAttendeeAddReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_add_attendee")? }
-    fn event_remove_attendee(req: EventAttendeeReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_remove_attendee")? }
-    fn event_update_attendee_status(req: EventAttendeeStatusReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_update_attendee_status")? }
+/// More of one series than this no question gets.
+priv const TIMES_MOST: u64 = 2000
+
+pub layer CalendarApi.Live: CalendarApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn calendar_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn calendar_get_ics(calendar_sid: str) -> str fails { rpcbin.Fault } {
+        let c = store.get<Calendar>(calendar_sid)?
+        ics_of(c, [e.clone() for e in store.all<Event>()? if e.calendar_sid == calendar_sid && e.status != .Draft], biz.now())
+    }
+    /// An event that is here already, by its uid, is changed.
+    fn calendar_import_ics(req: CalendarImportIcsReq) -> CalendarImportIcsResult fails { rpcbin.Fault } {
+        let c = store.get<Calendar>(req.calendar_sid)?
+        let events = events_of(req.ics, req.calendar_sid, c.timezone)?
+        let here: Map<str, Event> = Map.new()
+        for e in store.all<Event>()? { if e.calendar_sid == req.calendar_sid { here.insert(import_key(uid_of(e), e.recurrence_id), e.clone()) } }
+        let series: Map<str, str> = Map.new()
+        for (key, e) in here.entries() { if e.recurrence_id is .None { series.insert(uid_of(e), (e.sid ?? "").clone()) } }
+        let out = CalendarImportIcsResult {}
+        // The series first: a changed time needs the sid of its series.
+        for changes in [false, true] {
+            for given in events {
+                if (given.recurrence_id is .Some(_)) != changes { continue }
+                let e = given.clone()
+                let uid = uid_of(e)
+                if changes {
+                    let .Some(parent) = series.lookup(uid) else { fail biz.bad("ics: $uid: a changed occurrence whose series is not in the calendar") }
+                    e.recurrence_parent_sid = parent
+                }
+                if here.lookup(import_key(uid, e.recurrence_id)) is .Some(old) { keep_ours(mut e, old); out.updated += 1 } else { out.created += 1 }
+                let sid = store.set(e)?
+                if !changes { series.insert(uid, sid) }
+            }
+        }
+        out
+    }
+    fn event_get_in_range(req: EventRangeReq) -> std.Vec<EventOccurrence> fails { rpcbin.Fault } {
+        check_window(req.start_time, req.end_time)?
+        expand(req.calendar_sid, req.start_time.secs, req.end_time.secs)?
+    }
+    fn event_get_busy(req: EventBusyReq) -> std.Vec<BusySlot> fails { rpcbin.Fault } {
+        check_window(req.start_time, req.end_time)?
+        let out: Vec<BusySlot> = []
+        for sid in req.resource_sids {
+            if !store.get<Resource>(sid)?.bookable { out.push(BusySlot { who_sid: sid.clone(), start_time: req.start_time, end_time: req.end_time }) }
+        }
+        for o in expand(.None, req.start_time.secs, req.end_time.secs)? {
+            let e = o.event
+            let sid = e.sid ?? ""
+            if e.transparency != .Busy || e.status == .Cancelled || (req.ignore_event_sid ?? "") == sid { continue }
+            let who = [p.clone() for p in req.person_sids if e.organizer_sid == p || attends(e, p)]
+            for r in req.resource_sids { if e.resource_sids.contains(r) { who.push(r.clone()) } }
+            for w in who { out.push(BusySlot { who_sid: w.clone(), event_sid: sid.clone(), start_time: o.start_time, end_time: o.end_time }) }
+        }
+        out.sort_by() { a, b => by_time(a.start_time, a.end_time, b.start_time, b.end_time) }
+        out
+    }
+    fn event_get_due_reminders(req: EventDueRemindersReq) -> std.Vec<DueReminder> fails { rpcbin.Fault } {
+        check_window(req.start_time, req.end_time)?
+        // An event that starts after the window can have its reminder in it.
+        let longest: i64 = 0
+        for e in store.all<Event>()? { for r in e.reminders { if r.before_minutes.to_i64() * 60 > longest { longest = r.before_minutes.to_i64() * 60 } } }
+        let out: Vec<DueReminder> = []
+        for o in expand(.None, req.start_time.secs, req.end_time.secs + longest)? {
+            let e = o.event
+            if e.status == .Cancelled || e.status == .Draft { continue }
+            for r in e.reminders {
+                let at = o.start_time.secs - r.before_minutes.to_i64() * 60
+                if at < req.start_time.secs || at >= req.end_time.secs { continue }
+                out.push(DueReminder {
+                    event_sid: (e.sid ?? "").clone(), title: e.title.clone(), occurrence_start: o.start_time, remind_at: biz.at(at),
+                    before_minutes: r.before_minutes, method: r.method, recipients: [a.clone() for a in e.attendees if a.status != .Declined],
+                })
+            }
+        }
+        out.sort_by() { a, b => a.remind_at.secs.cmp(b.remind_at.secs) }
+        out
+    }
+    /// A single event that is over needs no answer any more; a series may still go on.
+    fn event_get_pending_invites(attendee: str) -> std.Vec<Event> fails { rpcbin.Fault } {
+        let now = biz.now()
+        let out: Vec<Event> = []
+        for e in store.all<Event>()? {
+            if e.status != .Published || (e.rrule is .None && e.end_time.secs <= now) { continue }
+            for a in e.attendees { if a.status == .Pending && is_attendee(a, attendee) { out.push(e.clone()); break } }
+        }
+        out.sort_by() { a, b => a.start_time.secs.cmp(b.start_time.secs) }
+        out
+    }
+    fn event_skip_occurrence(req: EventSkipOccurrenceReq) -> Event fails { rpcbin.Fault } {
+        let e = store.get<Event>(req.event_sid)?
+        if e.rrule is .None { fail biz.bad("event_sid: not a recurring series") }
+        if e.exdates.contains(req.recurrence_id) { return e }
+        e.exdates.push(req.recurrence_id)
+        e.exdates.sort_by() { a, b => a.secs.cmp(b.secs) }
+        store.put(e)?
+    }
+    fn event_add_attendee(req: EventAttendeeAddReq) -> Event fails { rpcbin.Fault } {
+        let (person, email) = (filled(req.person_sid), filled(req.email))
+        let .Some(key) = (if person is .Some(_) { person.clone() } else { email.clone() }) else { fail biz.bad("person_sid or email: name who to invite") }
+        let e = store.get<Event>(req.event_sid)?
+        for a in e.attendees { if is_attendee(a, key) { return e.clone() } }
+        e.attendees.push(Attendee {
+            person_sid: person, name: req.name.clone(), email, status: .Pending, required: req.required,
+            invited_by_sid: req.invited_by_sid.clone(), invite_note: req.note.clone(),
+            log: [AttendeeLog { timestamp: biz.at(biz.now()), status: .Pending, remark: req.note.clone() }],
+        })
+        store.put(e)?
+    }
+    fn event_remove_attendee(req: EventAttendeeReq) -> Event fails { rpcbin.Fault } {
+        let e = store.get<Event>(req.event_sid)?
+        let left = [a.clone() for a in e.attendees if !is_attendee(a, req.attendee)]
+        if left.len() == e.attendees.len() { return e }
+        e.attendees = left
+        store.put(e)?
+    }
+    fn event_update_attendee_status(req: EventAttendeeStatusReq) -> Event fails { rpcbin.Fault } {
+        if req.status == .Pending { fail biz.bad("status: an answer is accepted, declined or tentative") }
+        let e = store.get<Event>(req.event_sid)?
+        let now = biz.at(biz.now())
+        for a in mut e.attendees {
+            if !is_attendee(a, req.attendee) { continue }
+            a.status = req.status
+            a.responded_at = .Some(now)
+            a.log.push(AttendeeLog { timestamp: now, status: req.status, remark: filled(req.remark) })
+            return store.put(e)?
+        }
+        fail biz.bad("attendee: `${req.attendee}` is not an attendee of this event")
+    }
+}
+
+priv fn filled(x: Option<str>) -> Option<str> { if x == .Some("") { .None } else { x.clone() } }
+
+priv fn import_key(uid: str, changes: Option<rpcbin.Time>) -> str { if changes is .Some(at) { "${at.secs} $uid" } else { " $uid" } }
+
+/// What a calendar text does not say stays as it was.
+priv fn keep_ours(mut e: Event, old: Event) {
+    e.sid = old.sid.clone()
+    e.uid = old.uid.clone()
+    e.priority = old.priority
+    e.public = old.public
+    e.docs = old.docs.clone()
+    e.resource_sids = old.resource_sids.clone()
+    e.organizer_sid = old.organizer_sid.clone()
+    e.company_sid = old.company_sid.clone()
+    e.deal_sid = old.deal_sid.clone()
+    e.source = old.source.clone()
+    e.color = old.color.clone()
+}
+
+/// An attendee by the sid of the person, or by the email.
+priv fn is_attendee(a: Attendee, key: str) -> bool { (a.person_sid is .Some(person) && person == key) || (a.email is .Some(mail) && std.text.eq_ignore_ascii_case(mail, key)) }
+
+priv fn attends(e: Event, person_sid: str) -> bool {
+    for a in e.attendees { if a.status != .Declined && a.person_sid is .Some(person) && person == person_sid { return true } }
+    false
+}
+
+priv fn by_time(start_a: rpcbin.Time, end_a: rpcbin.Time, start_b: rpcbin.Time, end_b: rpcbin.Time) -> Ordering {
+    if start_a.secs == start_b.secs { end_a.secs.cmp(end_b.secs) } else { start_a.secs.cmp(start_b.secs) }
+}
+
+priv fn check_window(start: rpcbin.Time, end: rpcbin.Time) fails { rpcbin.Fault } {
+    if end.secs <= start.secs { fail biz.bad("end_time must be after start_time") }
+    if end.secs - start.secs > 3660 * biz.DAY { fail biz.bad("the window may span at most ten years") }
+}
+
+/// From the year -262143 to 262142.
+priv fn is_a_time(secs: i64) -> bool { secs >= -8334601228800 && secs <= 8210266876799 }
+
+priv fn checked_time(secs: i64) -> i64 fails { rpcbin.Fault } { if is_a_time(secs) { secs } else { fail biz.bad("time $secs is out of range") } }
+
+/// Where a series keeps the time of its clock: its own zone, else the one of its calendar. Whole days are in UTC.
+priv fn zone_for(e: Event, calendar_zone: Option<str>) -> Zone fails { rpcbin.Fault } {
+    let name = if e.is_all_day { "" } else { e.timezone ?? calendar_zone ?? "" }
+    if name == "" { return utc() }
+    let .Some(z) = zone_of(name) else { fail biz.bad("timezone: unknown zone `$name`") }
+    z
+}
+
+/// When an event is, as far as that touches `[from, to)`. `moved`: the times of a series that have a row of their own.
+priv fn times_of(e: Event, calendar_zone: Option<str>, from: i64, to: i64, moved: Set<i64>) -> Vec<(i64, i64, Option<i64>)> fails { rpcbin.Fault } {
+    let (start, length) = (e.start_time.secs, e.end_time.secs - e.start_time.secs)
+    let out: Vec<(i64, i64, Option<i64>)> = []
+    let rule = e.rrule ?? ""
+    if biz.is_empty(rule) {
+        let changes: Option<i64> = if e.recurrence_id is .Some(at) { .Some(at.secs) } else { .None }
+        if touches(start, start + length, from, to) { out.push((start, start + length, changes)) }
+        return out
+    }
+    let zone = zone_for(e, calendar_zone)?
+    let read = rule_of(bare_rule(rule))?
+    let whole = read.starting(checked_time(start)?, zone)?
+    for at in whole.between(start, zone, checked_time(from - length - 1)?, checked_time(to)?, TIMES_MOST) {
+        if touches(at, at + length, from, to) && !moved.contains(at) && !e.exdates.contains(biz.at(at)) { out.push((at, at + length, .Some(at))) }
+    }
+    out
+}
+
+/// An event without a length counts too.
+priv fn touches(start: i64, end: i64, from: i64, to: i64) -> bool { start < to && (end > from || (start >= from && end == start)) }
+
+/// All events in `[from, to)`, on one calendar or on all, with a changed time in place of the one it changes.
+priv fn expand(calendar_sid: Option<str>, from: i64, to: i64) -> Vec<EventOccurrence> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let zones: Map<str, Option<str>> = Map.new()
+    for c in store.all<Calendar>()? { zones.insert((c.sid ?? "").clone(), c.timezone.clone()) }
+    let events = [e.clone() for e in store.all<Event>()? if calendar_sid is .None || (calendar_sid ?? "") == e.calendar_sid]
+    let moved: Map<str, Set<i64>> = Map.new()
+    for e in events {
+        if e.recurrence_parent_sid == "" { continue }
+        if e.recurrence_id is .Some(at) { let i = moved.ensure(e.recurrence_parent_sid.clone(), Set.new()); moved.with_value_mut(i) { s => let _ = s.insert(at.secs) } }
+    }
+    let out: Vec<EventOccurrence> = []
+    for e in events {
+        for (start, end, changes) in times_of(e, zones.lookup(e.calendar_sid) ?? .None, from, to, moved.lookup(e.sid ?? "") ?? Set.new())? {
+            out.push(EventOccurrence { event: e.clone(), start_time: biz.at(start), end_time: biz.at(end), recurrence_id: if changes is .Some(at) { .Some(biz.at(at)) } else { .None } })
+        }
+    }
+    out.sort_by() { a, b => by_time(a.start_time, a.end_time, b.start_time, b.end_time) }
+    out
 }

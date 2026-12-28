@@ -1,16 +1,133 @@
-/// What the domain `finance` does. This file is yours: `oschema` made it once, and never writes it again.
+/// Invoices, and the register of who holds which shares. This file is yours.
 namespace biz.finance
 
-pub layer FinanceApi.Live: FinanceApi {
-    fn finance_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("finance_ping")? }
-    fn shareholder_list_mine() -> std.Vec<Shareholder> fails { rpcbin.Fault } { rpcbin.not_made("shareholder_list_mine")? }
-    fn shareholder_save(holder: Shareholder) -> Shareholder fails { rpcbin.Fault } { rpcbin.not_made("shareholder_save")? }
-    fn shareholder_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("shareholder_remove")? }
-    fn share_issue(req: ShareIssueReq) -> ShareIssuance fails { rpcbin.Fault } { rpcbin.not_made("share_issue")? }
-    fn share_issuance_list_mine() -> std.Vec<ShareIssuance> fails { rpcbin.Fault } { rpcbin.not_made("share_issuance_list_mine")? }
-    fn invoice_post(req: InvoicePostReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_post")? }
-    fn invoice_payment_record(req: InvoicePaymentReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_payment_record")? }
-    fn invoice_cancel(req: InvoiceCancelReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_cancel")? }
-    fn invoice_save(invoice: Invoice) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_save")? }
-    fn invoice_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("invoice_remove")? }
+pub layer FinanceApi.Live: FinanceApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn finance_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn shareholder_list_mine() -> std.Vec<Shareholder> fails { rpcbin.Fault } { my_holdings()? }
+    /// A holding only moves through `share_issue`, so that the ledger explains every number.
+    fn shareholder_save(holder: Shareholder) -> Shareholder fails { rpcbin.Fault } {
+        biz.admin_only("shareholder_save")?
+        if biz.is_empty(holder.name) { fail biz.bad("a holder needs a name") }
+        let sid = holder.sid ?? ""
+        let held = if sid == "" { 0 } else { store.get<Shareholder>(sid)?.shares }
+        if holder.shares != held { fail biz.bad("${holder.name} holds $held shares; shares move through share_issue, so the share ledger explains every holding") }
+        store.put(holder)?
+    }
+    /// Only one added by mistake: the ledger keeps every movement, and so its holder.
+    fn shareholder_remove(sid: str) -> bool fails { rpcbin.Fault } {
+        biz.admin_only("shareholder_remove")?
+        let h = store.get<Shareholder>(sid)?
+        if h.shares != 0 { fail biz.bad("${h.name} holds ${h.shares} shares; move them out with share_issue first") }
+        for m in store.all<ShareIssuance>()? {
+            if m.shareholder_sid == sid { fail biz.bad("${h.name} has share movements; the share ledger keeps them, so the holder stays") }
+        }
+        store.delete<Shareholder>(sid)?
+    }
+    fn share_issue(req: ShareIssueReq) -> ShareIssuance fails { rpcbin.Fault } {
+        biz.admin_only("share_issue")?
+        let is_out = req.kind == .TransferOut || req.kind == .Cancellation
+        if req.shares == 0 || (req.shares < 0) != is_out { fail biz.bad("a transfer out or cancellation removes shares (negative); anything else adds them") }
+        let h = store.get<Shareholder>(req.shareholder_sid)?
+        // Wrapping: a count that no longer fits comes out below zero, and is refused as one.
+        let shares = std.i64.wrapping_add(h.shares, req.shares)
+        if shares < 0 { fail biz.bad("${h.name} holds ${h.shares} shares; ${std.i64.wrapping_neg(req.shares)} cannot be taken away") }
+        h.shares = shares
+        let _ = store.set(h)?
+        store.put(ShareIssuance {
+            shareholder_sid: req.shareholder_sid.clone(), kind: req.kind, share_class: req.share_class.clone(), shares: req.shares,
+            price_per_share: req.price_per_share.clone(), date: req.date, round_sid: req.round_sid.clone(), notes: req.notes.clone(),
+        })?
+    }
+    /// Oldest first.
+    fn share_issuance_list_mine() -> std.Vec<ShareIssuance> fails { rpcbin.Fault } {
+        let mine = [(h.sid ?? "").clone() for h in my_holdings()?]
+        if mine.len() == 0 { return [] }
+        let out = [m.clone() for m in store.all<ShareIssuance>()? if mine.contains(m.shareholder_sid)]
+        out.sort_by() { a, b => a.date.secs.cmp(b.date.secs) }
+        out
+    }
+
+    fn invoice_post(req: InvoicePostReq) -> Invoice fails { rpcbin.Fault } { biz.admin_only("invoice_post")?; biz.accounting.invoice_post(req)? }
+    fn invoice_payment_record(req: InvoicePaymentReq) -> Invoice fails { rpcbin.Fault } { biz.admin_only("invoice_payment_record")?; biz.accounting.invoice_payment_record(req)? }
+    fn invoice_cancel(req: InvoiceCancelReq) -> Invoice fails { rpcbin.Fault } { biz.admin_only("invoice_cancel")?; biz.accounting.invoice_cancel(req)? }
+    /// The links to the ledger are only set by the methods that book.
+    fn invoice_save(invoice: Invoice) -> Invoice fails { rpcbin.Fault } {
+        biz.admin_only("invoice_save")?
+        let next = invoice.clone()
+        let sid = (invoice.sid ?? "").clone()
+        let was: Option<Invoice> = if biz.is_empty(sid) { .None } else { .Some(store.get<Invoice>(sid)?) }
+        let is_booked = was is .Some(_) && biz.accounting.invoice_is_booked(sid)?
+        let number = biz.trim(invoice.number)
+        let is_new_number = if was is .Some(w) { biz.trim(w.number) != number } else { true }
+        if is_new_number && number != "" {
+            for other in store.having<Invoice>([store.word_cell("number", number)])? {
+                if (other.sid ?? "") != sid { fail biz.bad("invoice number $number is already used by another invoice; pick the next free number") }
+            }
+        }
+        if was is .Some(w) {
+            if is_booked { return store.put(booked_edit(w, invoice)?)? }
+            next.book_sid = w.book_sid.clone()
+            next.journal_entry_sid = w.journal_entry_sid.clone()
+            next.payment_entry_sids = w.payment_entry_sids.clone()
+        } else {
+            next.book_sid = .None
+            next.journal_entry_sid = .None
+            next.payment_entry_sids = .None
+        }
+        store.put(next)?
+    }
+    fn invoice_remove(sid: str) -> bool fails { rpcbin.Fault } {
+        biz.admin_only("invoice_remove")?
+        if biz.accounting.invoice_is_booked(sid)? { fail biz.bad("the invoice is booked in the ledger: cancel it with invoice_cancel, it is never deleted") }
+        store.delete<Invoice>(sid)?
+    }
+}
+
+priv fn my_holdings() -> Vec<Shareholder> needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let me = biz.my_person_sids()?
+    if me.len() == 0 { return [] }
+    [h.clone() for h in store.all<Shareholder>()? if me.contains(h.person_sid)]
+}
+
+/// A booked invoice with what does not touch the books taken from `next`. Any other change is refused by name,
+/// but for a field that was empty: that one just stays empty.
+priv fn booked_edit(was: Invoice, next: Invoice) -> Invoice fails { rpcbin.Fault } {
+    let is_free = (was.status == .Sent || was.status == .Overdue) && (next.status == .Sent || next.status == .Overdue)
+    if next.status != was.status && !is_free {
+        let now = std.text.replace("${was.status}", "InvoiceStatus.", "")
+        fail biz.bad("the invoice is booked: its status moves from $now through invoice_payment_record and invoice_cancel, not by hand")
+    }
+    let changed: Vec<str> = []
+    if was.book_sid is .Some(_) && next.book_sid != was.book_sid { changed.push("book_sid") }
+    if next.company_sid != was.company_sid { changed.push("company_sid") }
+    if next.cost_center_sid != was.cost_center_sid { changed.push("cost_center_sid") }
+    if next.due_date != was.due_date { changed.push("due_date") }
+    if next.issue_date != was.issue_date { changed.push("issue_date") }
+    if was.journal_entry_sid is .Some(_) && next.journal_entry_sid != was.journal_entry_sid { changed.push("journal_entry_sid") }
+    if next.kind != was.kind { changed.push("kind") }
+    if next.lines != was.lines { changed.push("lines") }
+    if next.number != was.number { changed.push("number") }
+    if next.paid != was.paid { changed.push("paid") }
+    if was.paid_date is .Some(_) && next.paid_date != was.paid_date { changed.push("paid_date") }
+    if was.payment_entry_sids is .Some(_) && next.payment_entry_sids != was.payment_entry_sids { changed.push("payment_entry_sids") }
+    if next.subtotal != was.subtotal { changed.push("subtotal") }
+    if next.tax != was.tax { changed.push("tax") }
+    if next.total != was.total { changed.push("total") }
+    if changed.len() > 0 {
+        fail biz.bad("the invoice is booked in the ledger; only notes, person_sid, contract_sid, quote_sid, status may change, not ${std.text.join(changed, ", ")}")
+    }
+    let out = was.clone()
+    out.notes = next.notes.clone()
+    out.person_sid = next.person_sid.clone()
+    out.contract_sid = next.contract_sid.clone()
+    out.quote_sid = next.quote_sid.clone()
+    out.status = next.status
+    out
+}
+
+impl std.Eq for InvoiceLine {
+    fn eq(a: InvoiceLine, b: InvoiceLine) -> bool {
+        a.product_sid == b.product_sid && a.description == b.description && a.quantity == b.quantity && a.unit_price == b.unit_price
+            && a.discount_pct == b.discount_pct && a.tax_pct == b.tax_pct && a.amount == b.amount && a.account_sid == b.account_sid
+    }
 }

@@ -48,11 +48,11 @@ pub layer DealsApi.Live: DealsApi needs { sql.Db, store.Place, std.sys.Clock, rp
         if req.won {
             d.stage = .Won
             d.lost_reason = ""
-            if !biz.is_empty(req.instrument_sid) { d.instrument_sid = std.text.trim(req.instrument_sid) }
+            if !biz.is_empty(req.instrument_sid) { d.instrument_sid = biz.trim(req.instrument_sid) }
         } else {
             if biz.is_empty(req.reason) { fail biz.bad("say why the deal was lost") }
             d.stage = .Lost
-            d.lost_reason = std.text.trim(req.reason)
+            d.lost_reason = biz.trim(req.reason)
         }
         d.closed_at = .Some(biz.at(biz.now()))
         store.put(d)?

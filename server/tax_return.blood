@@ -1,0 +1,106 @@
+/// The tax return: what the lines of a period add up to, and how a filed one is settled and paid.
+namespace biz.accounting
+
+/// Whether lines with this tax code belong on the return. A sales tax return takes use tax too.
+priv fn is_on(r: TaxReturn, t: TaxCode) -> bool {
+    if t.kind != r.kind && !(r.kind == .SalesTax && t.kind == .UseTax) { return false }
+    if biz.is_empty(r.jurisdiction) { return true }
+    if t.jurisdiction is .Some(j) { j.starts_with(r.jurisdiction) } else { true }
+}
+
+/// The lines of the period that belong on it, each with its tax code.
+priv fn lines_on(r: TaxReturn) -> Vec<(EntryLine, TaxCode)> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let taxes = by_sid(taxes_of(r.book_sid)?)
+    let (start, end) = (biz.day_of(r.period_start.secs), biz.day_of(r.period_end.secs))
+    let out: Vec<(EntryLine, TaxCode)> = []
+    for e in ledger(r.book_sid)? {
+        if e.date.secs < start || e.date.secs > end { continue }
+        for l in e.lines { if l.grids is .Some(_) && taxes.lookup(l.tax_sid ?? "") is .Some(t) && is_on(r, t) { out.push((l.clone(), t)) } }
+    }
+    out
+}
+
+pub fn compute_return(sid: str) -> TaxReturn needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let r = store.get<TaxReturn>(sid)?
+    if r.status != .Draft { fail biz.bad("the return is filed; its figures are frozen") }
+    let currency = currency_of(book(r.book_sid)?)
+    let grids: Map<str, i64> = Map.new()
+    let payable: i64 = 0
+    for (l, t) in lines_on(r)? {
+        let is_tax = l.tax_base is .Some(_)
+        let owed = (is_tax && is_reverse(l, t)) || t.r#scope == .Sale || (t.r#scope == .Both && l.credit.1 > 0)
+        let v = if owed { 0 - net(l) } else { net(l) }
+        for g in l.grids ?? [] { let _ = grids.insert(g.clone(), (grids.lookup(g) ?? 0) + v) }
+        if is_tax { payable += 0 - net(l) }
+    }
+    r.grids = Map.new()
+    let names = grids.keys()
+    names.sort_by() { a, b => std.text.cmp(a, b) }
+    for g in names { let _ = r.grids.insert(g.clone(), signed(currency, grids.lookup(g) ?? 0)) }
+    r.payable = signed(currency, payable)
+    store.put(r)?
+}
+
+/// Clears the tax accounts of the period to the settlement account, and with `pay` books the payment or
+/// the refund. Each is booked once.
+pub fn settle_return(req: TaxSettleReq) -> TaxReturn needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let .Some(r) = known<TaxReturn>(req.sid)? else { fail biz.bad("sid: no TaxReturn ${req.sid}") }
+    if r.status == .Draft { fail biz.bad("the return is a draft: file it first (status filed) so its figures are frozen") }
+    let b = book(r.book_sid)?
+    let currency = currency_of(b)
+    let .Some(settlement) = filled(b.accounts.tax_settlement_sid) else { fail biz.bad("book.accounts.tax_settlement_sid is not configured") }
+    let payable = value(r.payable)
+    let period = "Tax return ${biz.ymd(r.period_start.secs)} – ${biz.ymd(r.period_end.secs)}"
+    let booked = first(booked_from(.Tax, req.sid, false)?)
+    if booked is .None {
+        no_overlap(r)?
+        let lines = clearing(r, currency, settlement, payable)?
+        if lines.len() > 0 {
+            booked = .Some(post(JournalEntry {
+                book_sid: r.book_sid.clone(), journal_sid: (journal_of(r.book_sid, .General)?.sid ?? "").clone(), date: req.date, status: .Draft, source: .Tax, source_sid: req.sid.clone(),
+                reference: r.reference.clone(), description: "$period settlement", lines,
+            }, false)?)
+        }
+    }
+    if booked is .Some(e) { r.settlement_entry_sid = (e.sid ?? "").clone() }
+    if !req.pay { return store.put(r)? }
+    if payable != 0 {
+        let paid = if first(booked_from(.Tax, req.sid, true)?) is .Some(e) { e } else {
+            let bank = bank_of(b, req.bank_account_sid)?
+            post(JournalEntry {
+                book_sid: r.book_sid.clone(), journal_sid: bank.journal_sid.clone(), date: req.date, status: .Draft, source: .Tax, source_sid: req.sid.clone(), reference: r.reference.clone(),
+                description: "$period ${if payable > 0 { "payment" } else { "refund" }}", lines: [line(currency, settlement, payable), line(currency, bank.account_sid, 0 - payable)],
+            }, false)?
+        }
+        if booked is .Some(e) && line_on(e, settlement) is .Some(n) { match_if_open(r.book_sid, [ref_of(e, n), ref_of(paid, 0)], false)? }
+        r.payment_entry_sid = paid.sid.clone()
+    }
+    r.status = .Paid
+    store.put(r)?
+}
+
+/// Another return over the same days that is settled has cleared these lines already.
+priv fn no_overlap(r: TaxReturn) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for o in store.all<TaxReturn>()? {
+        if (o.sid ?? "") == (r.sid ?? "") || o.book_sid != r.book_sid || o.kind != r.kind || o.jurisdiction != r.jurisdiction { continue }
+        if biz.day_of(o.period_start.secs) > biz.day_of(r.period_end.secs) || biz.day_of(r.period_start.secs) > biz.day_of(o.period_end.secs) { continue }
+        if !biz.is_empty(o.settlement_entry_sid) || booked_from(.Tax, o.sid ?? "", false)?.len() > 0 {
+            fail biz.bad("the return for ${biz.ymd(o.period_start.secs)} – ${biz.ymd(o.period_end.secs)} overlaps this period and is settled already")
+        }
+    }
+}
+
+/// Every tax account of the period back to zero, against the settlement account.
+priv fn clearing(r: TaxReturn, currency: str, settlement: str, payable: i64) -> Vec<EntryLine> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let by: Map<str, i64> = Map.new()
+    let total: i64 = 0
+    for (l, _) in lines_on(r)? { if l.tax_base is .Some(_) { let _ = by.insert(l.account_sid.clone(), (by.lookup(l.account_sid) ?? 0) + net(l)); total += net(l) } }
+    if 0 - total != payable {
+        fail biz.bad("the return declares ${shown(payable, currency)} payable, the period's tax lines now give ${shown(0 - total, currency)}: a correction was booked after it was computed")
+    }
+    let accounts = by.keys()
+    accounts.sort_by() { a, b => std.text.cmp(a, b) }
+    let out = [line(currency, a, 0 - (by.lookup(a) ?? 0)) for a in accounts if (by.lookup(a) ?? 0) != 0]
+    if total != 0 { let l = line(currency, settlement, total); l.description = .Some("Tax return balance"); out.push(l) }
+    out
+}

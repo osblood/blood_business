@@ -1,20 +1,179 @@
-/// What the domain `capital` does. This file is yours: `oschema` made it once, and never writes it again.
+/// The instruments of a company, the contracts under them, and the money that moved. This file is yours.
 namespace biz.capital
 
-pub layer CapitalApi.Live: CapitalApi {
-    fn capital_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("capital_ping")? }
-    fn cap_table(company_sid: str) -> std.Vec<CapRow> fails { rpcbin.Fault } { rpcbin.not_made("cap_table")? }
-    fn contract_balance(contract_sid: str) -> ContractBalance fails { rpcbin.Fault } { rpcbin.not_made("contract_balance")? }
-    fn portfolio_positions(holder: biz.hub.ItemRef) -> std.Vec<Position> fails { rpcbin.Fault } { rpcbin.not_made("portfolio_positions")? }
-    fn instrument_maturing(req: MaturingReq) -> std.Vec<Instrument> fails { rpcbin.Fault } { rpcbin.not_made("instrument_maturing")? }
-    fn fx_convert(req: FxReq) -> (str, u64) fails { rpcbin.Fault } { rpcbin.not_made("fx_convert")? }
-    fn contract_list_mine() -> std.Vec<Contract> fails { rpcbin.Fault } { rpcbin.not_made("contract_list_mine")? }
-    fn instrument_list_mine() -> std.Vec<Instrument> fails { rpcbin.Fault } { rpcbin.not_made("instrument_list_mine")? }
-    fn contract_version_list_mine() -> std.Vec<ContractVersion> fails { rpcbin.Fault } { rpcbin.not_made("contract_version_list_mine")? }
-    fn contract_version_sign(sid: str) -> ContractVersion fails { rpcbin.Fault } { rpcbin.not_made("contract_version_sign")? }
-    fn contract_version_add(req: ContractVersionAddReq) -> ContractVersion fails { rpcbin.Fault } { rpcbin.not_made("contract_version_add")? }
-    fn instrument_convert(instrument_sid: str) -> Instrument fails { rpcbin.Fault } { rpcbin.not_made("instrument_convert")? }
-    fn transaction_confirm(transaction_sid: str) -> Transaction fails { rpcbin.Fault } { rpcbin.not_made("transaction_confirm")? }
-    fn bank_match(req: BankImportReq) -> std.Vec<BankLine> fails { rpcbin.Fault } { rpcbin.not_made("bank_match")? }
-    fn rate_fetch() -> u32 fails { rpcbin.Fault } { rpcbin.not_made("rate_fetch")? }
+pub layer CapitalApi.Live: CapitalApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller, Ecb } {
+    fn capital_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn cap_table(company_sid: str) -> std.Vec<CapRow> fails { rpcbin.Fault } { biz.admin_only("cap_table")?; cap_rows(company_sid)? }
+    fn contract_balance(contract_sid: str) -> ContractBalance fails { rpcbin.Fault } { biz.admin_only("contract_balance")?; balance(contract_sid)? }
+    fn portfolio_positions(holder: biz.hub.ItemRef) -> std.Vec<Position> fails { rpcbin.Fault } { biz.admin_only("portfolio_positions")?; positions(holder)? }
+    /// Soonest first.
+    fn instrument_maturing(req: MaturingReq) -> std.Vec<Instrument> fails { rpcbin.Fault } {
+        biz.admin_only("instrument_maturing")?
+        let now = biz.now()
+        let until = now + req.days.to_i64() * biz.DAY
+        let due: Vec<(i64, Instrument)> = []
+        for i in store.all<Instrument>()? {
+            let live = i.state == .Draft || i.state == .Open || i.state == .Active
+            if live && i.maturity is .Some(m) && m.secs >= now && m.secs <= until { due.push((m.secs, i.clone())) }
+        }
+        due.sort_by() { a, b => a.0.cmp(b.0) }
+        [i.clone() for (_, i) in due]
+    }
+    fn fx_convert(req: FxReq) -> (str, u64) fails { rpcbin.Fault } {
+        let fx = Fx.load()?
+        let date: Option<i64> = if req.date is .Some(d) { .Some(d.secs) } else { .None }
+        if fx.convert(req.amount, req.to, date) is .Some(out) { return out }
+        let to = biz.trim(req.to)
+        fail biz.bad("no exchange rate to convert ${req.amount.0} into ${if to == "" { fx.base.clone() } else { to }}")
+    }
+
+    fn contract_list_mine() -> std.Vec<Contract> fails { rpcbin.Fault } { my_contracts()? }
+    fn instrument_list_mine() -> std.Vec<Instrument> fails { rpcbin.Fault } {
+        let mine = [c.instrument_sid.clone() for c in my_contracts()? if c.instrument_sid != ""]
+        if mine.len() == 0 { return [] }
+        [i.clone() for i in store.all<Instrument>()? if mine.contains(i.sid ?? "")]
+    }
+    /// By contract, then oldest first.
+    fn contract_version_list_mine() -> std.Vec<ContractVersion> fails { rpcbin.Fault } {
+        let mine = [(c.sid ?? "").clone() for c in my_contracts()?]
+        if mine.len() == 0 { return [] }
+        let out = [v.clone() for v in store.all<ContractVersion>()? if mine.contains(v.contract_sid)]
+        out.sort_by() { a, b => if a.contract_sid == b.contract_sid { a.version.cmp(b.version) } else { std.text.cmp(a.contract_sid, b.contract_sid) } }
+        out
+    }
+    /// The last signature puts the version in force.
+    fn contract_version_sign(sid: str) -> ContractVersion fails { rpcbin.Fault } {
+        let .Some(signer) = biz.caller_name() else { fail biz.bad("signing needs a signed-in person") }
+        let me = biz.my_person_sids()?
+        let v = store.get<ContractVersion>(sid)?
+        if v.state != .OutForSignature { fail biz.bad("this version is not out for signature") }
+        let (signed, complete) = (false, true)
+        for i in 0..v.signatures.len() {
+            if v.signatures[i].signed_at is .Some(_) { continue }
+            if me.contains(v.signatures[i].person_sid) {
+                v.signatures[i].signed_at = .Some(biz.at(biz.now()))
+                v.signatures[i].signed_by = signer.clone()
+                signed = true
+            } else { complete = false }
+        }
+        if !signed { fail biz.forbidden("you are not a signer of this version, or you have already signed it") }
+        if complete { v.state = .Signed }
+        let kept = store.put(v)?
+        if complete { put_in_force(kept)? }
+        kept
+    }
+    /// Without signers it is in force at once.
+    fn contract_version_add(req: ContractVersionAddReq) -> ContractVersion fails { rpcbin.Fault } {
+        biz.admin_only("contract_version_add")?
+        if biz.is_empty(req.title) { fail biz.bad("a contract version needs a title") }
+        let _ = store.get<Contract>(req.contract_sid)?
+        let last: u32 = 0
+        for v in versions_of(req.contract_sid)? { if v.version > last { last = v.version } }
+        let signatures = [ContractSignature { person_sid: p.clone() } for p in req.signers if !biz.is_empty(p)]
+        let in_force = signatures.len() == 0
+        let kept = store.put(ContractVersion {
+            contract_sid: req.contract_sid.clone(), version: last + 1, title: req.title.clone(), summary: req.summary.clone(), terms: req.terms.clone(),
+            effective_date: req.effective_date, value: req.value.clone(), document_sid: req.document_sid.clone(),
+            state: if in_force { .Signed } else { .OutForSignature }, signatures,
+        })?
+        if in_force { put_in_force(kept)? }
+        kept
+    }
+
+    fn instrument_convert(instrument_sid: str) -> Instrument fails { rpcbin.Fault } { biz.admin_only("instrument_convert")?; convert(instrument_sid)? }
+    fn transaction_confirm(transaction_sid: str) -> Transaction fails { rpcbin.Fault } {
+        biz.admin_only("transaction_confirm")?
+        let t = store.get<Transaction>(transaction_sid)?
+        t.confirmed = true
+        store.put(t)?
+    }
+    fn bank_match(req: BankImportReq) -> std.Vec<BankLine> fails { rpcbin.Fault } { biz.admin_only("bank_match")?; matched(req)? }
+    /// The rates of the ECB come over HTTPS, for which there is no client here.
+    fn rate_fetch() -> u32 fails { rpcbin.Fault } { biz.admin_only("rate_fetch")?; add_rates(Ecb.page())? }
+}
+
+/// Those that the caller holds or signs.
+priv fn my_contracts() -> Vec<Contract> needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let me = biz.my_person_sids()?
+    if me.len() == 0 { return [] }
+    let mine: Vec<Contract> = []
+    for c in store.all<Contract>()? {
+        let is_mine = me.contains(c.holder_person_sid)
+        for s in c.signer_sids { if me.contains(s) { is_mine = true } }
+        if is_mine { mine.push(c.clone()) }
+    }
+    mine
+}
+
+priv fn versions_of(contract_sid: str) -> Vec<ContractVersion> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    [v.clone() for v in store.all<ContractVersion>()? if v.contract_sid == contract_sid]
+}
+
+/// The signed versions before it are superseded, and the contract takes its value and its signers.
+priv fn put_in_force(version: ContractVersion) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    for v in versions_of(version.contract_sid)? {
+        if v.version >= version.version || v.state != .Signed { continue }
+        let older = v.clone()
+        older.state = .Superseded
+        let _ = store.set(older)?
+    }
+    let c = store.get<Contract>(version.contract_sid)?
+    if version.value is .Some(value) { c.amount = value.clone() }
+    for s in version.signatures { if !c.signer_sids.contains(s.person_sid) { c.signer_sids.push(s.person_sid.clone()) } }
+    c.signed_at = .Some(biz.at(biz.now()))
+    if c.state == .Draft { c.state = .Signed }
+    let _ = store.set(c)?
+}
+
+/// What a share costs in the conversion. None: nothing says a price, and the units are for the admin to fill in.
+priv fn price_of(old: Instrument) -> Option<(str, u64)> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let shares = issuer_units(old.issuer_sid)?.floor().to_i64()
+    let cap: Option<(str, u64)> = .None
+    if old.valuation_cap is .Some(c) && c.1 > 0 && shares > 0 { cap = .Some(c.clone()) }
+    let price: Option<(str, u64)> = .None
+    if old.price_per_unit is .Some(round) && round.1 > 0 {
+        let discount: Option<i64> = if old.discount_pct is .Some(d) { .Some(d.round().to_i64()) } else { .None }
+        price = .Some(biz.conversion_price(round, cap, shares, discount)?)
+    } else if cap is .Some(c) { price = .Some((c.0.clone(), c.1 / shares.to_u64())) }
+    if price is .Some(p) && p.1 > 0 { .Some(p.clone()) } else { .None }
+}
+
+/// A SAFE or convertible becomes a new equity instrument, with one contract for each holder that carries what
+/// they paid in. The old contracts are completed.
+priv fn convert(sid: str) -> Instrument needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let old = store.get<Instrument>(sid)?
+    if old.kind != .Safe && old.kind != .Convertible { fail biz.bad("only a SAFE or a convertible note converts into equity") }
+    if old.state == .Converted { fail biz.bad("this instrument has already converted") }
+    let price = price_of(old)?
+    let now = biz.at(biz.now())
+    let equity = store.put(Instrument {
+        name: "${old.name} — converted equity", kind: .Equity, issuer_sid: old.issuer_sid.clone(), state: .Active, currency: old.currency.clone(), start: .Some(now),
+        price_per_unit: if price is .Some(p) { .Some(p.clone()) } else { old.price_per_unit.clone() },
+        deal_sid: old.deal_sid.clone(), terms: "Issued on the conversion of ${old.name}.",
+    })?
+    let equity_sid = (equity.sid ?? "").clone()
+    let moved = moved_by_contract()?
+    for c in store.all<Contract>()? {
+        if c.instrument_sid != sid || !is_held(c) { continue }
+        let held = c.clone()
+        let held_sid = (held.sid ?? "").clone()
+        let paid: (str, u64) = (held.amount.0.clone(), 0)
+        for t in moved.lookup(held_sid) ?? [] { if is_paid_in(t) && biz.is_in(t.amount, paid.0) { paid.1 += t.amount.1 } }
+        let units: Option<f64> = .None
+        if price is .Some(p) { units = try { .Some(biz.shares_for(paid, p)?.to_f64()) } catch { rpcbin.Fault { .. } => .None } }
+        let new_sid = store.set(Contract {
+            name: "${held.name} — converted", contract_type: "equity", instrument_sid: equity_sid.clone(), holder_person_sid: held.holder_person_sid.clone(),
+            holder_company_sid: held.holder_company_sid.clone(), state: .Active, amount: paid.clone(), units, signer_sids: held.signer_sids.clone(),
+            deal_sid: held.deal_sid.clone(), start: .Some(now), notes: "Converted from contract $held_sid.",
+        })?
+        if paid.1 > 0 {
+            let _ = store.set(Transaction { contract_sid: new_sid, kind: .Conversion, flow: .ToIssuer, amount: paid, date: now, confirmed: true, memo: "Converted from ${old.name}" })?
+        }
+        held.state = .Completed
+        let _ = store.set(held)?
+    }
+    old.state = .Converted
+    old.converted_sid = equity_sid
+    let _ = store.set(old)?
+    equity
 }

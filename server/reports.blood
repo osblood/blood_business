@@ -1,0 +1,272 @@
+/// The reports. All read what is posted; a reversed entry and its mirror cancel out. Cash is the balance of
+/// the accounts with the role `cash` or `bank`.
+namespace biz.accounting
+
+const ALL_KINDS: Vec<AccountKind> = [.Asset, .Liability, .Equity, .Revenue, .Expense, .OffBalance]
+
+priv fn day(t: Option<rpcbin.Time>) -> Option<i64> { if t is .Some(x) { .Some(biz.day_of(x.secs)) } else { .None } }
+priv fn time(t: Option<i64>) -> Option<rpcbin.Time> { if t is .Some(x) { .Some(biz.at(x)) } else { .None } }
+
+pub fn trial_balance(req: ReportReq) -> Vec<BalanceRow> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    balance_rows(accounts_of(req.book_sid)?, balances(ledger(req.book_sid)?, day(req.r#from), biz.day_of(req.to.secs), false), currency, ALL_KINDS, true)
+}
+
+/// The balance of all accounts of a kind, or only what moved.
+priv fn total(accounts: Vec<Account>, all: Map<str, Balance>, kind: AccountKind, moved: bool) -> i64 {
+    let out: i64 = 0
+    for a in accounts { if a.kind == kind && all.lookup(a.sid ?? "") is .Some(b) { out += if moved { b.debit - b.credit } else { b.closing() } } }
+    out
+}
+
+pub fn balance_sheet(req: ReportReq) -> Statement needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = accounts_of(req.book_sid)?
+    let to = biz.day_of(req.to.secs)
+    let all = balances(ledger(req.book_sid)?, .None, to, false)
+    let (revenue, expense) = (0 - total(accounts, all, .Revenue, false), total(accounts, all, .Expense, false))
+    Statement {
+        book_sid: req.book_sid.clone(), to: biz.at(to), currency: currency.clone(), rows: balance_rows(accounts, all, currency, [.Asset, .Liability, .Equity], true),
+        total_assets: signed(currency, total(accounts, all, .Asset, false)), total_liabilities: signed(currency, 0 - total(accounts, all, .Liability, false)),
+        total_equity: signed(currency, 0 - total(accounts, all, .Equity, false)), total_revenue: signed(currency, revenue), total_expense: signed(currency, expense),
+        net_result: signed(currency, revenue - expense),
+    }
+}
+
+/// The entry that closes a year is left out: a closed year still shows what it earned.
+pub fn profit_loss(req: ReportReq) -> Statement needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = accounts_of(req.book_sid)?
+    let (since, to) = (day(req.r#from), biz.day_of(req.to.secs))
+    let all = balances(ledger(req.book_sid)?, since, to, true)
+    let (revenue, expense) = (0 - total(accounts, all, .Revenue, true), total(accounts, all, .Expense, true))
+    Statement {
+        book_sid: req.book_sid.clone(), r#from: time(since), to: biz.at(to), currency: currency.clone(), rows: balance_rows(accounts, all, currency, [.Revenue, .Expense], false),
+        total_assets: signed(currency, 0), total_liabilities: signed(currency, 0), total_equity: signed(currency, 0),
+        total_revenue: signed(currency, revenue), total_expense: signed(currency, expense), net_result: signed(currency, revenue - expense),
+    }
+}
+
+/// None matches all.
+priv fn is_wanted(want: Option<str>, has: Option<str>) -> bool { if want is .Some(w) { has is .Some(h) && h == w } else { true } }
+
+/// By account, and in it by date, with the balance after each line.
+pub fn ledger_rows(req: LedgerReq) -> Vec<LedgerRow> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = by_sid(accounts_of(req.book_sid)?)
+    let (since, to) = (day(req.r#from), biz.day_of(req.to.secs))
+    let running: Map<str, i64> = Map.new()
+    let out: Vec<(str, LedgerRow)> = []
+    for e in ledger(req.book_sid)? {
+        if e.date.secs > to { break }
+        for l in e.lines {
+            if !is_wanted(req.account_sid, .Some(l.account_sid.clone())) || !is_wanted(req.partner_sid, l.partner_sid) { continue }
+            let balance = (running.lookup(l.account_sid) ?? 0) + net(l)
+            let _ = running.insert(l.account_sid.clone(), balance)
+            if since is .Some(f) && e.date.secs < f { continue }
+            let code = if accounts.lookup(l.account_sid) is .Some(a) { a.code.clone() } else { "" }
+            out.push((code, LedgerRow {
+                entry_sid: (e.sid ?? "").clone(), number: e.number.clone(), date: e.date, journal_sid: e.journal_sid.clone(), account_sid: l.account_sid.clone(), partner_sid: l.partner_sid.clone(),
+                description: (l.description ?? e.description).clone(), debit: l.debit.clone(), credit: l.credit.clone(), balance: signed(currency, balance), match_sid: l.match_sid.clone(),
+            }))
+        }
+    }
+    out.sort_by() { a, b => std.text.cmp(a.0, b.0) }
+    [x.1.clone() for x in out]
+}
+
+/// What was open on a day: a match whose latest line is later does not count yet.
+pub fn open_items(req: OpenItemsReq) -> Vec<OpenItem> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = [(a.sid ?? "").clone() for a in accounts_of(req.book_sid)? if a.reconcile]
+    let as_of = biz.day_of(req.as_of.secs)
+    let matched: Map<str, i64> = Map.new()
+    for r in store.all<Reconciliation>()? {
+        if r.book_sid != req.book_sid || biz.day_of(r.date.secs) > as_of { continue }
+        // Without an amount the whole line was settled.
+        for x in r.items { let k = "${x.entry_sid}/${x.line}"; let part = if x.amount is .Some(m) { (matched.lookup(k) ?? 0) + biz.micro(m) } else { 9000000000000000000 }; let _ = matched.insert(k, part) }
+    }
+    let out: Vec<OpenItem> = []
+    for e in ledger(req.book_sid)? {
+        if e.date.secs > as_of { break }
+        for i in 0..e.lines.len() {
+            let l = e.lines[i].clone()
+            if !accounts.contains(l.account_sid) || !is_wanted(req.account_sid, .Some(l.account_sid.clone())) || !is_wanted(req.partner_sid, l.partner_sid) { continue }
+            let left = size(l) - (matched.lookup("${e.sid ?? ""}/$i") ?? 0)
+            if left <= 0 { continue }
+            let due = day(l.due_date) ?? e.date.secs
+            out.push(OpenItem {
+                entry_sid: (e.sid ?? "").clone(), line: i.to_u32(), number: e.number.clone(), reference: e.reference.clone(), date: e.date, due_date: biz.at(due), account_sid: l.account_sid.clone(),
+                partner_sid: l.partner_sid.clone(), amount: signed(currency, if l.debit.1 > 0 { left } else { 0 - left }), days_overdue: (as_of - due) / biz.DAY,
+            })
+        }
+    }
+    out.sort_by() { a, b => a.due_date.secs.cmp(b.due_date.secs) }
+    out
+}
+
+// Cash.
+
+priv fn cash_of(accounts: Vec<Account>) -> Vec<str> { [(a.sid ?? "").clone() for a in accounts if a.role == .Cash || a.role == .Bank] }
+/// What went in or out of these accounts, both days included.
+priv fn cash_moved(entries: Vec<JournalEntry>, cash: Vec<str>, since: Option<i64>, until: i64) -> i64 {
+    let out: i64 = 0
+    for e in entries {
+        if e.date.secs > until || (since is .Some(f) && e.date.secs < f) { continue }
+        for l in e.lines { if cash.contains(l.account_sid) { out += net(l) } }
+    }
+    out
+}
+
+pub fn monthly(req: ReportReq) -> Vec<MonthRow> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = accounts_of(req.book_sid)?
+    let (cash, kinds) = (cash_of(accounts), by_sid(accounts))
+    let entries = ledger(req.book_sid)?
+    let to = biz.day_of(req.to.secs)
+    if req.r#from is .None && entries.len() == 0 { return [] }
+    let since = if day(req.r#from) is .Some(d) { d } else { entries[0].date.secs }
+    let out: Vec<MonthRow> = []
+    let m = biz.month_start(since)
+    while m <= to {
+        let (start, end) = (later(m, since), sooner(biz.month_end(m), to))
+        let (revenue, expense): (i64, i64) = (0, 0)
+        for e in entries {
+            if e.date.secs < start || e.date.secs > end || e.source == .Closing { continue }
+            for l in e.lines { if kinds.lookup(l.account_sid) is .Some(a) { if a.kind == .Revenue { revenue -= net(l) } else if a.kind == .Expense { expense += net(l) } } }
+        }
+        out.push(MonthRow {
+            month: biz.year_month(m), start: biz.at(start), end: biz.at(end), revenue: signed(currency, revenue), expense: signed(currency, expense), net_result: signed(currency, revenue - expense),
+            cash_change: signed(currency, cash_moved(entries, cash, .Some(start), end)), closing_cash: signed(currency, cash_moved(entries, cash, .None, end)),
+        })
+        m = biz.months_later(m, 1)
+    }
+    out
+}
+priv fn later(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+priv fn sooner(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+
+/// By the account on the other side of the cash.
+priv fn section_of(a: Option<Account>) -> CashFlowSection {
+    let .Some(x) = a else { return .Operating }
+    if x.role == .FixedAsset || x.role == .AccumulatedDepreciation { return .Investing }
+    if x.kind == .Equity || x.role == .Capital || x.role == .Loan || x.role == .RetainedEarnings { .Financing } else { .Operating }
+}
+priv fn rank(s: CashFlowSection) -> i64 { match s { .Operating => 0, .Investing => 1, .Financing => 2 } }
+
+/// In an entry that moves cash, each other line is exactly the cash that moved for it: debit and credit are equal.
+pub fn cash_flow(req: ReportReq) -> CashFlow needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let accounts = accounts_of(req.book_sid)?
+    let (cash, known) = (cash_of(accounts), by_sid(accounts))
+    let entries = ledger(req.book_sid)?
+    let (since, to) = (day(req.r#from), biz.day_of(req.to.secs))
+    let flows: Map<str, (i64, i64)> = Map.new()
+    for e in entries {
+        if e.date.secs > to || (since is .Some(f) && e.date.secs < f) || [l.account_sid.clone() for l in e.lines if cash.contains(l.account_sid)].len() == 0 { continue }
+        for l in e.lines {
+            if cash.contains(l.account_sid) { continue }
+            let f = flows.lookup(l.account_sid) ?? (0, 0)
+            if net(l) < 0 { f.0 -= net(l) } else { f.1 += net(l) }
+            let _ = flows.insert(l.account_sid.clone(), f)
+        }
+    }
+    let lines: Vec<CashFlowLine> = []
+    for (sid, f) in flows.entries() {
+        if f.0 == 0 && f.1 == 0 { continue }
+        let a = known.lookup(sid)
+        let (code, name) = if a is .Some(x) { (x.code.clone(), x.name.clone()) } else { ("", "") }
+        lines.push(CashFlowLine { section: section_of(a), account_sid: sid.clone(), code, name, inflow: amount(currency, f.0), outflow: amount(currency, f.1), net: signed(currency, f.0 - f.1) })
+    }
+    lines.sort_by() { a, b => if a.section == b.section { std.text.cmp(a.code, b.code) } else { rank(a.section).cmp(rank(b.section)) } }
+    let sums: Vec<i64> = [0, 0, 0]
+    for l in lines { sums[rank(l.section).to_u64()] += value(l.net) }
+    let opening = if since is .Some(f) { cash_moved(entries, cash, .None, f - biz.DAY) } else { 0 }
+    let moved = sums[0] + sums[1] + sums[2]
+    CashFlow {
+        book_sid: req.book_sid.clone(), r#from: time(since), to: biz.at(to), currency: currency.clone(), opening_cash: signed(currency, opening), operating: signed(currency, sums[0]),
+        investing: signed(currency, sums[1]), financing: signed(currency, sums[2]), net_change: signed(currency, moved), closing_cash: signed(currency, opening + moved), lines,
+    }
+}
+
+/// How many months the cash lasts at the pace of the last ones.
+pub fn runway(req: RunwayReq) -> Runway needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(book(req.book_sid)?)
+    let cash = cash_of(accounts_of(req.book_sid)?)
+    let entries = ledger(req.book_sid)?
+    let as_of = biz.day_of(req.as_of.secs)
+    let months = req.months ?? 0
+    if months == 0 { months = 3 } else if months > 120 { months = 120 }
+    let since = biz.months_later(as_of + biz.DAY, 0 - months.to_i64())
+    let has = cash_moved(entries, cash, .None, as_of)
+    let moved = has - cash_moved(entries, cash, .None, since - biz.DAY)
+    let pace = round_cent(moved / months.to_i64())
+    let burn = if pace < 0 { 0 - pace } else { 0 }
+    Runway {
+        book_sid: req.book_sid.clone(), as_of: biz.at(as_of), currency: currency.clone(), cash: signed(currency, has), months, window_from: biz.at(since), net_change: signed(currency, moved),
+        avg_monthly_net: signed(currency, pace), avg_monthly_burn: amount(currency, burn),
+        runway_months: if burn == 0 { .None } else if has <= 0 { .Some(0.0) } else { .Some((has.to_f64() / burn.to_f64() * 100.0).round() / 100.0) },
+    }
+}
+
+// The budget.
+
+priv fn days(from_: i64, until: i64) -> i64 { (until - from_) / biz.DAY + 1 }
+priv fn planned_in(m: (str, u64), what: str, b: Book) -> i64 fails { rpcbin.Fault } {
+    if m.1 != 0 && std.text.lower(m.0) != currency_of(b) { fail biz.bad("$what is planned in ${m.0}, book ${b.name} keeps ${currency_of(b)}") }
+    biz.micro(m)
+}
+
+/// What each cost centre planned and spent. A budget counts for the days it has in the window; without one
+/// the monthly budget of the cost centre does.
+pub fn budget_vs_actual(req: ReportReq) -> Vec<BudgetRow> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let .Some(since) = day(req.r#from) else { fail biz.bad("from: budget against actual needs the first day of the window") }
+    let to = biz.day_of(req.to.secs)
+    if to < since { fail biz.bad("to: the window ends before it starts") }
+    let b = book(req.book_sid)?
+    let currency = currency_of(b)
+    let expense = [(a.sid ?? "").clone() for a in accounts_of(req.book_sid)? if a.kind == .Expense]
+    let spent: Map<str, i64> = Map.new()
+    for e in ledger(req.book_sid)? {
+        if e.date.secs < since || e.date.secs > to || e.source == .Closing { continue }
+        for l in e.lines { if expense.contains(l.account_sid) { let c = biz.trim(l.cost_center_sid ?? ""); let _ = spent.insert(c.clone(), (spent.lookup(c) ?? 0) + net(l)) } }
+    }
+    let budgets = store.all<biz.finance.Budget>()?
+    let centres = store.all<biz.hr.CostCenter>()?
+    centres.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    let out: Vec<BudgetRow> = []
+    for c in centres {
+        let sid = (c.sid ?? "").clone()
+        let (planned, from_budget): (i64, bool) = (0, false)
+        for x in budgets {
+            if x.cost_center_sid != sid { continue }
+            let (start, end) = (biz.month_start(x.period_start.secs), biz.month_end(x.period_end.secs))
+            let (first_, last) = (later(start, since), sooner(end, to))
+            if first_ > last { continue }
+            planned += round_cent(share(planned_in(x.planned, "budget ${quoted(x.name)}", b)?, days(first_, last), days(start, end)))
+            from_budget = true
+        }
+        let source: PlanSource = .Budget
+        if !from_budget {
+            let each = planned_in(c.monthly_budget, "cost centre ${c.code}", b)?
+            source = if each > 0 { .MonthlyBudget } else { .None }
+            let m = biz.month_start(since)
+            while m <= to { let end = biz.month_end(m); planned += round_cent(share(each, days(later(m, since), sooner(end, to)), days(m, end))); m = biz.months_later(m, 1) }
+        }
+        let actual = spent.lookup(sid) ?? 0
+        if planned != 0 || actual != 0 { out.push(budget_row(currency, sid, c.code, c.name, planned, source, actual)) }
+    }
+    // What was spent without a cost centre, or on one that hr does not know.
+    let sids = [(c.sid ?? "").clone() for c in centres]
+    let rest = [s.clone() for s in spent.keys() if !sids.contains(s) && (spent.lookup(s) ?? 0) != 0]
+    rest.sort_by() { a, b => std.text.cmp(a, b) }
+    for s in rest { out.push(budget_row(currency, s, "", if s == "" { "No cost centre" } else { "Unknown cost centre" }, 0, .None, spent.lookup(s) ?? 0)) }
+    out
+}
+
+priv fn budget_row(currency: str, sid: str, code: str, name: str, planned: i64, source: PlanSource, actual: i64) -> BudgetRow {
+    BudgetRow {
+        cost_center_sid: sid.clone(), code: code.clone(), name: name.clone(), planned: amount(currency, planned), plan_source: source, actual: signed(currency, actual),
+        variance: signed(currency, planned - actual), percent: if planned > 0 { .Some((actual.to_f64() * 100.0 / planned.to_f64() * 10.0).round() / 10.0) } else { .None },
+    }
+}

@@ -1,0 +1,79 @@
+namespace biz.calendar
+
+priv fn times(rule: str, start: i64, zone: str) -> Vec<i64> fails { rpcbin.Fault } {
+    let z = zone_of(zone) ?? utc()
+    rule_of(rule)?.starting(start, z)?.between(start, z, start, start + 800 * biz.DAY, 5)
+}
+
+priv fn refusal(rule: str) -> str { if (try times(rule, 1767603600, "UTC")) is .Err(f) { f.text } else { "" } }
+
+test "a series keeps the time of its clock over the summer" {
+    // 2026-03-27 09:00 in Brussels; the clock goes forward on the 29th.
+    let t: i64 = 1774598400
+    assert times("FREQ=DAILY;COUNT=3", t, "Europe/Brussels")? == [t, t + biz.DAY, t + 2 * biz.DAY - 3600]
+    assert times("FREQ=DAILY;COUNT=3", t, "UTC")? == [t, t + biz.DAY, t + 2 * biz.DAY]
+}
+
+test "a zone skips one hour, and shows another twice" {
+    let .Some(z) = zone_of("Europe/Brussels") else { assert false; return }
+    let hour: i64 = 3600
+    assert z.when(day_number(2026, 3, 29) * biz.DAY + 2 * hour + 1800).0 == 0
+    let (times, first) = z.when(day_number(2026, 10, 25) * biz.DAY + 2 * hour + 1800)
+    assert times == 2
+    assert first == day_number(2026, 10, 25) * biz.DAY + 1800
+    assert zone_of("europe/brussels") is .None
+}
+
+test "a rule names the last working day of a month" {
+    let day = biz.DAY
+    let start = day_number(2026, 1, 5) * day
+    assert times("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3", start, "UTC")? == [day_number(2026, 1, 30) * day, day_number(2026, 2, 27) * day, day_number(2026, 3, 31) * day]
+}
+
+test "a rule that cannot be read says why" {
+    assert refusal("FREQ=OFTEN") == "rrule: RRule parsing error: `OFTEN` is not a valid frequency."
+    assert refusal("COUNT=1") == "rrule: RRule parsing error: The property `FREQ` wasn't found, and it is required."
+    assert refusal("FREQ=DAILY") == ""
+}
+
+test "what goes out as text comes in the same" {
+    let e = Event {
+        title: "A, b; c\\ \n d", description: .Some("é €"), tags: ["x", "y"], start_time: biz.at(1767603600), end_time: biz.at(1767607200), rrule: .Some("FREQ=DAILY"), exdates: [biz.at(1767690000)],
+        uid: .Some("one@test"), calendar_sid: "0001", status: .Published, priority: .Normal, transparency: .Free,
+        attendees: [Attendee { name: .Some("Ann"), email: .Some("ann@example.org"), status: .Accepted, required: true }],
+        locations: [EventLocation { name: "Room ${std.text.repeat("long ", 30)}end", cat: .Physical }],
+    }
+    let text = ics_of(Calendar { name: "Team" }, [e.clone()], 0)
+    for line in text.split("\r\n") { assert line.len() <= 75 }
+    let back = events_of(text, "0001", .None)?
+    assert back.len() == 1
+    let b = back[0]
+    assert b.title == e.title
+    assert b.description == e.description
+    assert b.tags == e.tags
+    assert b.start_time == e.start_time
+    assert b.end_time == e.end_time
+    assert b.rrule == e.rrule
+    assert b.exdates == e.exdates
+    assert b.transparency == .Free
+    assert b.attendees[0].email == .Some("ann@example.org")
+    assert b.attendees[0].status == .Accepted
+    assert b.locations[0].name == e.locations[0].name
+}
+
+test "an event that is wrong is not written" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        open_rows()?
+        let sid = store.set(Calendar { name: "Team" })?
+        let good = Event { calendar_sid: sid.clone(), start_time: biz.at(100), end_time: biz.at(200), status: .Published, priority: .Normal, transparency: .Busy }
+        let _ = store.set(good.clone())?
+        let bad = good.clone()
+        bad.end_time = biz.at(99)
+        assert (try store.set(bad)) is .Err(_)
+        let odd = good.clone()
+        odd.rrule = .Some("FREQ=OFTEN")
+        assert (try store.set(odd)) is .Err(_)
+        assert store.all<Event>()?.len() == 1
+    }
+}

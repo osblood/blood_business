@@ -1,6 +1,6 @@
 def steps(c):
     c("notes_ping")
-    p = c("person_set", data={"name": "Ann"})
+    p = c("person_save", data={"name": "Ann"})
     a = c("note_set", data={"title": "first", "body": "one", "person_sids": [p]})
     b = c("note_set", data={"title": "second", "body": "two", "pinned": True, "person_sids": [p]})
     c("note_set", data={"title": "other", "body": "three"})

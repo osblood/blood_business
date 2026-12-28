@@ -5,7 +5,7 @@ pub layer ContactsApi.Live: ContactsApi needs { sql.Db, store.Place, std.sys.Clo
     fn contacts_ping() -> str fails { rpcbin.Fault } { "pong" }
     fn contacts_search(req: ContactsSearchReq) -> std.Vec<Contact> fails { rpcbin.Fault } {
         let members: Option<Vec<str>> = if req.group_sid == "" { .None } else { .Some(store.get<Group>(req.group_sid)?.member_sids.clone()) }
-        let q = std.text.lower(std.text.trim(req.query))
+        let q = std.text.lower(biz.trim(req.query))
         let out: Vec<Contact> = []
         for c in store.all<Contact>()? {
             if req.favorites_only && !c.is_favorite { continue }

@@ -1,0 +1,145 @@
+/// The chart of accounts and the tax codes. A posted line keeps pointing at both, so what they are may not
+/// change once the ledger uses them: that would rewrite the past.
+namespace biz.accounting
+
+/// What may still change of an account with posted lines: how it is shown and grouped.
+const ACCOUNT_FREE: Vec<str> = ["name", "description", "active", "parent_sid", "default_tax_sid", "statutory_code"]
+const TAX_FREE: Vec<str> = ["name", "active", "valid_to"]
+
+/// The names of the fields that differ, but for the free ones.
+priv fn changed<T: std.Json>(was: T, x: T, free: Vec<str>) -> Vec<str> {
+    let (a, b) = (fields(was), fields(x))
+    let names = a.keys()
+    for k in b.keys() { if !names.contains(k) { names.push(k.clone()) } }
+    let out = [k.clone() for k in names if k != "sid" && k != "created_at" && k != "updated_at" && !free.contains(k) && (a.lookup(k) ?? .Null) != (b.lookup(k) ?? .Null)]
+    out.sort_by() { a, b => std.text.cmp(a, b) }
+    out
+}
+priv fn fields<T: std.Json>(x: T) -> Map<str, std.json.Value> {
+    let out: Map<str, std.json.Value> = Map.new()
+    let v = std.json.decode<std.json.Value>(std.json.encode(x)) catch { std.json.Bad { .. } => return out }
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() { let _ = out.insert(keys[i].clone(), values[i].clone()) },
+        _ => (),
+    }
+    out
+}
+
+/// The default accounts of a book that name this one.
+priv fn defaults_with(b: Book, account: str) -> Vec<str> {
+    let all = fields(b.accounts)
+    let out = [k.clone() for k in all.keys() if (all.lookup(k) ?? .Null) == std.json.Value.Str { value: account.clone() }]
+    out.sort_by() { a, b => std.text.cmp(a, b) }
+    out
+}
+
+pub fn save_account(x: Account) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if filled(x.sid) is .Some(sid) {
+        let .Some(was) = known<Account>(sid)? else { fail biz.bad("sid: no Account $sid") }
+        let (used, balance): (bool, i64) = (false, 0)
+        for e in ledger(was.book_sid)? { for l in e.lines { if l.account_sid == sid { used = true; balance += net(l) } } }
+        let c = changed(was, x, ACCOUNT_FREE)
+        if used && c.len() > 0 { fail biz.bad("account ${was.code} has posted entries: only its ${std.text.join(ACCOUNT_FREE, ", ")} may change, not its ${std.text.join(c, ", ")}") }
+        if was.active && !x.active {
+            if balance != 0 { fail biz.bad("account ${was.code} still has a balance; it can be closed once it is zero") }
+            let named = defaults_with(book(was.book_sid)?, sid)
+            if named.len() > 0 { fail biz.bad("account ${was.code} is the book's ${std.text.join(named, ", ")}: name another account there first") }
+        }
+    }
+    store.set(x)?
+}
+
+pub fn remove_account(sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let .Some(a) = known<Account>(sid)? else { fail biz.bad("sid: no Account $sid") }
+    let uses: Vec<str> = []
+    if has_line(a.book_sid, { l => l.account_sid == sid })? { uses.push("entry lines (deactivate it instead)") }
+    for x in defaults_with(book(a.book_sid)?, sid) { uses.push("the book's $x") }
+    for b in store.all<BankAccount>()? { if b.account_sid == sid { uses.push("bank account ${b.name}") } }
+    for t in taxes_of(a.book_sid)? { if t.account_sid == sid || t.reverse_account_sid == sid { uses.push("tax code ${t.code}") } }
+    if [x.code.clone() for x in accounts_of(a.book_sid)? if x.parent_sid == sid].len() > 0 { uses.push("accounts grouped under it") }
+    if uses.len() > 0 { fail biz.bad("account ${a.code} is used by ${std.text.join(uses, ", ")}: it cannot be deleted") }
+    store.delete<Account>(sid)?
+}
+
+/// In a draft too.
+priv fn has_line(book_sid: str, is: |EntryLine| -> bool) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for e in entries_of(book_sid)? { for l in e.lines { if is(l) { return true } } }
+    false
+}
+
+pub fn save_tax(x: TaxCode) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if filled(x.sid) is .Some(sid) {
+        let .Some(was) = known<TaxCode>(sid)? else { fail biz.bad("sid: no TaxCode $sid") }
+        let c = changed(was, x, TAX_FREE)
+        if c.len() > 0 && has_line(was.book_sid, { l => (l.tax_sid ?? "") == sid })? {
+            fail biz.bad("tax code ${was.code} is used by entries: only its ${std.text.join(TAX_FREE, ", ")} may change, not its ${std.text.join(c, ", ")}; add a new code for a new rate")
+        }
+    }
+    store.set(x)?
+}
+
+pub fn remove_tax(sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let .Some(t) = known<TaxCode>(sid)? else { fail biz.bad("sid: no TaxCode $sid") }
+    if has_line(t.book_sid, { l => (l.tax_sid ?? "") == sid })? { fail biz.bad("tax code ${t.code} is used by entries: it cannot be deleted; set it inactive or give it a valid_to") }
+    store.delete<TaxCode>(sid)?
+}
+
+/// Gives a book what a template has and the book not yet: it can be called again.
+pub fn set_up(book_sid: str, which: ChartTemplate) -> BookSetupResult needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let b = book(book_sid)?
+    let t = template(which)
+    let out = BookSetupResult {}
+    let sids: Map<str, str> = Map.new()
+    for a in accounts_of(book_sid)? { let _ = sids.insert(a.code.clone(), (a.sid ?? "").clone()) }
+    // The groups first: the accounts point at them.
+    let groups = t.groups.len()
+    let seeds = t.groups.clone()
+    for a in t.accounts { seeds.push(a.clone()) }
+    for i in 0..seeds.len() {
+        let a = seeds[i].clone()
+        if sids.contains(a.code) { continue }
+        let leaf = i >= groups
+        let sid = store.set(Account {
+            book_sid: book_sid.clone(), code: a.code.clone(), name: a.name.clone(), kind: a.kind, role: a.role, parent_sid: if leaf { sids.lookup(a.code[0..1].clone()) ?? "" } else { "" },
+            postable: leaf, reconcile: a.reconcile, active: true,
+        })?
+        let _ = sids.insert(a.code.clone(), sid)
+        out.accounts += 1
+    }
+    let journals = [j.code.clone() for j in journals_of(book_sid)?]
+    for j in t.journals {
+        if journals.contains(j.code) { continue }
+        let _ = store.set(Journal { book_sid: book_sid.clone(), code: j.code.clone(), name: j.name.clone(), kind: j.kind, default_account_sid: sids.lookup(j.account) ?? "", prefix: j.code.clone(), next_number: 1, active: true })?
+        out.journals += 1
+    }
+    let taxes = [x.code.clone() for x in taxes_of(book_sid)?]
+    for x in t.taxes {
+        if taxes.contains(x.code) { continue }
+        let _ = store.set(TaxCode {
+            book_sid: book_sid.clone(), code: x.code.clone(), name: x.name.clone(), kind: x.kind, r#scope: x.on, rate: x.rate, account_sid: sids.lookup(x.account) ?? "",
+            reverse_charge: x.reverse != "", reverse_account_sid: sids.lookup(x.reverse) ?? "", deductible_pct: x.deductible,
+            base_grids: x.base_grids.clone(), tax_grids: x.tax_grids.clone(), reverse_grids: x.reverse_grids.clone(), active: true,
+        })?
+        out.tax_codes += 1
+    }
+    b.accounts = defaults(b.accounts, t.defaults, sids)
+    let _ = store.set(b)?
+    out
+}
+
+/// What is chosen, or else the account with this code.
+priv fn pick(mine: Option<str>, code: Option<str>, sids: Map<str, str>) -> Option<str> { if filled(mine) is .None && sids.lookup(code ?? "") is .Some(s) { .Some(s) } else { mine.clone() } }
+
+/// The default accounts, with those that are not chosen yet from the template.
+priv fn defaults(has: BookAccounts, codes: BookAccounts, sids: Map<str, str>) -> BookAccounts {
+    BookAccounts {
+        receivable_sid: pick(has.receivable_sid, codes.receivable_sid, sids), payable_sid: pick(has.payable_sid, codes.payable_sid, sids),
+        retained_earnings_sid: pick(has.retained_earnings_sid, codes.retained_earnings_sid, sids), current_result_sid: has.current_result_sid.clone(),
+        tax_settlement_sid: pick(has.tax_settlement_sid, codes.tax_settlement_sid, sids), fx_gain_sid: pick(has.fx_gain_sid, codes.fx_gain_sid, sids),
+        fx_loss_sid: pick(has.fx_loss_sid, codes.fx_loss_sid, sids), rounding_sid: pick(has.rounding_sid, codes.rounding_sid, sids), suspense_sid: pick(has.suspense_sid, codes.suspense_sid, sids),
+        sales_sid: pick(has.sales_sid, codes.sales_sid, sids), purchase_sid: pick(has.purchase_sid, codes.purchase_sid, sids), salaries_sid: pick(has.salaries_sid, codes.salaries_sid, sids),
+        employer_contributions_sid: pick(has.employer_contributions_sid, codes.employer_contributions_sid, sids), reimbursements_sid: pick(has.reimbursements_sid, codes.reimbursements_sid, sids),
+        payroll_withholding_sid: pick(has.payroll_withholding_sid, codes.payroll_withholding_sid, sids), payroll_contributions_sid: pick(has.payroll_contributions_sid, codes.payroll_contributions_sid, sids),
+        payroll_payable_sid: pick(has.payroll_payable_sid, codes.payroll_payable_sid, sids),
+    }
+}

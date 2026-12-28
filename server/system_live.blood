@@ -1,7 +1,7 @@
 /// The Hero as a whole: health, counts, who calls, demo data, reset, and the index. This file is yours.
 namespace biz.system
 
-pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller, Corpus } {
     fn system_health() -> str fails { rpcbin.Fault } { "ok" }
     fn system_counts() -> std.Vec<KindCount> fails { rpcbin.Fault } {
         biz.admin_only("system_counts")?
@@ -12,7 +12,10 @@ pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, 
         Whoami { key: biz.caller_name() ?? "", is_admin: biz.is_admin(rpcbin.Caller.who()), person_sids: biz.my_person_sids()? }
     }
     fn system_mcp_info() -> McpInfo fails { rpcbin.Fault } { McpInfo { r#service: biz.CONTRACT, mcp_path: "/local/${biz.CONTRACT}/mcp", domains: biz.DOMAINS.clone() } }
-    fn system_demo_load() -> DemoLoadResult fails { rpcbin.Fault } { rpcbin.not_made("system_demo_load")? }
+    fn system_demo_load() -> DemoLoadResult fails { rpcbin.Fault } { 
+        biz.admin_only("system_demo_load")?
+        load_demo()?
+    }
     /// Every row, also one that another still names. No backup is made.
     fn system_reset() -> u32 fails { rpcbin.Fault } {
         biz.admin_only("system_reset")?
@@ -36,8 +39,15 @@ priv fn wipe_kind<T: store.Row>() -> u64 needs { sql.Db, store.Place } fails { r
 }
 priv fn index_kind<T: store.Row + store.Obin>() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
     let all = store.all<T>()?
-    for x in all { store.index_row(store.Row.domain<T>(), store.Row.index_fields<T>(), store.Row.kind<T>(), store.Row.sid(x), store.Row.cells(x)) catch { e => fail store.broken(e) } }
-    all.len()
+    let n: u64 = 0
+    // A type without `@index` fields is not in the index.
+    for x in all {
+        let cells = store.Row.cells(x)
+        if cells.len() == 0 { continue }
+        n += 1
+        store.index_row(store.Row.domain<T>(), store.Row.index_fields<T>(), store.Row.kind<T>(), store.Row.sid(x), cells) catch { e => fail store.broken(e) }
+    }
+    n
 }
 
 /// The number of rows of every stored type.

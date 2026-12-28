@@ -1,0 +1,57 @@
+namespace biz.crm
+
+priv fn member(key: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some(key.clone()), ends_at: biz.at(0) } }
+priv fn box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
+
+test "a member sees the own person, and nothing that is for admins" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        open_rows()?
+        let alice = store.set(Person { name: "Alice", pubkey: " AA11" })?
+        let _ = store.set(Person { name: "Bob", pubkey: "bb22" })?
+        let _ = store.set(Person { name: "Without a key" })?
+        provide { rpcbin.Caller.Is(member("aa11")) } { provide { CrmApi.Live } {
+            let mine = CrmApi.person_me()?
+            assert mine.len() == 1
+            assert mine[0].sid == .Some(alice.clone())
+            for refused in [
+                (try CrmApi.person_save(Person { name: "Eve" })) is .Err(_), (try CrmApi.company_people("0001")) is .Err(_), (try CrmApi.company_tree("0001")) is .Err(_),
+                (try CrmApi.company_conflicts("0001")) is .Err(_), (try CrmApi.person_companies(alice)) is .Err(_), (try CrmApi.person_by_pubkey("bb22")) is .Err(_),
+                (try CrmApi.person_merge(PersonMergeReq { keep_sid: alice.clone(), drop_sid: "0001" })) is .Err(_),
+                (try CrmApi.interaction_followups(FollowupReq {})) is .Err(_), (try CrmApi.interaction_done("0001")) is .Err(_),
+            ] { assert refused }
+        } }
+        provide { rpcbin.Caller.Is(member("cc33")) } { provide { CrmApi.Live } { assert CrmApi.person_me()?.len() == 0 } }
+        provide { rpcbin.Caller.Is(box()) } { provide { CrmApi.Live } {
+            assert CrmApi.person_me()?.len() == 0
+            assert CrmApi.person_by_pubkey("BB22 ")?.len() == 1
+        } }
+        assert store.all<Person>()?.len() == 3
+    }
+}
+
+test "somebody who works somewhere, signs and is invited is merged into another" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        open_rows()?
+        biz.capital.open_rows()?
+        biz.calendar.open_rows()?
+        biz.hr.open_rows()?
+        let (keep, gone) = (store.set(Person { name: "Ann" })?, store.set(Person { name: "Ann again", username: "ann" })?)
+        let firm = store.set(Company { name: "Firm", types: [.Ours] })?
+        let job = store.set(Affiliation { person_sid: gone.clone(), company_sid: firm, role: .Advisor })?
+        let claim = store.set(biz.hr.ExpenseClaim { person_sid: gone.clone(), date: biz.at(0), amount: ("eur", 1), status: .Submitted })?
+        let contract = store.set(biz.capital.Contract { name: "K", amount: ("eur", 1), signer_sids: [keep.clone(), gone.clone()] })?
+        let version = store.set(biz.capital.ContractVersion { contract_sid: contract.clone(), title: "v", state: .OutForSignature, signatures: [biz.capital.ContractSignature { person_sid: gone.clone() }] })?
+        provide { rpcbin.Caller.Is(box()) } { provide { CrmApi.Live } {
+            assert CrmApi.person_merge(PersonMergeReq { keep_sid: keep.clone(), drop_sid: gone.clone() })?.username == "ann"
+        } }
+        assert !store.exists<Person>(gone)?
+        assert store.get<Affiliation>(job)?.person_sid == keep
+        assert store.get<biz.hr.ExpenseClaim>(claim)?.person_sid == keep
+        assert store.get<biz.capital.Contract>(contract)?.signer_sids == [keep.clone()]
+        assert store.get<biz.capital.ContractVersion>(version)?.signatures[0].person_sid == keep
+        // Found by the new sid, too: the index went along.
+        assert store.having<Affiliation>([store.word_cell("person_sid", keep)])?.len() == 1
+    }
+}

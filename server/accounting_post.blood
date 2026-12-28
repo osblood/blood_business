@@ -1,13 +1,383 @@
-/// What `finance` and `hr` book in the ledger: invoices, payments and pay runs.
+/// What `finance` and `hr` book in the ledger: invoices, payments and pay runs. Each is booked once: what is
+/// booked is read from the ledger, and not from the invoice or the run.
 namespace biz.accounting
 
-pub fn invoice_post(req: biz.finance.InvoicePostReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_post")? }
+// Shared by all that books from another record.
+
+/// The posted entries of a source record, the oldest first: its payments, or its bookings.
+pub fn booked_from(source: EntrySource, sid: str, payments: bool) -> Vec<JournalEntry> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let journals = by_sid(store.all<Journal>()?)
+    let out: Vec<JournalEntry> = []
+    for e in store.all<JournalEntry>()? {
+        if e.status != .Posted || e.source != source || e.source_sid != sid { continue }
+        if journals.lookup(e.journal_sid) is .Some(j) && (j.kind == .Bank || j.kind == .Cash) == payments { out.push(e.clone()) }
+    }
+    out.sort_by() { a, b => if a.date.secs == b.date.secs { std.text.cmp(a.number, b.number) } else { a.date.secs.cmp(b.date.secs) } }
+    out
+}
+pub fn first(all: Vec<JournalEntry>) -> Option<JournalEntry> { if all.len() > 0 { .Some(all[0].clone()) } else { .None } }
+
+/// The first active journal of a kind, by code.
+pub fn journal_of(book_sid: str, kind: JournalKind) -> Journal needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let all = [j.clone() for j in journals_of(book_sid)? if j.active && j.kind == kind]
+    if all.len() == 0 { fail biz.bad("the book has no active ${name_of(kind)} journal") }
+    all.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    all[0].clone()
+}
+priv fn name_of(k: JournalKind) -> str { match k { .Sales => "Sales", .Purchase => "Purchase", .Bank => "Bank", .Cash => "Cash", .General => "General", .Opening => "Opening", .Closing => "Closing" } }
+
+pub fn ref_of(e: JournalEntry, line: u64) -> LineRef { LineRef { entry_sid: (e.sid ?? "").clone(), line: line.to_u32() } }
+/// The first line on an account.
+pub fn line_on(e: JournalEntry, account: str) -> Option<u64> {
+    for i in 0..e.lines.len() { if e.lines[i].account_sid == account { return .Some(i) } }
+    .None
+}
+
+/// Matches lines when their account is one that is matched, and none of them is settled yet.
+pub fn match_if_open(book_sid: str, items: Vec<LineRef>, partial: bool) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let account = ""
+    for x in items {
+        let e = entry(x.entry_sid)?
+        let n = x.line.to_u64()
+        if n >= e.lines.len() || e.lines[n].match_sid is .Some(_) { return () }
+        account = e.lines[n].account_sid.clone()
+    }
+    if known<Account>(account)? is .Some(a) && a.book_sid == book_sid && a.reconcile { let _ = match_lines(book_sid, items, partial)? }
+}
+
+/// Reverses an entry and matches what was open of one line with the mirror, so that nothing stays open.
+priv fn reverse_and_match(e: JournalEntry, open: Option<u64>, date: i64, reason: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let mirror = reverse(e.sid ?? "", date, reason)?
+    if open is .Some(n) { match_if_open(e.book_sid, [ref_of(e, n), ref_of(mirror, n)], true)? }
+}
+
+/// The account that is chosen, or else the first active one with this kind and role.
+priv fn account_for(accounts: Vec<Account>, chosen: Option<str>, kind: AccountKind, role: AccountRole, field: str) -> str fails { rpcbin.Fault } {
+    if filled(chosen) is .Some(s) { return s }
+    let all = [a.clone() for a in accounts if a.kind == kind && a.role == role && a.postable && a.active]
+    if all.len() == 0 { fail biz.bad("book.accounts.$field is not configured") }
+    all.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    (all[0].sid ?? "").clone()
+}
+priv fn chosen(s: Option<str>, field: str) -> str fails { rpcbin.Fault } { filled(s) ?? fail biz.bad("book.accounts.$field is not configured") }
+priv fn percent(v: i64, of_: f64) -> i64 { round_cent((v.to_f64() * of_ / 100.0).round().to_i64()) }
+
+// Invoices.
+
+priv fn invoice(sid: str) -> biz.finance.Invoice needs { sql.Db, store.Place } fails { rpcbin.Fault } { if known<biz.finance.Invoice>(sid)? is .Some(x) { x } else { fail biz.bad("sid: no Invoice $sid") } }
+
+/// The tax code for a line of an invoice. A rate above zero needs one with an account; for zero it is only
+/// there to fill the box of the return.
+priv fn tax_code_for(taxes: Vec<TaxCode>, rate: f64, sale: bool, date: i64) -> Option<TaxCode> {
+    let all: Vec<TaxCode> = []
+    for t in taxes {
+        let off = t.rate - rate
+        if !t.active || t.reverse_charge || !(t.kind == .Vat || t.kind == .SalesTax) || off > 0.000001 || off < -0.000001 { continue }
+        if t.r#scope == (if sale { .Purchase } else { .Sale }) || (rate != 0.0 && biz.is_empty(t.account_sid)) { continue }
+        if t.valid_from is .Some(f) && biz.day_of(f.secs) > date { continue }
+        if t.valid_to is .Some(u) && biz.day_of(u.secs) < date { continue }
+        all.push(t.clone())
+    }
+    all.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    if all.len() > 0 { .Some(all[0].clone()) } else { .None }
+}
+
+/// What the lines with one tax code add up to. `account`: that of the first of them.
+priv struct Taxed { priv code: TaxCode, priv base: i64 = 0, priv tax: i64 = 0, priv account: str }
+
+/// The entry lines of an invoice: what the company owes or is owed, each line, and the tax by code.
+priv fn invoice_lines(inv: biz.finance.Invoice, b: Book, accounts: Vec<Account>, counter: str, other: Option<str>, no_other: str) -> Vec<EntryLine> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let currency = currency_of(b)
+    let sale = inv.kind == .Sales
+    let sign: i64 = if sale { -1 } else { 1 }
+    let taxes = taxes_of(b.sid ?? "")?
+    let date = biz.day_of(inv.issue_date.secs)
+    let centre = filled(.Some(inv.cost_center_sid.clone()))
+    let owed = line(currency, counter, 0 - sign * biz.micro(inv.total))
+    owed.due_date = .Some(biz.at(biz.day_of(inv.due_date.secs)))
+    owed.description = .Some("Invoice ${inv.number}")
+    let out: Vec<EntryLine> = [owed]
+    let groups: Vec<Taxed> = []
+    let (computed, taxed): (i64, i64) = (0, 0)
+    for i in 0..inv.lines.len() {
+        let x = inv.lines[i].clone()
+        let v = biz.micro(x.amount)
+        let .Some(account) = either(x.account_sid, other) else { fail biz.bad("line $i has no account_sid and $no_other") }
+        let rate = x.tax_pct ?? 0.0
+        let code = tax_code_for(taxes, rate, sale, date)
+        if rate > 0.0 && code is .None { fail biz.bad("line $i: book ${b.name} has no active ${if sale { "sales" } else { "purchase" }} tax code at ${plain(rate)}% with a tax account") }
+        if v == 0 { continue }
+        let l = line(currency, account, sign * v)
+        l.description = filled(.Some(x.description.clone()))
+        if !sale { l.cost_center_sid = centre.clone() }
+        if code is .Some(t) {
+            l.tax_sid = t.sid.clone()
+            let tax = percent(v, t.rate)
+            if tax > 0 { taxed += 1 }
+            computed += tax
+            let at: Option<u64> = .None
+            for g in 0..groups.len() { if groups[g].code.sid == t.sid { at = .Some(g) } }
+            if at is .None { groups.push(Taxed { code: t.clone(), account: account.clone() }); at = .Some(groups.len() - 1) }
+            if at is .Some(g) { groups[g].base += v; groups[g].tax += tax }
+        }
+        out.push(l)
+    }
+    groups.sort_by() { a, b => std.text.cmp(a.code.sid ?? "", b.code.sid ?? "") }
+    round_off(inv, currency, computed, taxed, mut groups)?
+    for g in groups { for l in tax_lines(g, currency, sale, centre) { out.push(l.clone()) } }
+    out
+}
+/// `21` and `5.5`
+priv fn plain(x: f64) -> str { if x == x.round() { "${x.to_i64()}" } else { "$x" } }
+
+/// The tax that the invoice states is what is booked. It may differ by a cent for each line, from rounding:
+/// that goes on the largest amount of tax.
+priv fn round_off(inv: biz.finance.Invoice, currency: str, computed: i64, taxed: i64, mut groups: Vec<Taxed>) fails { rpcbin.Fault } {
+    let stated = biz.micro(inv.tax)
+    let off = stated - computed
+    if (if off < 0 { 0 - off } else { off }) > 10000 * taxed || (off != 0 && groups.len() == 0) {
+        fail biz.bad("invoice ${inv.number} states tax ${shown(stated, currency)}, its lines at their rates give ${shown(computed, currency)}")
+    }
+    if off == 0 { return () }
+    let most: u64 = 0
+    for i in 0..groups.len() { if groups[i].tax >= groups[most].tax { most = i } }
+    if groups[most].tax + off < 0 {
+        fail biz.bad("invoice ${inv.number} states tax ${shown(stated, currency)}: taking the rounding difference off ${groups[most].code.code} would make its tax negative")
+    }
+    groups[most].tax += off
+}
+
+/// Tax that a buyer may not deduct is a cost.
+priv fn tax_lines(g: Taxed, currency: str, sale: bool, centre: Option<str>) -> Vec<EntryLine> {
+    let out: Vec<EntryLine> = []
+    if g.tax == 0 { return out }
+    let sign: i64 = if sale { -1 } else { 1 }
+    let back = if sale { g.tax } else { percent(g.tax, g.code.deductible_pct) }
+    if back < 0 { back = 0 } else if back > g.tax { back = g.tax }
+    if back != 0 {
+        let l = line(currency, g.code.account_sid, sign * back)
+        l.description = .Some(g.code.name.clone())
+        l.tax_sid = g.code.sid.clone()
+        l.tax_base = .Some(amount(currency, g.base))
+        out.push(l)
+    }
+    if back != g.tax {
+        let l = line(currency, g.account, sign * (g.tax - back))
+        l.description = .Some("Non-deductible part of ${g.code.name}")
+        l.cost_center_sid = centre.clone()
+        out.push(l)
+    }
+    out
+}
+
+/// Books an invoice: once, also when it is asked again.
+pub fn invoice_post(req: biz.finance.InvoicePostReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let inv = invoice(req.sid)?
+    if inv.status == .Cancelled { fail biz.bad("invoice ${inv.number} is cancelled") }
+    if first(booked_from(.Invoice, req.sid, false)?) is .Some(done) {
+        if done.book_sid != req.book_sid { fail biz.bad("invoice ${inv.number} is already booked in another book (${done.number})") }
+        if (inv.journal_entry_sid ?? "") == (done.sid ?? "") && inv.status != .Draft { return inv }
+        return booked(inv, done)?
+    }
+    let b = book(req.book_sid)?
+    let currency = currency_of(b)
+    adds_up(inv, b, currency)?
+    let accounts = accounts_of(req.book_sid)?
+    let sale = inv.kind == .Sales
+    if biz.is_empty(inv.company_sid) { fail biz.bad("company_sid: the invoice names no customer or supplier") }
+    let partners = [p.clone() for p in store.all<Partner>()? if p.book_sid == req.book_sid && p.company_sid == inv.company_sid]
+    partners.sort_by() { a, b => b.active.cmp(a.active) }
+    let own: Option<str> = if partners.len() == 0 { .None } else { filled(.Some(if sale { partners[0].receivable_sid.clone() } else { partners[0].payable_sid.clone() })) }
+    let counter = if sale { account_for(accounts, either(own, b.accounts.receivable_sid), .Asset, .Receivable, "receivable_sid")? } else { account_for(accounts, either(own, b.accounts.payable_sid), .Liability, .Payable, "payable_sid")? }
+    // Only a line without an account of its own needs this one.
+    let no_other = ""
+    let other: Option<str> = try {
+        .Some(if sale { account_for(accounts, b.accounts.sales_sid, .Revenue, .Sales, "sales_sid")? } else { account_for(accounts, b.accounts.purchase_sid, .Expense, .CostOfSales, "purchase_sid")? })
+    } catch { rpcbin.Fault { text, .. } => { no_other = text; .None } }
+    let journal = journal_of(req.book_sid, if sale { .Sales } else { .Purchase })?
+    let lines = invoice_lines(inv, b, accounts, counter, other, no_other)?
+    let partner = if partners.len() > 0 { partners[0].clone() } else { new_partner(inv, req.book_sid)? }
+    lines[0].partner_sid = partner.sid.clone()
+    booked(inv, post(JournalEntry {
+        book_sid: req.book_sid.clone(), journal_sid: (journal.sid ?? "").clone(), date: inv.issue_date, document_date: .Some(inv.issue_date), status: .Draft, source: .Invoice, source_sid: req.sid.clone(),
+        reference: inv.number.clone(), description: "${if sale { "Invoice" } else { "Supplier invoice" }} ${inv.number} ${partner.name}", partner_sid: (partner.sid ?? "").clone(), lines,
+    }, false)?)?
+}
+
+priv fn booked(inv: biz.finance.Invoice, e: JournalEntry) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let x = inv.clone()
+    x.book_sid = .Some(e.book_sid.clone())
+    x.journal_entry_sid = e.sid.clone()
+    if x.status == .Draft { x.status = .Sent }
+    store.put(x)?
+}
+
+priv fn adds_up(inv: biz.finance.Invoice, b: Book, currency: str) fails { rpcbin.Fault } {
+    let has = std.text.lower(inv.total.0)
+    if has != currency { fail biz.bad("invoice ${inv.number} is in $has, book ${b.name} keeps $currency: book a foreign-currency invoice by hand with entry_save") }
+    let lines: i64 = 0
+    for l in inv.lines { lines += biz.micro(l.amount) }
+    let (subtotal, tax, total) = (biz.micro(inv.subtotal), biz.micro(inv.tax), biz.micro(inv.total))
+    if inv.lines.len() == 0 || total == 0 { fail biz.bad("invoice ${inv.number} has nothing to book") }
+    if lines != subtotal || subtotal + tax != total {
+        fail biz.bad("invoice ${inv.number} does not add up: lines ${shown(lines, currency)}, subtotal ${shown(subtotal, currency)}, tax ${shown(tax, currency)}, total ${shown(total, currency)}")
+    }
+}
+
+/// The company of an invoice as a partner of the book.
+priv fn new_partner(inv: biz.finance.Invoice, book_sid: str) -> Partner needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(c) = known<biz.crm.Company>(inv.company_sid)? else { fail biz.bad("company_sid: no crm Company ${inv.company_sid}") }
+    let days = (biz.day_of(inv.due_date.secs) - biz.day_of(inv.issue_date.secs)) / biz.DAY
+    store.put(Partner {
+        book_sid: book_sid.clone(), name: c.name.clone(), role: if inv.kind == .Sales { .Customer } else { .Supplier }, company_sid: inv.company_sid.clone(),
+        country: std.text.upper(biz.trim(c.country)), vat_number: filled(.Some(c.vat_number.clone())), payment_days: (if days < 0 { 0 } else { days }).to_u32(), active: true,
+    })?
+}
+
 /// Whether the ledger has a booking of this invoice.
-pub fn invoice_is_booked(sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } { rpcbin.not_made("invoice_is_booked")? }
-pub fn invoice_payment_record(req: biz.finance.InvoicePaymentReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_payment_record")? }
-pub fn invoice_cancel(req: biz.finance.InvoiceCancelReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_cancel")? }
+pub fn invoice_is_booked(sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } { booked_from(.Invoice, sid, false)?.len() > 0 }
+
+/// Books a payment. The same reference again books nothing. What is paid is read from the ledger.
+pub fn invoice_payment_record(req: biz.finance.InvoicePaymentReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let inv = invoice(req.sid)?
+    if inv.status == .Cancelled { fail biz.bad("invoice ${inv.number} is cancelled") }
+    let .Some(booking) = first(booked_from(.Invoice, req.sid, false)?) else { fail biz.bad("invoice ${inv.number} is not booked yet: book it with invoice_post first") }
+    let reference = biz.trim(req.reference)
+    if reference == "" { fail biz.bad("reference: the bank's transaction reference is required, so a retried payment is never booked twice") }
+    let b = book(booking.book_sid)?
+    let currency = currency_of(b)
+    let sale = inv.kind == .Sales
+    let counter = booking.lines[0].account_sid.clone()
+    let total = biz.micro(inv.total)
+    let payments = booked_from(.Invoice, req.sid, true)?
+    if [p.reference.clone() for p in payments if p.reference == reference].len() == 0 {
+        let v = biz.micro(req.amount)
+        let has = std.text.lower(req.amount.0)
+        if v == 0 { fail biz.bad("amount: a payment moves money") }
+        if has != currency { fail biz.bad("amount is in $has, invoice ${inv.number} in $currency") }
+        let open = total - paid_on(payments, counter, sale)
+        if v > open { fail biz.bad("invoice ${inv.number}: only ${shown(open, currency)} is still open, ${shown(v, currency)} was paid") }
+        let bank = bank_of(b, .Some(req.bank_account_sid.clone()))?
+        let sign: i64 = if sale { 1 } else { -1 }
+        let other = line(currency, counter, 0 - sign * v)
+        other.partner_sid = filled(.Some(booking.partner_sid.clone()))
+        payments.push(post(JournalEntry {
+            book_sid: booking.book_sid.clone(), journal_sid: bank.journal_sid.clone(), date: req.date, status: .Draft, source: .Invoice, source_sid: req.sid.clone(), reference: reference.clone(),
+            description: "Payment of invoice ${inv.number}", partner_sid: booking.partner_sid.clone(), lines: [line(currency, bank.account_sid, sign * v), other],
+        }, false)?)
+    }
+    let paid = paid_on(payments, counter, sale)
+    inv.paid = amount(inv.total.0, paid)
+    inv.payment_entry_sids = .Some([(p.sid ?? "").clone() for p in payments])
+    if paid >= total {
+        inv.status = .Paid
+        let last = payments[0].date
+        for p in payments { if p.date.secs > last.secs { last = p.date } }
+        inv.paid_date = .Some(last)
+    } else if paid > 0 { inv.status = .PartiallyPaid }
+    let out = store.put(inv)?
+    match_payments(booking, payments, counter)?
+    out
+}
+
+/// Each payment settles its part of the invoice. One that cannot be matched stays an open item, which the
+/// report of open items shows: the payment itself is good.
+priv fn match_payments(booking: JournalEntry, payments: Vec<JournalEntry>, account: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(n) = line_on(booking, account) else { return () }
+    for p in payments {
+        let .Some(k) = line_on(p, account) else { continue }
+        if !is_open(booking.sid ?? "", n)? || !is_open(p.sid ?? "", k)? { continue }
+        match_if_open(booking.book_sid, [ref_of(booking, n), ref_of(p, k)], true) ?? ()
+    }
+}
+priv fn is_open(sid: str, n: u64) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } { let e = entry(sid)?; settled(e.lines[n]) < size(e.lines[n]) }
+
+priv fn paid_on(payments: Vec<JournalEntry>, account: str, sale: bool) -> i64 {
+    let out: i64 = 0
+    for e in payments { for l in e.lines { if l.account_sid == account { out += if sale { 0 - net(l) } else { net(l) } } } }
+    out
+}
+
+pub fn invoice_cancel(req: biz.finance.InvoiceCancelReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let inv = invoice(req.sid)?
+    if inv.status == .Cancelled { return inv }
+    if inv.paid.1 > 0 || booked_from(.Invoice, req.sid, true)?.len() > 0 { fail biz.bad("invoice ${inv.number} has payments: refund them before cancelling it") }
+    if first(booked_from(.Invoice, req.sid, false)?) is .Some(e) { reverse_and_match(e, .Some(0), req.date.secs, "invoice ${inv.number} cancelled: ${req.reason}")? }
+    inv.status = .Cancelled
+    store.put(inv)?
+}
+
+// Pay runs.
+
 /// Books the wages of a run, and gives the sid of the entry. `cost_centers`: that of each employee, by sid.
-pub fn pay_run_book(run: biz.hr.PayRun, slips: Vec<biz.hr.Payslip>, cost_centers: Map<str, str>) -> str needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_book")? }
+pub fn pay_run_book(run: biz.hr.PayRun, slips: Vec<biz.hr.Payslip>, cost_centers: Map<str, str>) -> str needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let sid = (run.sid ?? "").clone()
+    if first(booked_from(.Payroll, sid, false)?) is .Some(done) { return (done.sid ?? "").clone() }
+    let b = book(run.book_sid)?
+    let currency = currency_of(b)
+    let has = std.text.lower(run.gross.0)
+    if has != currency { fail biz.bad("the pay run is in $has, book ${b.name} keeps $currency") }
+    // One line for each account and cost centre.
+    let costs: Vec<(str, str, i64)> = []
+    let (withheld, employer, pay): (i64, i64, i64) = (0, 0, 0)
+    for s in slips {
+        let centre = cost_centers.lookup(s.employee_sid) ?? ""
+        if s.gross.1 > 0 { add_cost(mut costs, chosen(b.accounts.salaries_sid, "salaries_sid")?, centre, biz.micro(s.gross)) }
+        if s.employer_cost.1 > 0 { add_cost(mut costs, chosen(b.accounts.employer_contributions_sid, "employer_contributions_sid")?, centre, biz.micro(s.employer_cost)) }
+        if s.reimbursements.1 > 0 { add_cost(mut costs, chosen(b.accounts.reimbursements_sid, "reimbursements_sid")?, centre, biz.micro(s.reimbursements)) }
+        withheld += biz.micro(s.deductions)
+        employer += biz.micro(s.employer_cost)
+        pay += biz.micro(s.net)
+    }
+    costs.sort_by() { a, b => if a.0 == b.0 { std.text.cmp(a.1, b.1) } else { std.text.cmp(a.0, b.0) } }
+    let lines: Vec<EntryLine> = []
+    for c in costs { let l = line(currency, c.0, c.2); l.cost_center_sid = filled(.Some(c.1.clone())); lines.push(l) }
+    if withheld != 0 { lines.push(owed(currency, chosen(b.accounts.payroll_withholding_sid, "payroll_withholding_sid")?, withheld, "Deductions withheld")) }
+    if employer != 0 { lines.push(owed(currency, chosen(b.accounts.payroll_contributions_sid, "payroll_contributions_sid")?, employer, "Employer contributions owed")) }
+    if pay != 0 { lines.push(owed(currency, chosen(b.accounts.payroll_payable_sid, "payroll_payable_sid")?, pay, "Net pay")) }
+    let e = post(JournalEntry {
+        book_sid: run.book_sid.clone(), journal_sid: (journal_of(run.book_sid, .General)?.sid ?? "").clone(), date: run.period_end, status: .Draft, source: .Payroll, source_sid: sid,
+        reference: "payroll ${biz.ymd(run.period_start.secs)}", description: "Payroll ${biz.ymd(run.period_start.secs)} to ${biz.ymd(run.period_end.secs)}", lines,
+    }, false)?
+    (e.sid ?? "").clone()
+}
+priv fn add_cost(mut costs: Vec<(str, str, i64)>, account: str, centre: str, v: i64) {
+    for i in 0..costs.len() { if costs[i].0 == account && costs[i].1 == centre { costs[i].2 += v; return } }
+    costs.push((account.clone(), centre.clone(), v))
+}
+priv fn owed(currency: str, account: str, v: i64, what: str) -> EntryLine { let l = line(currency, account, 0 - v); l.description = .Some(what.clone()); l }
+
+/// The line of the net pay in the booking of a run.
+priv fn net_line(e: JournalEntry, account: str, pay: u64) -> Option<u64> {
+    for i in 0..e.lines.len() { let l = e.lines[i].clone(); if l.account_sid == account && l.credit.1 == pay && l.debit.1 == 0 { return .Some(i) } }
+    .None
+}
+
 /// Books the payment of a run. None when its wages are not booked.
-pub fn pay_run_pay(run: biz.hr.PayRun) -> Option<str> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_pay")? }
-pub fn pay_run_reverse(run: biz.hr.PayRun, date: i64, reason: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_reverse")? }
+pub fn pay_run_pay(run: biz.hr.PayRun) -> Option<str> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let sid = (run.sid ?? "").clone()
+    let .Some(booking) = first(booked_from(.Payroll, sid, false)?) else { return .None }
+    if first(booked_from(.Payroll, sid, true)?) is .Some(done) { return done.sid.clone() }
+    let b = book(booking.book_sid)?
+    let currency = currency_of(b)
+    if run.net.1 == 0 { return .None }
+    let payable = chosen(b.accounts.payroll_payable_sid, "payroll_payable_sid")?
+    let bank = bank_of(b, run.bank_account_sid)?
+    let l = line(currency, payable, biz.micro(run.net))
+    l.description = .Some("Net pay")
+    let paid = post(JournalEntry {
+        book_sid: booking.book_sid.clone(), journal_sid: bank.journal_sid.clone(), date: run.pay_date, status: .Draft, source: .Payroll, source_sid: sid, reference: booking.reference.clone(),
+        description: "Net pay, ${booking.description}", lines: [l, line(currency, bank.account_sid, 0 - biz.micro(run.net))],
+    }, false)?
+    if net_line(booking, payable, run.net.1) is .Some(n) { match_if_open(booking.book_sid, [ref_of(booking, n), ref_of(paid, 0)], false)? }
+    paid.sid.clone()
+}
+
+/// Takes the wages of a run out of the ledger again. Nothing when they were not booked.
+pub fn pay_run_reverse(run: biz.hr.PayRun, date: i64, reason: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let sid = (run.sid ?? "").clone()
+    if booked_from(.Payroll, sid, true)?.len() > 0 { fail biz.bad("the pay run's payment is booked: it cannot be cancelled") }
+    let .Some(booking) = first(booked_from(.Payroll, sid, false)?) else { return () }
+    let open: Option<u64> = if book(booking.book_sid)?.accounts.payroll_payable_sid is .Some(p) { net_line(booking, p, run.net.1) } else { .None }
+    reverse_and_match(booking, open, date, "pay run cancelled: $reason")?
+}

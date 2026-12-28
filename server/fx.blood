@@ -9,7 +9,7 @@ pub fn Fx.load() -> Fx needs { sql.Db, store.Place } fails { rpcbin.Fault } {
     let base: Option<str> = .None
     let code_of: Map<str, str> = Map.new()
     for c in store.all<Currency>()? {
-        let code = std.text.lower(std.text.trim(c.code))
+        let code = std.text.lower(biz.trim(c.code))
         if c.base && base is .None { base = .Some(code.clone()) }
         let _ = code_of.insert((c.sid ?? "").clone(), code)
     }
@@ -36,7 +36,7 @@ pub fn Fx.zero(fx: Fx) -> (str, u64) { (fx.base.clone(), 0) }
 /// Millionths of `code` for one of the base: the last rate on or before `date`, else the first there is;
 /// without a date the latest.
 priv fn Fx.rate(fx: Fx, code: str, date: Option<i64>) -> Option<i64> {
-    let c = std.text.lower(std.text.trim(code))
+    let c = std.text.lower(biz.trim(code))
     if c == fx.base { return .Some(biz.MICRO) }
     let .Some(list) = fx.rates.lookup(c) else { return .None }
     if list.len() == 0 { return .None }
@@ -54,7 +54,7 @@ pub fn mul_div(a: u64, b: u64, c: u64) -> Option<u64> {
 
 /// `amount` in the currency `to`; "" is the base. None when there is no rate.
 pub fn Fx.convert(fx: Fx, amount: (str, u64), to: str, date: Option<i64>) -> Option<(str, u64)> {
-    let want = if biz.is_empty(to) { fx.base.clone() } else { std.text.lower(std.text.trim(to)) }
+    let want = if biz.is_empty(to) { fx.base.clone() } else { std.text.lower(biz.trim(to)) }
     if std.text.lower(amount.0) == want { return .Some((want, amount.1)) }
     let .Some(out_of) = fx.rate(amount.0, date) else { return .None }
     let .Some(into) = fx.rate(want, date) else { return .None }
@@ -71,7 +71,7 @@ pub struct Unconverted { priv by_code: Vec<(str, u64)> = [] }
 pub fn Unconverted.none() -> Unconverted { Unconverted {} }
 pub fn Unconverted.push(mut u: Unconverted, amount: (str, u64)) {
     if amount.1 == 0 { return }
-    let code = std.text.lower(std.text.trim(amount.0))
+    let code = std.text.lower(biz.trim(amount.0))
     for i in 0..u.by_code.len() { if u.by_code[i].0 == code { u.by_code[i].1 += amount.1; return } }
     u.by_code.push((code, amount.1))
 }

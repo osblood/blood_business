@@ -1,0 +1,448 @@
+/// Recurrence rules of RFC 5545: reads `FREQ=WEEKLY;BYDAY=MO`, and gives the times it names.
+namespace biz.calendar
+
+priv const YEARLY: i64 = 0
+priv const MONTHLY: i64 = 1
+priv const WEEKLY: i64 = 2
+priv const DAILY: i64 = 3
+priv const HOURLY: i64 = 4
+priv const MINUTELY: i64 = 5
+priv const SECONDLY: i64 = 6
+
+priv fn frequencies() -> Vec<str> { ["YEARLY", "MONTHLY", "WEEKLY", "DAILY", "HOURLY", "MINUTELY", "SECONDLY"] }
+
+/// `nth` 0: every such weekday. Below zero it counts from the end.
+@derive(Copy, Eq)
+struct Day { nth: i64, weekday: i64 }
+
+/// Empty lists do not limit. The numbers of months, days and weeks below zero count from the end.
+pub struct Rule {
+    priv freq: i64,
+    priv interval: i64 = 1,
+    priv count: Option<i64> = .None,
+    priv until: Option<i64> = .None,
+    /// Whether UNTIL ends in a Z.
+    priv until_utc: bool = true,
+    priv week_start: i64 = 0,
+    priv places: Vec<i64> = [],
+    priv months: Vec<i64> = [],
+    priv month_days: Vec<i64> = [],
+    priv year_days: Vec<i64> = [],
+    priv weeks: Vec<i64> = [],
+    priv days: Vec<Day> = [],
+    priv hours: Vec<i64> = [],
+    priv minutes: Vec<i64> = [],
+    priv seconds: Vec<i64> = [],
+}
+
+// Reading a rule.
+
+priv fn unread(text: str) -> rpcbin.Fault { biz.bad("rrule: RRule parsing error: $text") }
+priv fn unfit(text: str) -> rpcbin.Fault { biz.bad("rrule: RRule validation error: $text") }
+
+/// A whole number between `least` and `most`. A sign before it is fine, but no minus when nothing below zero is.
+priv fn whole(text: str, least: i64, most: i64) -> Option<i64> {
+    let minus = text.starts_with("-") && least < 0
+    let digits = if minus || text.starts_with("+") { text[1..].clone() } else { text.clone() }
+    if digits == "" { return .None }
+    for c in digits.chars() { if c < '0' || c > '9' { return .None } }
+    let n = std.text.parse_i64(digits) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    if minus { n = 0 - n }
+    if n < least || n > most { .None } else { .Some(n) }
+}
+
+priv fn weekday_of(text: str) -> Option<i64> {
+    let all: Vec<str> = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+    if all.find_index({ d => d == std.text.upper(text) }) is .Some(i) { .Some(i.to_i64()) } else { .None }
+}
+
+/// The numbers of one part, sorted, each once.
+priv fn numbers(parts: Map<str, str>, name: str, least: i64, most: i64, like: str) -> Vec<i64> fails { rpcbin.Fault } {
+    let text = parts.lookup(name) ?? ""
+    let out: Vec<i64> = []
+    if text == "" { return out }
+    for x in text.split(",") {
+        let .Some(n) = whole(x, least, most) else { fail unread("`$text` is not a valid $name value. Expected a comma-separated list of $like`") }
+        if !out.contains(n) { out.push(n) }
+    }
+    out.sort()
+    out
+}
+
+/// What stands before `n` weekdays is a number, or it counts for nothing.
+priv fn days_of(text: str) -> Vec<Day> fails { rpcbin.Fault } {
+    let out: Vec<Day> = []
+    for x in text.split(",") {
+        let cut = if x.len() < 2 { 0 } else { x.floor_char_boundary(x.len() - 2) }
+        let .Some(weekday) = weekday_of(x[cut..].clone()) else { fail unread("`$x` is not a valid weekday. Valid values are `MO`, `TU`, `WE`, `TH`, `FR`, `SA` and `SU`.") }
+        out.push(Day { nth: whole(x[0..cut].clone(), -32768, 32767) ?? 0, weekday })
+    }
+    out
+}
+
+/// `20260101T090000Z`, and whether the Z is there.
+priv fn until_of(text: str) -> (i64, bool) fails { rpcbin.Fault } {
+    let zulu = text.len() == 16 && text.ends_with("Z")
+    let local = if zulu { text[0..15].clone() } else { text.clone() }
+    let plain = local.len() == 8 || (local.len() == 15 && local[8..9] == "T")
+    for c in std.text.replace(local, "T", "").chars() { if c < '0' || c > '9' { plain = false } }
+    let no = unread("`$text` is not a valid datetime format for `UNTIL`.")
+    if !plain || local.ends_with("60") { fail no }
+    let at = clock_time(local, local.len() == 15) catch { Unreadable { .. } => fail no }
+    (at, zulu)
+}
+
+/// The value of the property, when the rule stands behind a name such as `RRULE:`.
+priv fn value_of(line: str) -> str fails { rpcbin.Fault } {
+    for l in line.split("\n") {
+        let n: u64 = 0
+        while n < l.len() && std.text.is_ascii_upper(std.text.byte(l, n)) { n += 1 }
+        if n == 0 || n == l.len() || (std.text.byte(l, n) != ':' && std.text.byte(l, n) != ';') { continue }
+        let name = l[0..n].clone()
+        let known: Vec<str> = ["RRULE", "EXRULE", "RDATE", "EXDATE", "DTSTART"]
+        if !known.contains(name) { fail unread("`$name` is not a valid property name, expected one of: `RRULE,EXRULE,DTSTART,RDATE,EXDATE`") }
+        let .Ok(colon) = (try std.text.find(line, ":")) else { return if name == "RRULE" { line.clone() } else { "" } }
+        if line.starts_with("$name;") && colon > n + 1 { fail unread("Property parameters aren't supported for RRULE / EXRULE, found parameters: `${line[n + 1..colon]}`") }
+        return line[colon + 1..].clone()
+    }
+    if (try std.text.find(line, ":")) is .Ok(colon) { line[colon + 1..].clone() } else { line.clone() }
+}
+
+pub fn rule_of(line: str) -> Rule fails { rpcbin.Fault } {
+    let known: Vec<str> = ["FREQ", "UNTIL", "COUNT", "INTERVAL", "BYSECOND", "BYMINUTE", "BYHOUR", "BYDAY", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYMONTH", "BYSETPOS", "WKST"]
+    let parts: Map<str, str> = Map.new()
+    for part in value_of(line)?.split(";") {
+        if part == "" { continue }
+        let .Ok(pair) = (try std.text.split_once(part, "=")) else { fail unread("`$part` is a malformed property parameter. Parameter should be specified as `key=value`") }
+        let name = std.text.upper(pair.before)
+        if name == "BYWEEKDAY" { name = "BYDAY" }
+        if !known.contains(name) { fail unread("`${pair.before}` is not a valid property parameter.") }
+        if parts.contains(name) { fail unread("Found duplicate property for `${pair.before}`, properties and parameters need to be unique.") }
+        parts.insert(name, pair.after.clone())
+    }
+    let .Some(word) = parts.lookup("FREQ") else { fail unread("The property `FREQ` wasn't found, and it is required.") }
+    let .Some(freq) = frequencies().find_index({ f => f == std.text.upper(word) }) else { fail unread("`${std.text.upper(word)}` is not a valid frequency.") }
+    let r = Rule { freq: freq.to_i64() }
+    if parts.lookup("INTERVAL") is .Some(x) {
+        let .Some(n) = whole(x, 0, 65535) else { fail unread("`$x` is not a valid INTERVAL value.") }
+        r.interval = n
+    }
+    if parts.lookup("COUNT") is .Some(x) {
+        let .Some(n) = whole(x, 0, 4294967295) else { fail unread("`$x` is not a valid COUNT value.") }
+        r.count = .Some(n)
+    }
+    if parts.lookup("UNTIL") is .Some(x) {
+        let (secs, zulu) = until_of(x)?
+        r.until = .Some(secs)
+        r.until_utc = zulu
+    }
+    if parts.lookup("WKST") is .Some(x) {
+        let .Some(d) = weekday_of(x) else { fail unread("`$x` is not a valid weekday start. Valid values are `MO`, `TU`, `WE`, `TH`, `FR`, `SA` and `SU`.") }
+        r.week_start = d
+    }
+    r.places = numbers(parts, "BYSETPOS", -2147483648, 2147483647, "integers, e.g. `-3,1")?
+    r.months = numbers(parts, "BYMONTH", 1, 12, "values in range 1..=12, e.g. `6,9,10")?
+    r.month_days = numbers(parts, "BYMONTHDAY", -31, 31, "values in range -31..=31, e.g. `-30,10")?.filter({ d => d != 0 })
+    r.year_days = numbers(parts, "BYYEARDAY", -366, 366, "values in range -366..=366, e.g. `-100,")?
+    r.weeks = numbers(parts, "BYWEEKNO", -53, 53, "values in range -53..=53, e.g. `-1,30,53")?
+    if parts.lookup("BYDAY") is .Some(x) { r.days = days_of(x)? }
+    r.hours = numbers(parts, "BYHOUR", 0, 23, "values in range 0..=23, e.g. `1,3,4")?
+    r.minutes = numbers(parts, "BYMINUTE", 0, 59, "values in range 0..=59, e.g. `0,15,30,45")?
+    r.seconds = numbers(parts, "BYSECOND", 0, 59, "values in range 0..=59, e.g. `0,15,30,45")?
+    r
+}
+
+// A date and time on the clock of the zone.
+
+@derive(Copy)
+struct Now { year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64 }
+
+priv fn now_of(local: i64) -> Now {
+    let day = std.i64.div_floor(local, biz.DAY)
+    let left = local - day * biz.DAY
+    let d = std.time.civil_from_days(day)
+    Now { year: d.year.to_i64(), month: d.month.to_i64(), day: d.day.to_i64(), hour: left / 3600, minute: left / 60 % 60, second: left % 60 }
+}
+
+priv fn Now.date(n: Now) -> i64 { day_number(n.year, n.month, n.day) }
+priv fn month_length(year: i64, month: i64) -> i64 { if month == 12 { 31 } else { day_number(year, month + 1, 1) - day_number(year, month, 1) } }
+priv fn year_length(year: i64) -> i64 { day_number(year + 1, 1, 1) - day_number(year, 1, 1) }
+
+/// RFC 3339.
+priv fn stamp_text(z: Zone, secs: i64) -> str {
+    let offset = z.offset(secs)
+    let n = now_of(secs + offset)
+    let ahead = (std.i64.abs(offset) + 30) / 60
+    "${year_text(n.year)}-${two(n.month)}-${two(n.day)}T${two(n.hour)}:${two(n.minute)}:${two(n.second)}${if offset < 0 { "-" } else { "+" }}${two(ahead / 60)}:${two(ahead % 60)}"
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn year_text(year: i64) -> str {
+    let digits = "${std.i64.abs(year)}"
+    while digits.len() < 4 { digits = "0$digits" }
+    if year > 9999 { "+$digits" } else if year < 0 { "-$digits" } else { digits }
+}
+
+// What a rule leaves open comes from the start of the series.
+
+/// The rule for a series that starts at `start`: whole, and looked at.
+pub fn Rule.starting(given: Rule, start: i64, z: Zone) -> Rule fails { rpcbin.Fault } {
+    let r = given.clone()
+    let n = now_of(start + z.offset(start))
+    if r.weeks.len() + r.year_days.len() + r.month_days.len() + r.days.len() == 0 {
+        if r.freq == YEARLY && r.months.len() == 0 { r.months = [n.month] }
+        if r.freq == YEARLY || r.freq == MONTHLY { r.month_days = [n.day] }
+        if r.freq == WEEKLY { r.days = [Day { nth: 0, weekday: weekday(n.date()) }] }
+    }
+    if r.hours.len() == 0 && r.freq < HOURLY { r.hours = [n.hour] }
+    if r.minutes.len() == 0 && r.freq < MINUTELY { r.minutes = [n.minute] }
+    if r.seconds.len() == 0 && r.freq < SECONDLY { r.seconds = [n.second] }
+    r.check(start, z)?
+    r
+}
+
+priv fn Rule.check(r: Rule, start: i64, z: Zone) fails { rpcbin.Fault } {
+    let word = frequencies()[r.freq.to_u64()].clone()
+    if r.until is .Some(until) {
+        if !r.until_utc { fail unfit("The value of `DTSTART` was specified in ${z.name} timezone, but `UNTIL` was specified in timezone Local. Allowed timezones for `UNTIL` with the given start date timezone are: `[\"UTC\"]`") }
+        if until < start { fail unfit("`UNTIL` is `${stamp_text(utc(), until)}`, but `DTSTART` (`${stamp_text(z, start)}`) is later. That should not be happening.") }
+    }
+    not_zero("BYSETPOS", r.places)?
+    let places: Vec<i64> = [366, 31, 53, 366, 24, 60, 60]
+    let most = places[r.freq.to_u64()]
+    for p in r.places { if std.i64.abs(p) > most { fail outside("BYSETPOS", p, word, 0 - most, most) } }
+    if r.places.len() > 0 && r.months.len() + r.month_days.len() + r.year_days.len() + r.weeks.len() + r.days.len() + r.hours.len() + r.minutes.len() + r.seconds.len() == 0 {
+        fail unfit("BYSETPOS should only be used in conjunction with another BYxxx rule part.")
+    }
+    if r.freq == WEEKLY { for d in r.month_days { if d > 0 { fail not_with("BYMONTHDAY", word) } } }
+    not_zero("BYYEARDAY", r.year_days)?
+    if r.year_days.len() > 0 && r.freq >= MONTHLY && r.freq <= DAILY { fail not_with("BYYEARDAY", word) }
+    not_zero("BYWEEKNO", r.weeks)?
+    if r.weeks.len() > 0 && r.freq != YEARLY { fail not_with("BYWEEKNO", word) }
+    for d in r.days { if d.nth < 0 - most / 7 || d.nth > most / 7 + 1 { fail outside("BYDAY", d.nth, word, 0 - most / 7, most / 7 + 1) } }
+}
+
+priv fn not_zero(name: str, xs: Vec<i64>) fails { rpcbin.Fault } { if xs.contains(0) { fail unfit("`$name` can't be `0`, must be larger or smaller then `0`.") } }
+priv fn not_with(name: str, freq: str) -> rpcbin.Fault { unfit("`$name` can not be used with the current frequency ($freq).") }
+priv fn outside(name: str, x: i64, freq: str, least: i64, most: i64) -> rpcbin.Fault { unfit("`$name` is `$x`, but with the current frequency ($freq) is not allowed outside the range: `$least..=$most`.") }
+
+// Going through the periods of a rule.
+
+/// After so many periods without a time there will be none.
+priv const EMPTY_MOST: u64 = 100000
+priv const YEAR_MOST: i64 = 10000
+
+/// `weeks`: the days of `weeks_year` that BYWEEKNO allows.
+struct Walk { r: Rule, z: Zone, n: Now, weeks_year: Option<i64> = .None, weeks: Vec<bool> = [] }
+
+/// The times from `after` to `before`, both included, of a series that starts at `start`. `most`: how many at most.
+pub fn Rule.between(r: Rule, start: i64, z: Zone, after: i64, before: i64, most: u64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if r.interval == 0 || r.count == .Some(0) { return out }
+    let left = r.count ?? -1
+    let w = Walk { r: r.clone(), z: z.clone(), n: now_of(start + z.offset(start)) }
+    let empty: u64 = 0
+    let first = true
+    loop {
+        empty += 1
+        if empty >= EMPTY_MOST { return out }
+        let days = w.days()
+        for t in w.times(days, first) {
+            if r.until is .Some(until) && t > until { return out }
+            if t < start { continue }
+            empty = 0
+            if t > before { return out }
+            if t >= after { out.push(t) }
+            left -= 1
+            if left == 0 || out.len() == most { return out }
+        }
+        first = false
+        if !w.step(days.len() == 0) { return out }
+    }
+}
+
+/// The days of this period that the rule allows.
+priv fn Walk.days(mut w: Walk) -> Vec<i64> {
+    let n = w.n
+    let (first, length): (i64, i64) = match w.r.freq {
+        0 => (day_number(n.year, 1, 1), year_length(n.year)),
+        1 => (day_number(n.year, n.month, 1), month_length(n.year, n.month)),
+        2 => (n.date(), 7 - std.i64.rem_floor(weekday(n.date()) - w.r.week_start, 7)),
+        _ => (n.date(), 1),
+    }
+    if w.r.weeks.len() > 0 && w.weeks_year != .Some(n.year) {
+        w.weeks = week_days(w.r, n.year)
+        w.weeks_year = .Some(n.year)
+    }
+    let out: Vec<i64> = []
+    for day in first..first + length { if w.allows(day) { out.push(day) } }
+    out
+}
+
+priv fn Walk.allows(w: Walk, day: i64) -> bool {
+    let r = w.r
+    let d = std.time.civil_from_days(day)
+    let (year, month, month_day) = (d.year.to_i64(), d.month.to_i64(), d.day.to_i64())
+    if r.months.len() > 0 && !r.months.contains(month) { return false }
+    let year_start = day_number(year, 1, 1)
+    if r.weeks.len() > 0 && !w.weeks[(day - year_start).to_u64()] { return false }
+    if r.month_days.len() > 0 && !r.month_days.contains(month_day) && !r.month_days.contains(month_day - month_length(year, month) - 1) { return false }
+    if r.year_days.len() > 0 && !r.year_days.contains(day - year_start + 1) && !r.year_days.contains(day - year_start - year_length(year)) { return false }
+    // The nth weekday of its month, or of its year when the rule names no month. Shorter periods have none.
+    let of_year = r.freq == YEARLY && r.months.len() == 0
+    let first = if of_year { year_start } else { day - month_day + 1 }
+    let last = first + (if of_year { year_length(year) } else { month_length(year, month) }) - 1
+    let (every, every_fits, nth, nth_fits) = (false, false, false, false)
+    for x in r.days {
+        let same = x.weekday == weekday(day)
+        if x.nth == 0 { every = true; every_fits = every_fits || same } else {
+            nth = true
+            nth_fits = nth_fits || (same && (x.nth == (day - first) / 7 + 1 || x.nth == 0 - (last - day) / 7 - 1))
+        }
+    }
+    (!every || every_fits) && (!nth || nth_fits || r.freq > MONTHLY)
+}
+
+/// The days of a year that are in one of the weeks of the rule. Week 1 is the first with four days in the year.
+priv fn week_days(r: Rule, year: i64) -> Vec<bool> {
+    let length = year_length(year)
+    let out: Vec<bool> = Vec.filled((length + 7).to_u64(), false)
+    let start = weekday(day_number(year, 1, 1))
+    // Where the first whole week starts, and where week 1 does, which may have days of the year before.
+    let whole_week = std.i64.rem_floor(r.week_start - start, 7)
+    let one = if whole_week >= 4 { whole_week - 7 } else { whole_week }
+    let count = (length - one) / 7 + (length - one) % 7 / 4
+    for given in r.weeks {
+        let week = if given < 0 { given + count + 1 } else { given }
+        if week > 0 && week <= count { mark(mut out, one + (week - 1) * 7) }
+    }
+    if r.weeks.contains(1) && one + count * 7 < length { mark(mut out, one + count * 7) }
+    if one > 0 {
+        let before = std.i64.rem_floor(r.week_start - weekday(day_number(year - 1, 1, 1)), 7)
+        let days = if before >= 4 { year_length(year - 1) + 7 - before } else { length - one }
+        if r.weeks.contains(-1) || r.weeks.contains(52 + days % 7 / 4) { mark(mut out, one - 7) }
+    }
+    out
+}
+
+priv fn mark(mut days: Vec<bool>, first: i64) { for d in first..first + 7 { if d >= 0 { days[d.to_u64()] = true } } }
+
+/// The seconds of the day at which the rule holds in this period.
+priv fn Walk.clock(w: Walk, first: bool) -> Vec<i64> {
+    let r = w.r.clone()
+    let n = w.n
+    let out: Vec<i64> = []
+    // Every later step ends on an hour, a minute and a second that the rule allows.
+    if first && r.freq >= HOURLY {
+        if r.hours.len() > 0 && !r.hours.contains(n.hour) { return out }
+        if r.freq >= MINUTELY && r.minutes.len() > 0 && !r.minutes.contains(n.minute) { return out }
+        if r.freq == SECONDLY && r.seconds.len() > 0 && !r.seconds.contains(n.second) { return out }
+    }
+    let hours: Vec<i64> = if r.freq >= HOURLY { [n.hour] } else { r.hours.clone() }
+    let minutes: Vec<i64> = if r.freq >= MINUTELY { [n.minute] } else { r.minutes.clone() }
+    let seconds: Vec<i64> = if r.freq == SECONDLY { [n.second] } else { r.seconds.clone() }
+    for h in hours { for m in minutes { for s in seconds { out.push(h * 3600 + m * 60 + s) } } }
+    out
+}
+
+/// A time of day on a day. One that the clock skips or shows twice is counted from midnight.
+priv fn Walk.at(w: Walk, day: i64, second: i64) -> Option<i64> {
+    let (times, secs) = w.z.when(day * biz.DAY + second)
+    if times == 1 { return .Some(secs) }
+    let (times, midnight) = w.z.when(day * biz.DAY)
+    if times == 1 { .Some(midnight + second) } else { .None }
+}
+
+/// The times of this period.
+priv fn Walk.times(w: Walk, days: Vec<i64>, first: bool) -> Vec<i64> {
+    let clock = w.clock(first)
+    let out: Vec<i64> = []
+    if w.r.places.len() == 0 {
+        for day in days { for second in clock { if w.at(day, second) is .Some(t) { out.push(t) } } }
+        return out
+    }
+    let per_day = clock.len().to_i64()
+    let all = days.len().to_i64() * per_day
+    for p in w.r.places {
+        let i = if p > 0 { p - 1 } else { all + p }
+        if i < 0 || i >= all { continue }
+        if w.at(days[(i / per_day).to_u64()], clock[(i % per_day).to_u64()]) is .Some(t) && !out.contains(t) { out.push(t) }
+    }
+    out.sort()
+    out
+}
+
+/// To the next period. False: there is none. `skip_day`: this day has no times, so go on with the next one.
+priv fn Walk.step(mut w: Walk, skip_day: bool) -> bool {
+    let every = w.r.interval
+    match w.r.freq {
+        0 => { w.n.year += every; w.n.year <= YEAR_MOST && w.n.settle() },
+        1 => w.n.add_months(every),
+        2 => { w.n.day += every * 7 - std.i64.rem_floor(weekday(w.n.date()) - w.r.week_start, 7); w.n.settle() },
+        3 => { w.n.day += every; w.n.settle() },
+        4 => w.n.add_hours(every, w.r, skip_day),
+        5 => w.n.add_minutes(every, w.r, skip_day),
+        _ => w.n.add_seconds(every, w.r, skip_day),
+    }
+}
+
+/// The day may be behind the end of the month after it.
+priv fn Now.add_months(mut n: Now, months: i64) -> bool {
+    let all = n.month + months - 1
+    n.month = all % 12 + 1
+    n.year += all / 12
+    all < 12 || (all < 65535 && n.year <= YEAR_MOST)
+}
+
+/// Takes a day behind the end of the month to the months after it.
+priv fn Now.settle(mut n: Now) -> bool {
+    while n.day > month_length(n.year, n.month) {
+        n.day -= month_length(n.year, n.month)
+        if !n.add_months(1) { return false }
+    }
+    true
+}
+
+priv fn may_be(xs: Vec<i64>, x: i64) -> bool { xs.len() == 0 || xs.contains(x) }
+
+// These three go on until the rule allows the time of day, or until they are where they were before.
+
+priv fn Now.add_hours(mut n: Now, every: i64, r: Rule, skip_day: bool) -> bool {
+    if skip_day { n.hour += (23 - n.hour) / every * every }
+    let seen: Set<i64> = Set.new()
+    loop {
+        n.hour += every
+        if may_be(r.hours, n.hour % 24) { break }
+        if !seen.insert(n.hour % 24) { return false }
+    }
+    n.day += n.hour / 24
+    n.hour = n.hour % 24
+    n.settle()
+}
+
+priv fn Now.add_minutes(mut n: Now, every: i64, r: Rule, skip_day: bool) -> bool {
+    if skip_day { n.minute += (1439 - n.hour * 60 - n.minute) / every * every }
+    let seen: Set<i64> = Set.new()
+    loop {
+        n.minute += every
+        let hours = n.minute / 60
+        n.minute = n.minute % 60
+        if hours > 0 && !n.add_hours(hours, r, skip_day) { return false }
+        if may_be(r.hours, n.hour) && may_be(r.minutes, n.minute) { return true }
+        if !seen.insert(n.hour * 60 + n.minute) { return false }
+    }
+}
+
+priv fn Now.add_seconds(mut n: Now, every: i64, r: Rule, skip_day: bool) -> bool {
+    if skip_day { n.second += (86399 - n.hour * 3600 - n.minute * 60 - n.second) / every * every }
+    let seen: Set<i64> = Set.new()
+    loop {
+        n.second += every
+        let minutes = n.second / 60
+        n.second = n.second % 60
+        if minutes > 0 && !n.add_minutes(minutes, r, skip_day) { return false }
+        if may_be(r.hours, n.hour) && may_be(r.minutes, n.minute) && may_be(r.seconds, n.second) { return true }
+        if !seen.insert(n.hour * 3600 + n.minute * 60 + n.second) { return false }
+    }
+}

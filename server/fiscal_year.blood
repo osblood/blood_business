@@ -1,0 +1,73 @@
+/// The fiscal years of a book: they open with their periods, periods are locked, and a year is closed.
+namespace biz.accounting
+
+pub fn open_year(req: FiscalYearOpenReq) -> FiscalYear needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let _ = book(req.book_sid)?
+    if req.months < 1 || req.months > 24 { fail biz.bad("months: must be 1–24") }
+    let start = biz.day_of(req.start.secs)
+    let end = biz.months_later(start, req.months.to_i64()) - biz.DAY
+    for y in years_of(req.book_sid)? {
+        if start <= y.end.secs && end >= y.start.secs { fail biz.bad("overlaps fiscal year ${y.name} (${biz.ymd(y.start.secs)} – ${biz.ymd(y.end.secs)})") }
+    }
+    let periods: Vec<Period> = []
+    for i in 0..req.months.to_i64() {
+        let from = biz.months_later(start, i)
+        periods.push(Period { name: biz.year_month(from), start: biz.at(from), end: biz.at(biz.months_later(start, i + 1) - biz.DAY), status: .Open })
+    }
+    store.put(FiscalYear {
+        book_sid: req.book_sid.clone(), name: if biz.is_empty(req.name) { "FY${biz.date_of(start).year}" } else { req.name.clone() },
+        start: biz.at(start), end: biz.at(end), status: .Open, periods, log: ["${biz.ymd(biz.now())} opened by ${by()}"],
+    })?
+}
+
+pub fn set_period(req: PeriodReq, status: PeriodStatus) -> FiscalYear needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let y = year(req.fiscal_year_sid)?
+    if y.status == .Closed { fail biz.bad("fiscal year ${y.name} is closed") }
+    for i in 0..y.periods.len() {
+        if y.periods[i].name != req.period { continue }
+        if y.periods[i].status == status { return y }
+        y.periods[i].status = status
+        y.log.push("${biz.ymd(biz.now())} ${req.period} ${if status == .Locked { "locked" } else { "unlocked" }} by ${by()}")
+        return store.put(y)?
+    }
+    fail biz.bad("period: ${y.name} has no period ${quoted(req.period)}")
+}
+
+/// Books the result of the year to the equity, and locks all.
+pub fn close_year(sid: str) -> FiscalYear needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let y = year(sid)?
+    if y.status == .Closed { fail biz.bad("fiscal year ${y.name} is already closed") }
+    let b = book(y.book_sid)?
+    let currency = currency_of(b)
+    let .Some(equity) = either(b.accounts.current_result_sid, b.accounts.retained_earnings_sid) else { fail biz.bad("book.accounts.retained_earnings_sid is not configured") }
+    let entries = entries_of(y.book_sid)?
+    let drafts = [e.number.clone() for e in entries if e.status == .Draft && y.start.secs <= e.date.secs && e.date.secs <= y.end.secs].len()
+    if drafts > 0 { fail biz.bad("$drafts draft entries are dated in ${y.name}; post or discard them first") }
+    let journals = [j.clone() for j in journals_of(y.book_sid)? if j.active && (j.kind == .Closing || j.kind == .General)]
+    journals.sort_by() { a, b => (b.kind == .Closing).cmp(a.kind == .Closing) }
+    if journals.len() == 0 { fail biz.bad("the book has no closing or general journal") }
+    let in_year = [e.clone() for e in entries if e.status != .Draft && y.start.secs <= e.date.secs]
+    let all = balances(in_year, .None, y.end.secs, true)
+    let accounts = [a.clone() for a in accounts_of(y.book_sid)? if a.kind == .Revenue || a.kind == .Expense]
+    accounts.sort_by() { a, b => std.text.cmp(a.code, b.code) }
+    let lines: Vec<EntryLine> = []
+    let result: i64 = 0
+    for a in accounts {
+        let v = (all.lookup(a.sid ?? "") ?? Balance {}).closing()
+        if v == 0 { continue }
+        lines.push(line(currency, a.sid ?? "", 0 - v))
+        result += v
+    }
+    if result != 0 { lines.push(line(currency, equity, result)) }
+    if lines.len() > 0 {
+        let e = post(JournalEntry {
+            book_sid: y.book_sid.clone(), journal_sid: (journals[0].sid ?? "").clone(), date: y.end, status: .Draft, source: .Closing, source_sid: sid.clone(),
+            description: "Closing ${y.name}: result to equity", lines,
+        }, true)?
+        y.closing_entry_sid = (e.sid ?? "").clone()
+    }
+    y.status = .Closed
+    for i in 0..y.periods.len() { y.periods[i].status = .Locked }
+    y.log.push("${biz.ymd(biz.now())} closed by ${by()}; result ${shown(0 - result, currency)}")
+    store.put(y)?
+}

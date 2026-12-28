@@ -1,0 +1,118 @@
+/// What a member sees of pay and claims, and what is refused to them.
+namespace biz.hr
+
+priv const START: i64 = 1700000000
+
+priv fn eur(units: u64) -> (str, u64) { ("eur", units * 1000000) }
+priv fn member(key: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some(key.clone()), ends_at: biz.at(0) } }
+priv fn the_box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
+
+priv fn open_store() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Clock.TestControl } fails { rpcbin.Fault, sql.Error } {
+    std.sys.Clock.Test.advance(std.time.seconds(START))
+    store.make_tables()?
+    provide { std.sys.Stdio.Null } {
+        biz.crm.open_rows()?
+        biz.business.open_rows()?
+        open_rows()?
+    }
+}
+
+/// Somebody with a key, employed for 5000 a month.
+priv fn hire(name: str, kind: EmploymentType) -> Employee needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let person_sid = store.set(biz.crm.Person { name: name.clone(), pubkey: name.clone() })?
+    provide { rpcbin.Caller.Is(the_box()) } { provide { HrApi.Live } {
+        HrApi.employee_save(Employee { person_sid, employee_no: name.clone(), employment_type: kind, status: .Active, start_date: biz.at(START), salary: eur(5000), salary_period: .Monthly, fte: 1.0 })?
+    } }
+}
+
+priv fn raise(e: Employee, from: i64, units: u64) -> CompensationRecordReq {
+    CompensationRecordReq { employee_sid: (e.sid ?? "").clone(), effective_date: biz.at(from), salary: eur(units), salary_period: .Monthly, fte: 1.0 }
+}
+
+priv fn text_of<T>(r: std.Result<T, rpcbin.Fault>) -> str { match r { .Ok(_) => "", .Err(f) => f.text.clone() } }
+
+test "a raise to come counts from its date, and only its owner sees it" {
+    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+        open_store()?
+        let ann = hire("ann", .Fulltime)?
+        let _ = hire("bob", .Fulltime)?
+        provide { rpcbin.Caller.Is(the_box()) } { provide { HrApi.Live } { let _ = HrApi.compensation_record(raise(ann, START + biz.DAY, 6000))? } }
+        provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            assert text_of(try HrApi.compensation_record(raise(ann, START, 9000))) == "compensation_record is open only to an admin of this Hero"
+            assert [e.salary.clone() for e in HrApi.employee_list_mine()?] == [eur(5000)].to_vec()
+            std.sys.Clock.Test.advance(std.time.seconds(2 * biz.DAY))
+            assert [e.salary.clone() for e in HrApi.employee_list_mine()?] == [eur(6000)].to_vec()
+            assert [c.salary.clone() for c in HrApi.compensation_list_mine()?] == [eur(5000), eur(6000)].to_vec()
+        } }
+        provide { rpcbin.Caller.Is(member("bob")) } { provide { HrApi.Live } {
+            assert [c.salary.clone() for c in HrApi.compensation_list_mine()?] == [eur(5000)].to_vec()
+        } }
+        provide { rpcbin.Caller.Is(member("eve")) } { provide { HrApi.Live } { assert HrApi.employee_list_mine()?.len() == 0 } }
+    } }
+}
+
+test "a claim is filed by its claimant, decided by an admin, and paid back with the wages" {
+    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+        open_store()?
+        let ann = hire("ann", .Fulltime)?
+        let _ = hire("bob", .Fulltime)?
+        let _ = hire("cid", .Contractor)?
+        let train = ExpenseClaimReq { date: biz.at(START), amount: eur(120), description: "Train" }
+        let claim = provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            assert text_of(try HrApi.expense_claim_submit(ExpenseClaimReq { date: biz.at(START), amount: eur(0), description: "Train" })) == "say what the expense was for and how much it was"
+            HrApi.expense_claim_submit(train)?
+        } }
+        let sid = (claim.sid ?? "").clone()
+        assert claim.claimed_by == "ann" && claim.employee_sid == (ann.sid ?? "")
+        let file = store.set(biz.business.Attachment { name: "ticket", expense_claim_sids: [sid.clone()] })?
+        let other = store.set(biz.business.Attachment { name: "another" })?
+        provide { rpcbin.Caller.Is(member("cid")) } { provide { HrApi.Live } {
+            // A contractor sends an invoice: a claim of theirs is not paid with the wages.
+            assert HrApi.expense_claim_submit(train)?.employee_sid == ""
+            assert HrApi.expense_claim_list_mine()?.len() == 1
+            assert text_of(try HrApi.expense_claim_receipt_set(ExpenseReceiptReq { sid: sid.clone() })) == "only the person who filed an expense claim can change its receipt"
+        } }
+        provide { rpcbin.Caller.Is(member("eve")) } { provide { HrApi.Live } {
+            assert text_of(try HrApi.expense_claim_submit(train)) == "your sign-in name is not linked to a person in the records yet; ask an admin"
+        } }
+        provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            assert HrApi.expense_claim_receipt_set(ExpenseReceiptReq { sid: sid.clone(), receipt_sid: file.clone() })?.receipt_sid == file
+            assert text_of(try HrApi.expense_claim_receipt_set(ExpenseReceiptReq { sid: sid.clone(), receipt_sid: other })) == "receipt_sid: the attachment is not kept on this expense claim"
+            assert text_of(try HrApi.expense_claim_decide(ExpenseDecideReq { sid: sid.clone(), approve: true })) == "expense_claim_decide is open only to an admin of this Hero"
+        } }
+        let run = provide { rpcbin.Caller.Is(the_box()) } { provide { HrApi.Live } {
+            let _ = HrApi.expense_claim_decide(ExpenseDecideReq { sid: sid.clone(), approve: true })?
+            HrApi.pay_run_draft(PayRunDraftReq { period_start: biz.at(START), period_end: biz.at(START), pay_date: biz.at(START), currency: "EUR" })?
+        } }
+        let run_sid = (run.sid ?? "").clone()
+        assert (run.gross, run.reimbursements, run.net) == (eur(10000), eur(120), eur(10120))
+        provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            assert HrApi.payslip_list_mine()?.len() == 0
+            assert text_of(try HrApi.expense_claim_receipt_set(ExpenseReceiptReq { sid: sid.clone() })) == "the claim is decided; ask an admin to change its receipt"
+        } }
+        provide { rpcbin.Caller.Is(the_box()) } { provide { HrApi.Live } { let _ = HrApi.pay_run_approve(run_sid)?; let _ = HrApi.pay_run_mark_paid(run_sid)? } }
+        provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            assert [p.net.clone() for p in HrApi.payslip_list_mine()?] == [eur(5120)].to_vec()
+            let mine = HrApi.expense_claim_list_mine()?
+            assert mine.len() == 1 && mine[0].status == .Reimbursed && mine[0].pay_run_sid == run_sid
+        } }
+    } }
+}
+
+test "a member sees what of their grant has vested" {
+    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+        open_store()?
+        let ann = hire("ann", .Fulltime)?
+        let bob = hire("bob", .Fulltime)?
+        for e in [ann.clone(), bob] {
+            let _ = store.set(ShareGrant { employee_sid: (e.sid ?? "").clone(), kind: .Options, quantity: 4800, strike: eur(1), granted_date: biz.at(START), vest_years: 4, cliff_months: 12, exercised: .Some(100) })?
+        }
+        std.sys.Clock.Test.advance(std.time.seconds(13 * biz.MONTH + 60))
+        provide { rpcbin.Caller.Is(member("ann")) } { provide { HrApi.Live } {
+            let all = HrApi.share_grant_status_mine()?
+            assert all.len() == 1 && all[0].grant.employee_sid == (ann.sid ?? "")
+            assert (all[0].vested, all[0].unvested, all[0].exercised) == (1300, 3500, 100)
+            assert (all[0].next_vest_date ?? biz.at(0)).secs == START + 14 * biz.MONTH
+        } }
+    } }
+}

@@ -24,17 +24,23 @@ pub shareable service Home { fn folder() -> str }
 pub layer Home.At(path: str): Home { fn folder() -> str { path.clone() } }
 
 /// What runs for each call. A call that writes is one transaction: all of it, or nothing.
-priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home, rpcbin.Live } {
+priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { std.sys.Process, sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home, biz.system.Corpus, rpcbin.Live } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         let m = called(methods[index])
         may_call(m, who)?
-        if m.reads { return answer(index, who, params)? }
-        let out = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { answer(index, who, params)? } }? } catch {
+        if m.reads { return answer(index, who, params, "")? }
+        let page = if m.domain == "capital" && m.name == "rate_fetch" { biz.capital.ecb_page()? } else { "" }
+        let no: Option<rpcbin.Fault> = .None
+        let out = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { answer(index, who, params, page) catch {
+            rpcbin.Fault { status, code, text, data } if data == .Some(KEPT) => { no = .Some(rpcbin.Fault { status, code, text }); [] },
+            _ => ?,
+        } } }? } catch {
             rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
             rpcbin.Malformed { what } => fail rpcbin.Malformed { what },
             e => fail store.broken(e),
         }
         for d in changed_by(m) { rpcbin.Live.publish(CHANGES, "objects.changed", "{\"domain\":\"$d\"}") }
+        if no is .Some(f) { fail f.clone() }
         out
     }
     fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
@@ -50,8 +56,9 @@ pub const DOMAINS: Vec<str> = ["system", "hub", "crm", "deals", "capital", "busi
 priv fn changed_by(m: Called) -> Vec<str> { if m.domain == "system" { DOMAINS.clone() } else { [m.domain.clone()] } }
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home } fails { rpcbin.Fault, rpcbin.Malformed } {
-    provide { rpcbin.Caller.Is(who) } {
+/// `page`: for `rate_fetch`, what the bank had.
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>, page: str) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home, biz.system.Corpus } fails { rpcbin.Fault, rpcbin.Malformed } {
+    provide { rpcbin.Caller.Is(who), biz.capital.Ecb.Is(page) } {
         provide {
             biz.accounting.AccountingRows.Stored, biz.business.BusinessRows.Stored, biz.calendar.CalendarRows.Stored,
             biz.capital.CapitalRows.Stored, biz.commerce.CommerceRows.Stored, biz.contacts.ContactsRows.Stored,
@@ -82,7 +89,7 @@ priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } f
 }
 
 priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
-    needs { sql.Db, store.Place, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let bus = rpcbin.Bus.new()
     defer rpcbin.Bus.close(move bus)
@@ -91,14 +98,14 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
 
 /// `bus` as a param: a layer may not hold a local.
 priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
-    needs { sql.Db, store.Place, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     provide { rpcbin.Live.On(bus.state, bus.due) } { provide { App(server.methods) } { rpcbin.serve_until_told(server, bus, watch) } }
 }
 
 /// The server, with the task that brings its rows to the disk.
 priv fn run(server: rpcbin.Server) -> u8
-    needs { sql.Db, sql.sqlite.Sqlite, store.Place, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, sql.sqlite.Sqlite, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
@@ -114,7 +121,7 @@ priv fn run(server: rpcbin.Server) -> u8
 
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve_as(name: str, file: str, folder: str, about: command_line.About) -> u8
-    needs { std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, biz.system.Corpus, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
     try {
@@ -149,7 +156,7 @@ pub fn main() -> u8 {
         if command_line.standard(about, args) is .Some(code) { return code }
         if args[0] != "--server" || args.len() == 2 || args.len() > 3 { return command_line.wrong_command(NAME) }
         provide { Allocator } { keep_little() }
-        provide { std.sys.Signals.Live } {
+        provide { std.sys.Signals.Live, biz.system.Corpus } {
             if args.len() == 3 { serve_as(args[1], args[2], folder_of(args[2]), about) } else { let folder = usual_folder(); serve_as(NAME, "$folder/$NAME.sqlite", folder, about) }
         }
     }

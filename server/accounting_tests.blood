@@ -1,0 +1,89 @@
+namespace biz.accounting
+
+priv const JANUARY: i64 = 1735689600 // 1 January 2025
+priv fn box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
+
+/// A Belgian book with the year 2025 open, and the sids of its accounts by their code.
+priv fn new_book() -> (str, Map<str, str>, str) needs { std.sys.Stdio, sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault, sql.Error } {
+    store.make_tables()?
+    open_rows()?
+    let b = store.set(Book { name: "test", country: "BE", framework: .BeGaap, currency: "EUR", tax_filing: .Quarterly, fy_start_month: 1, accounts: BookAccounts {}, status: .Active })?
+    let _ = set_up(b, .BePcmn)?
+    let _ = open_year(FiscalYearOpenReq { book_sid: b.clone(), start: biz.at(JANUARY), months: 12 })?
+    let codes: Map<str, str> = Map.new()
+    for a in accounts_of(b)? { let _ = codes.insert(a.code.clone(), (a.sid ?? "").clone()) }
+    let journal = ""
+    for j in journals_of(b)? { if j.code == "OD" { journal = (j.sid ?? "").clone() } }
+    (b, codes, journal)
+}
+
+priv fn of(codes: Map<str, str>, code: str) -> str { if codes.lookup(code) is .Some(s) { s.clone() } else { "" } }
+priv fn entry_with(b: str, journal: str, day: i64, lines: Vec<EntryLine>) -> JournalEntry {
+    JournalEntry { book_sid: b.clone(), journal_sid: journal.clone(), date: biz.at(JANUARY + day * 86400), status: .Draft, source: .Manual, lines: lines.clone() }
+}
+priv fn refusal(e: JournalEntry) -> Option<str> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    try { let _ = post(e, false)?; .None } catch { rpcbin.Fault { text, .. } => .Some(text) }
+}
+
+test "an entry is only booked in balance, in an open month, and gets the next number" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+        let (b, codes, journal) = new_book()?
+        let (bank, capital) = (of(codes, "550000"), of(codes, "100000"))
+        let good: Vec<EntryLine> = [line("eur", bank, 100), line("eur", capital, -100)]
+        let off: Vec<EntryLine> = [line("eur", bank, 100), line("eur", capital, -99)]
+        assert refusal(entry_with(b, journal, 3, off)) is .Some(_)
+        assert refusal(entry_with(b, journal, 400, good)) is .Some(_)
+        let first = post(entry_with(b, journal, 3, good), false)?
+        let second = post(entry_with(b, journal, 4, good), false)?
+        assert first.number.ends_with("1") && second.number.ends_with("2")
+        assert first.status == .Posted
+        let _ = set_period(PeriodReq { fiscal_year_sid: (years_of(b)?[0].sid ?? "").clone(), period: "2025-01" }, .Locked)?
+        assert refusal(entry_with(b, journal, 5, good)) is .Some(_)
+        // The refused ones took no number.
+        assert post(entry_with(b, journal, 40, good), false)?.number.ends_with("3")
+    }
+}
+
+test "a reversal takes an entry back once, and the books are at zero again" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+        let (b, codes, journal) = new_book()?
+        let e = post(entry_with(b, journal, 3, [line("eur", of(codes, "550000"), 100), line("eur", of(codes, "100000"), -100)]), false)?
+        let back = reverse(e.sid ?? "", JANUARY + 9 * 86400, "wrong")?
+        assert back.reversal_of == (e.sid ?? "")
+        assert (try reverse(e.sid ?? "", JANUARY + 9 * 86400, "again")) is .Err(_)
+        for r in trial_balance(ReportReq { book_sid: b.clone(), to: biz.at(JANUARY + 300 * 86400) })? { assert value(r.closing) == 0 }
+    }
+}
+
+test "lines are matched to zero, or in part, and an undone match leaves them open" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+        let (b, codes, journal) = new_book()?
+        let (owed, wait) = (of(codes, "440000"), of(codes, "499000"))
+        let a = post(entry_with(b, journal, 3, [line("eur", owed, 100), line("eur", wait, -100)]), false)?
+        let c = post(entry_with(b, journal, 4, [line("eur", owed, -60), line("eur", wait, 60)]), false)?
+        let items: Vec<LineRef> = [LineRef { entry_sid: (a.sid ?? "").clone(), line: 0 }, LineRef { entry_sid: (c.sid ?? "").clone(), line: 0 }]
+        assert (try match_lines(b, items, false)) is .Err(_)
+        let m = match_lines(b, items, true)?
+        assert biz.micro(m.amount) == 60
+        assert settled(entry(a.sid ?? "")?.lines[0]) == 60
+        assert undo_match(m.sid ?? "")?
+        assert settled(entry(a.sid ?? "")?.lines[0]) == 0
+    }
+}
+
+test "the depreciation of all months together is the cost less what stays" {
+    let at = biz.at(JANUARY + 14 * 86400)
+    let a = FixedAsset {
+        book_sid: "0001", acquisition_date: at, in_service_date: at, cost: ("eur", 1000000000), salvage: ("eur", 100000000), method: .StraightLine, life_months: 36,
+        asset_account_sid: "0001", accum_account_sid: "0001", expense_account_sid: "0001", journal_sid: "0001", depreciated: ("eur", 0), status: .Active,
+    }
+    assert depreciated(a, biz.months_later(JANUARY, 60)) == 900000000
+    let halfway = depreciated(a, biz.month_end(biz.months_later(JANUARY, 17)))
+    assert halfway > 400000000 && halfway < 500000000
+}
+
+test "the demo rows fit their types" {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()), biz.system.Corpus } {
+        assert biz.system.seeds().len() == 407
+    }
+}

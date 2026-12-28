@@ -1,35 +1,66 @@
-/// What the domain `accounting` does. This file is yours: `oschema` made it once, and never writes it again.
+/// The books: double entry, with entries that never change once they are posted. This file is yours.
 namespace biz.accounting
 
-pub layer AccountingApi.Live: AccountingApi {
-    fn accounting_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("accounting_ping")? }
-    fn book_setup(req: BookSetupReq) -> BookSetupResult fails { rpcbin.Fault } { rpcbin.not_made("book_setup")? }
-    fn account_save(data: Account) -> str fails { rpcbin.Fault } { rpcbin.not_made("account_save")? }
-    fn account_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("account_remove")? }
-    fn tax_code_save(data: TaxCode) -> str fails { rpcbin.Fault } { rpcbin.not_made("tax_code_save")? }
-    fn tax_code_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("tax_code_remove")? }
-    fn entry_save(entry: JournalEntry) -> JournalEntry fails { rpcbin.Fault } { rpcbin.not_made("entry_save")? }
-    fn entry_discard(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("entry_discard")? }
-    fn entry_check(entry: JournalEntry) -> std.Vec<str> fails { rpcbin.Fault } { rpcbin.not_made("entry_check")? }
-    fn entry_post(sid: str) -> JournalEntry fails { rpcbin.Fault } { rpcbin.not_made("entry_post")? }
-    fn entry_reverse(req: EntryReverseReq) -> JournalEntry fails { rpcbin.Fault } { rpcbin.not_made("entry_reverse")? }
-    fn fiscal_year_open(req: FiscalYearOpenReq) -> FiscalYear fails { rpcbin.Fault } { rpcbin.not_made("fiscal_year_open")? }
-    fn period_lock(req: PeriodReq) -> FiscalYear fails { rpcbin.Fault } { rpcbin.not_made("period_lock")? }
-    fn period_unlock(req: PeriodReq) -> FiscalYear fails { rpcbin.Fault } { rpcbin.not_made("period_unlock")? }
-    fn fiscal_year_close(sid: str) -> FiscalYear fails { rpcbin.Fault } { rpcbin.not_made("fiscal_year_close")? }
-    fn reconciliation_make(req: ReconcileReq) -> Reconciliation fails { rpcbin.Fault } { rpcbin.not_made("reconciliation_make")? }
-    fn reconciliation_undo(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("reconciliation_undo")? }
-    fn bank_statement_post(sid: str) -> BankStatement fails { rpcbin.Fault } { rpcbin.not_made("bank_statement_post")? }
-    fn asset_depreciate(req: DepreciateReq) -> std.Vec<str> fails { rpcbin.Fault } { rpcbin.not_made("asset_depreciate")? }
-    fn tax_return_compute(sid: str) -> TaxReturn fails { rpcbin.Fault } { rpcbin.not_made("tax_return_compute")? }
-    fn tax_return_settle(req: TaxSettleReq) -> TaxReturn fails { rpcbin.Fault } { rpcbin.not_made("tax_return_settle")? }
-    fn report_trial_balance(req: ReportReq) -> std.Vec<BalanceRow> fails { rpcbin.Fault } { rpcbin.not_made("report_trial_balance")? }
-    fn report_balance_sheet(req: ReportReq) -> Statement fails { rpcbin.Fault } { rpcbin.not_made("report_balance_sheet")? }
-    fn report_profit_loss(req: ReportReq) -> Statement fails { rpcbin.Fault } { rpcbin.not_made("report_profit_loss")? }
-    fn report_ledger(req: LedgerReq) -> std.Vec<LedgerRow> fails { rpcbin.Fault } { rpcbin.not_made("report_ledger")? }
-    fn report_open_items(req: OpenItemsReq) -> std.Vec<OpenItem> fails { rpcbin.Fault } { rpcbin.not_made("report_open_items")? }
-    fn report_monthly(req: ReportReq) -> std.Vec<MonthRow> fails { rpcbin.Fault } { rpcbin.not_made("report_monthly")? }
-    fn report_cash_flow(req: ReportReq) -> CashFlow fails { rpcbin.Fault } { rpcbin.not_made("report_cash_flow")? }
-    fn report_runway(req: RunwayReq) -> Runway fails { rpcbin.Fault } { rpcbin.not_made("report_runway")? }
-    fn report_budget_vs_actual(req: ReportReq) -> std.Vec<BudgetRow> fails { rpcbin.Fault } { rpcbin.not_made("report_budget_vs_actual")? }
+pub layer AccountingApi.Live: AccountingApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn accounting_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn book_setup(req: BookSetupReq) -> BookSetupResult fails { rpcbin.Fault } { set_up(req.book_sid, req.template)? }
+    fn account_save(data: Account) -> str fails { rpcbin.Fault } { save_account(data)? }
+    fn account_remove(sid: str) -> bool fails { rpcbin.Fault } { remove_account(sid)? }
+    fn tax_code_save(data: TaxCode) -> str fails { rpcbin.Fault } { save_tax(data)? }
+    fn tax_code_remove(sid: str) -> bool fails { rpcbin.Fault } { remove_tax(sid)? }
+    /// Always a draft: what only posting and matching may write is taken out.
+    fn entry_save(entry: JournalEntry) -> JournalEntry fails { rpcbin.Fault } {
+        let e = entry.clone()
+        if filled(e.sid) is .Some(sid) {
+            let was = biz.accounting.entry(sid)?
+            if was.status != .Draft { fail biz.bad("entry ${was.number} is posted and frozen; correct it with entry_reverse") }
+            if was.book_sid != e.book_sid { fail biz.bad("book_sid: a draft cannot move to another book") }
+        }
+        let _ = book(e.book_sid)?
+        if biz.is_empty(e.journal_sid) { fail biz.bad("journal_sid: required") }
+        e.status = .Draft
+        e.number = ""
+        e.period = ""
+        e.posted_at = .None
+        e.posted_by = ""
+        e.reversed_by = ""
+        e.date = biz.at(biz.day_of(e.date.secs))
+        for i in 0..e.lines.len() { e.lines[i].match_sid = .None; e.lines[i].matched = .None; e.lines[i].grids = .None }
+        store.put(e)?
+    }
+    fn entry_discard(sid: str) -> bool fails { rpcbin.Fault } {
+        let e = entry(sid)?
+        if e.status != .Draft { fail biz.bad("entry ${e.number} is posted and cannot be deleted; reverse it instead") }
+        store.delete<JournalEntry>(sid)?
+    }
+    fn entry_check(entry: JournalEntry) -> std.Vec<str> fails { rpcbin.Fault } {
+        let out: Vec<str> = if entry.status == .Draft { [] } else { ["the entry is already posted"] }
+        for p in problems(entry, false)?.0 { out.push(p.clone()) }
+        out
+    }
+    fn entry_post(sid: str) -> JournalEntry fails { rpcbin.Fault } {
+        let e = entry(sid)?
+        if e.status != .Draft { fail biz.bad("entry ${e.number} is already posted") }
+        post(e, false)?
+    }
+    fn entry_reverse(req: EntryReverseReq) -> JournalEntry fails { rpcbin.Fault } { reverse(req.entry_sid, req.date.secs, req.reason)? }
+    fn fiscal_year_open(req: FiscalYearOpenReq) -> FiscalYear fails { rpcbin.Fault } { open_year(req)? }
+    fn period_lock(req: PeriodReq) -> FiscalYear fails { rpcbin.Fault } { set_period(req, .Locked)? }
+    fn period_unlock(req: PeriodReq) -> FiscalYear fails { rpcbin.Fault } { set_period(req, .Open)? }
+    fn fiscal_year_close(sid: str) -> FiscalYear fails { rpcbin.Fault } { close_year(sid)? }
+    fn reconciliation_make(req: ReconcileReq) -> Reconciliation fails { rpcbin.Fault } { match_lines(req.book_sid, req.items, req.partial ?? false)? }
+    fn reconciliation_undo(sid: str) -> bool fails { rpcbin.Fault } { undo_match(sid)? }
+    fn bank_statement_post(sid: str) -> BankStatement fails { rpcbin.Fault } { post_statement(sid)? }
+    fn asset_depreciate(req: DepreciateReq) -> std.Vec<str> fails { rpcbin.Fault } { depreciate(req.book_sid, req.until.secs)? }
+    fn tax_return_compute(sid: str) -> TaxReturn fails { rpcbin.Fault } { compute_return(sid)? }
+    fn tax_return_settle(req: TaxSettleReq) -> TaxReturn fails { rpcbin.Fault } { settle_return(req)? }
+    fn report_trial_balance(req: ReportReq) -> std.Vec<BalanceRow> fails { rpcbin.Fault } { trial_balance(req)? }
+    fn report_balance_sheet(req: ReportReq) -> Statement fails { rpcbin.Fault } { balance_sheet(req)? }
+    fn report_profit_loss(req: ReportReq) -> Statement fails { rpcbin.Fault } { profit_loss(req)? }
+    fn report_ledger(req: LedgerReq) -> std.Vec<LedgerRow> fails { rpcbin.Fault } { ledger_rows(req)? }
+    fn report_open_items(req: OpenItemsReq) -> std.Vec<OpenItem> fails { rpcbin.Fault } { open_items(req)? }
+    fn report_monthly(req: ReportReq) -> std.Vec<MonthRow> fails { rpcbin.Fault } { monthly(req)? }
+    fn report_cash_flow(req: ReportReq) -> CashFlow fails { rpcbin.Fault } { cash_flow(req)? }
+    fn report_runway(req: RunwayReq) -> Runway fails { rpcbin.Fault } { runway(req)? }
+    fn report_budget_vs_actual(req: ReportReq) -> std.Vec<BudgetRow> fails { rpcbin.Fault } { budget_vs_actual(req)? }
 }

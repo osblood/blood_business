@@ -1,0 +1,157 @@
+/// Pay: which is in force, and the pay runs, from draft to paid or cancelled.
+namespace biz.hr
+
+/// Gives an Employee the pay of the latest change whose date has come; of two with one date, the later made.
+/// Without a pay history it keeps what it has.
+priv fn take_due_pay(mut e: Employee, changes: Vec<CompensationChange>) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let now = biz.now()
+    let latest: Option<CompensationChange> = .None
+    for c in changes {
+        if c.employee_sid != (e.sid ?? "") || c.effective_date.secs > now { continue }
+        if latest is .Some(l) && (l.effective_date.secs, biz.stamp(l.created_at)) > (c.effective_date.secs, biz.stamp(c.created_at)) { continue }
+        latest = .Some(c.clone())
+    }
+    let .Some(c) = latest else { return }
+    if e.salary == c.salary && e.salary_period == c.salary_period && e.rate == c.rate && e.rate_unit == c.rate_unit && e.fte == c.fte { return }
+    e.salary = c.salary.clone()
+    e.salary_period = c.salary_period
+    e.rate = c.rate.clone()
+    e.rate_unit = c.rate_unit
+    e.fte = c.fte
+    e = store.put(e)?
+}
+
+/// All employees. A raise with a date in the future is put on the Employee here, once that date has come.
+priv fn employees_with_due_pay() -> Vec<Employee> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let changes = store.all<CompensationChange>()?
+    let out: Vec<Employee> = []
+    for found in store.all<Employee>()? {
+        let e = found.clone()
+        take_due_pay(mut e, changes)?
+        out.push(e)
+    }
+    out
+}
+
+priv fn on_payroll(e: Employee) -> bool { e.status == .Active && e.employment_type != .Contractor }
+
+/// A payslip for each employee on the payroll: the pay of one month, and the approved expense claims not yet
+/// paid back. Deductions and contributions come from the payroll provider, and an admin enters them.
+pub fn draft_run(req: PayRunDraftReq) -> PayRun needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let staff = [e.clone() for e in employees_with_due_pay()? if on_payroll(e)]
+    let zero = biz.zero(req.currency)
+    let currency = zero.0.clone()
+    if req.period_end.secs < req.period_start.secs { fail biz.bad("a pay run's period ends after it starts") }
+    for e in staff { if !biz.is_in(e.salary, currency) { fail biz.bad("employee ${e.employee_no} is paid in ${e.salary.0}, not $currency") } }
+    let claims = [c.clone() for c in store.all<ExpenseClaim>()? if c.status == .Approved && c.pay_run_sid == "" && c.employee_sid != "" && biz.is_in(c.amount, currency)]
+    let run_sid = store.set(PayRun {
+        period_start: req.period_start, period_end: req.period_end, pay_date: req.pay_date, book_sid: req.book_sid.clone(), status: .Draft,
+        gross: zero.clone(), deductions: zero.clone(), employer_cost: zero.clone(), reimbursements: zero.clone(), net: zero.clone(), source: "hero",
+    })?
+    for e in staff {
+        let employee_sid = (e.sid ?? "").clone()
+        let lines = [PayslipLine { kind: .Earning, label: "Base salary", amount: biz.monthly(e.salary, e.salary_period == .Yearly) }].to_vec()
+        for c in claims {
+            if c.employee_sid == employee_sid { lines.push(PayslipLine { kind: .Reimbursement, label: "Expense: ${c.description}", amount: c.amount.clone(), expense_claim_sid: c.sid.clone() }) }
+        }
+        let _ = store.set(Payslip {
+            pay_run_sid: run_sid.clone(), employee_sid, person_sid: e.person_sid.clone(), lines,
+            gross: zero.clone(), deductions: zero.clone(), employer_cost: zero.clone(), reimbursements: zero.clone(), net: zero.clone(),
+        })?
+    }
+    total_run(run_sid, currency)?
+}
+
+/// Totals a draft as its payslips now stand, books it when it has a book, and freezes it.
+pub fn approve_run(sid: str) -> PayRun needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let draft = store.get<PayRun>(sid)?
+    if draft.status != .Draft { fail biz.bad("only a draft pay run can be approved") }
+    let run = total_run(sid, draft.gross.0)?
+    if !biz.is_empty(run.book_sid) {
+        let cost_centers: Map<str, str> = Map.new()
+        for e in store.all<Employee>()? { let _ = cost_centers.insert((e.sid ?? "").clone(), e.cost_center_sid.clone()) }
+        run.journal_entry_sid = biz.accounting.pay_run_book(run, slips_of(sid)?, cost_centers)?
+    }
+    run.status = .Approved
+    run.approved_by = .Some(biz.decider())
+    run.approved_at = .Some(biz.at(biz.now()))
+    store.put(run)?
+}
+
+/// The expense claims in its payslips are paid back with it.
+pub fn pay_run(sid: str) -> PayRun needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let run = store.get<PayRun>(sid)?
+    if run.status != .Approved { fail biz.bad("only an approved pay run can be paid") }
+    if !biz.is_empty(run.book_sid) { run.payment_entry_sid = biz.accounting.pay_run_pay(run)? }
+    for slip in slips_of(sid)? {
+        for l in slip.lines {
+            let claim_sid = (l.expense_claim_sid ?? "").clone()
+            if claim_sid == "" { continue }
+            let c = store.get<ExpenseClaim>(claim_sid)?
+            c.status = .Reimbursed
+            c.pay_run_sid = sid.clone()
+            let _ = store.set(c)?
+        }
+    }
+    run.status = .Paid
+    store.put(run)?
+}
+
+/// The booking of an approved run is reversed on the date asked for, and never deleted.
+priv fn cancel_run(req: PayRunCancelReq) -> PayRun needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let run = store.get<PayRun>(req.sid)?
+    if run.status == .Cancelled { return run }
+    if run.status == .Paid { fail biz.bad("a paid pay run cannot be cancelled: the money has left; book a correction instead") }
+    if run.status == .Approved && !biz.is_empty(run.book_sid) { biz.accounting.pay_run_reverse(run, req.date.secs, req.reason)? }
+    run.status = .Cancelled
+    let note = "Cancelled by ${biz.decider()}: ${req.reason}"
+    run.notes = if biz.is_empty(run.notes) { note } else { "${run.notes}\n$note" }
+    store.put(run)?
+}
+
+/// Only in a draft, and never moved to another run.
+priv fn save_slip(data: Payslip) -> Payslip needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if store.find<Payslip>(data.sid ?? "")? is .Some(was) && was.pay_run_sid != data.pay_run_sid { fail biz.bad("a payslip stays in its pay run; draft a new run instead") }
+    let run = store.get<PayRun>(data.pay_run_sid)?
+    if run.status != .Draft { fail biz.bad("only a payslip of a draft pay run can change; the run is frozen once approved") }
+    let sid = store.set(with_totals(data, run.gross.0)?)?
+    let _ = total_run(data.pay_run_sid, run.gross.0)?
+    store.get<Payslip>(sid)?
+}
+
+priv fn slips_of(run_sid: str) -> Vec<Payslip> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    [p.clone() for p in store.all<Payslip>()? if p.pay_run_sid == run_sid]
+}
+
+/// Each payslip from its lines, then the run from its payslips.
+priv fn total_run(sid: str, currency: str) -> PayRun needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let slips: Vec<Payslip> = []
+    for p in slips_of(sid)? {
+        let slip = with_totals(p, currency)?
+        let _ = store.set(slip)?
+        slips.push(slip)
+    }
+    let run = store.get<PayRun>(sid)?
+    run.gross = biz.sum(currency, [p.gross.clone() for p in slips])?
+    run.deductions = biz.sum(currency, [p.deductions.clone() for p in slips])?
+    run.employer_cost = biz.sum(currency, [p.employer_cost.clone() for p in slips])?
+    run.reimbursements = biz.sum(currency, [p.reimbursements.clone() for p in slips])?
+    run.net = biz.sum(currency, [p.net.clone() for p in slips])?
+    store.put(run)?
+}
+
+priv fn sum_of(slip: Payslip, kind: PayslipLineKind, currency: str) -> (str, u64) fails { rpcbin.Fault } {
+    biz.sum(currency, [l.amount.clone() for l in slip.lines if l.kind == kind])?
+}
+
+priv fn with_totals(p: Payslip, currency: str) -> Payslip fails { rpcbin.Fault } {
+    let slip = p.clone()
+    slip.gross = sum_of(p, .Earning, currency)?
+    slip.deductions = sum_of(p, .Deduction, currency)?
+    slip.employer_cost = sum_of(p, .EmployerContribution, currency)?
+    slip.reimbursements = sum_of(p, .Reimbursement, currency)?
+    let paid = biz.plus(slip.gross, slip.reimbursements)?
+    if slip.deductions.1 > paid.1 { fail biz.bad("a payslip's deductions are more than it pays") }
+    slip.net = biz.minus(paid, slip.deductions)?
+    slip
+}

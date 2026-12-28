@@ -1,0 +1,25 @@
+/// Days and months, all in UTC. A date is the second at which its day begins.
+namespace biz
+
+pub fn day_of(secs: i64) -> i64 { std.i64.div_floor(secs, DAY) * DAY }
+
+/// A time that no calendar has is taken as the first day of 1970.
+pub fn date_of(secs: i64) -> std.time.Date {
+    let n = std.i64.div_floor(secs, DAY)
+    std.time.civil_from_days(if n < -96000000 || n > 96000000 { 0 } else { n })
+}
+pub fn secs_of(d: std.time.Date) -> i64 { std.time.days_from_civil(d) * DAY }
+/// `2026-03-31`
+pub fn ymd(secs: i64) -> str { std.time.format_date(date_of(secs)) }
+/// `2026-03`
+pub fn year_month(secs: i64) -> str { ymd(secs)[0..7].clone() }
+
+/// The same day `n` months later, or the last one of that month.
+pub fn months_later(secs: i64, n: i64) -> i64 { secs_of(std.time.add_months(date_of(secs), n)) }
+pub fn month_start(secs: i64) -> i64 { let d = date_of(secs); day_of(secs) - (d.day.to_i64() - 1) * DAY }
+pub fn month_end(secs: i64) -> i64 { months_later(month_start(secs), 1) - DAY }
+/// From the month of `a` to that of `b`.
+pub fn months_between(a: i64, b: i64) -> i64 {
+    let (x, y) = (date_of(a), date_of(b))
+    (y.year.to_i64() - x.year.to_i64()) * 12 + y.month.to_i64() - x.month.to_i64()
+}

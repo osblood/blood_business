@@ -9,14 +9,31 @@ pub fn forbidden(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -3
 pub fn missing(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32002, text: text.clone() } }
 pub fn internal(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: text.clone() } }
 
+/// A no after work that stays: what the call wrote before it is kept.
+pub fn kept(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32000, text: text.clone(), data: .Some(KEPT) } }
+pub const KEPT: str = "kept"
+
 pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
 pub fn at(secs: i64) -> rpcbin.Time { rpcbin.Time { secs } }
 /// `made_at` and `updated_at` of a row, which are seconds as text. 0 when there is none.
-pub fn stamp(s: Option<str>) -> i64 { std.text.parse_i64(std.text.trim(s ?? "")) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+pub fn stamp(s: Option<str>) -> i64 { std.text.parse_i64(biz.trim(s ?? "")) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
 
-pub fn is_empty(s: str) -> bool { std.text.trim(s).len() == 0 }
+/// Without white space of any script at both ends, as Rust trims. `std.text.trim` knows only that of ASCII.
+pub fn trim(s: str) -> str { biz.trim_wide(s, true) }
+/// Without white space of any script at the end, and at the start too.
+pub fn trim_wide(s: str, both: bool) -> str {
+    let (from, to): (u64, u64) = (0, 0)
+    let (at, begun): (u64, bool) = (0, !both)
+    for c in s.chars() {
+        let size = std.text.from_scalar(c).len()
+        if !std.text.is_whitespace(std.text.Char(c)) { if !begun { from = at; begun = true }; to = at + size }
+        at += size
+    }
+    if to <= from { "" } else { s[from..to].clone() }
+}
+pub fn is_empty(s: str) -> bool { biz.trim(s).len() == 0 }
 /// Equal but for capitals and the blanks around it.
-pub fn same_text(a: str, b: str) -> bool { std.text.lower(std.text.trim(a)) == std.text.lower(std.text.trim(b)) }
+pub fn same_text(a: str, b: str) -> bool { std.text.lower(biz.trim(a)) == std.text.lower(biz.trim(b)) }
 /// The first `n` characters.
 pub fn first_chars(s: str, n: u64) -> str {
     let out = ""
@@ -33,7 +50,7 @@ pub fn caller_keys() -> Vec<str> needs { rpcbin.Caller } {
     let out: Vec<str> = []
     if who.box { return out }
     for k in [who.user_key ?? "", who.router_key ?? ""] {
-        let key = std.text.lower(std.text.trim(k))
+        let key = std.text.lower(biz.trim(k))
         if key != "" && !out.contains(key) { out.push(key) }
     }
     out
@@ -61,7 +78,7 @@ pub fn admin_only(name: str) needs { rpcbin.Caller } fails { rpcbin.Fault } {
 }
 
 pub fn is_me(p: biz.crm.Person) -> bool needs { rpcbin.Caller } {
-    let key = std.text.lower(std.text.trim(p.pubkey))
+    let key = std.text.lower(biz.trim(p.pubkey))
     key != "" && caller_keys().contains(key)
 }
 
