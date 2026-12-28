@@ -1,0 +1,20 @@
+/// What the domain `capital` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace biz.capital
+
+pub layer CapitalApi.Live: CapitalApi {
+    fn capital_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("capital_ping")? }
+    fn cap_table(company_sid: str) -> std.Vec<CapRow> fails { rpcbin.Fault } { rpcbin.not_made("cap_table")? }
+    fn contract_balance(contract_sid: str) -> ContractBalance fails { rpcbin.Fault } { rpcbin.not_made("contract_balance")? }
+    fn portfolio_positions(holder: biz.hub.ItemRef) -> std.Vec<Position> fails { rpcbin.Fault } { rpcbin.not_made("portfolio_positions")? }
+    fn instrument_maturing(req: MaturingReq) -> std.Vec<Instrument> fails { rpcbin.Fault } { rpcbin.not_made("instrument_maturing")? }
+    fn fx_convert(req: FxReq) -> (str, u64) fails { rpcbin.Fault } { rpcbin.not_made("fx_convert")? }
+    fn contract_list_mine() -> std.Vec<Contract> fails { rpcbin.Fault } { rpcbin.not_made("contract_list_mine")? }
+    fn instrument_list_mine() -> std.Vec<Instrument> fails { rpcbin.Fault } { rpcbin.not_made("instrument_list_mine")? }
+    fn contract_version_list_mine() -> std.Vec<ContractVersion> fails { rpcbin.Fault } { rpcbin.not_made("contract_version_list_mine")? }
+    fn contract_version_sign(sid: str) -> ContractVersion fails { rpcbin.Fault } { rpcbin.not_made("contract_version_sign")? }
+    fn contract_version_add(req: ContractVersionAddReq) -> ContractVersion fails { rpcbin.Fault } { rpcbin.not_made("contract_version_add")? }
+    fn instrument_convert(instrument_sid: str) -> Instrument fails { rpcbin.Fault } { rpcbin.not_made("instrument_convert")? }
+    fn transaction_confirm(transaction_sid: str) -> Transaction fails { rpcbin.Fault } { rpcbin.not_made("transaction_confirm")? }
+    fn bank_match(req: BankImportReq) -> std.Vec<BankLine> fails { rpcbin.Fault } { rpcbin.not_made("bank_match")? }
+    fn rate_fetch() -> u32 fails { rpcbin.Fault } { rpcbin.not_made("rate_fetch")? }
+}

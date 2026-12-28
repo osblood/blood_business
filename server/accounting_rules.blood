@@ -1,0 +1,18 @@
+/// The rules of `accounting` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(mut x: Self) fails { rpcbin.Fault }` looks at a row before it is written: it refuses
+/// the row, or puts it right. `store.Rules` has the others. Without them a type has only the rules of the schema.
+namespace biz.accounting
+
+impl store.Rules for Account {}
+impl store.Rules for BankAccount {}
+impl store.Rules for BankStatement {}
+impl store.Rules for Book {}
+impl store.Rules for FiscalYear {}
+impl store.Rules for FixedAsset {}
+impl store.Rules for Journal {}
+impl store.Rules for JournalEntry {}
+impl store.Rules for Partner {}
+impl store.Rules for Reconciliation {}
+impl store.Rules for TaxCode {}
+impl store.Rules for TaxReturn {}

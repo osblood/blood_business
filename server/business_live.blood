@@ -1,0 +1,88 @@
+/// Change requests, kept files and the professional services. This file is yours.
+namespace biz.business
+
+pub layer BusinessApi.Live: BusinessApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, biz.Home, rpcbin.Caller } {
+    fn business_ping() -> str fails { rpcbin.Fault } { "pong" }
+    /// Who asks comes from the call. Who is no admin asks only for themselves.
+    fn change_request_file(req: ChangeRequestFileReq) -> ChangeRequest fails { rpcbin.Fault } {
+        let .Some(asker) = biz.caller_name() else { fail biz.bad("a change request needs a signed-in asker") }
+        if biz.is_empty(req.summary) { fail biz.bad("say what change you are asking for") }
+        let mine = biz.my_person_sids()?
+        let person = req.for_person_sid.clone()
+        if person == "" {
+            if mine.len() > 0 { person = mine[0].clone() }
+        } else if !biz.is_admin(rpcbin.Caller.who()) && !mine.contains(person) { fail biz.forbidden("a change request can only be filed for yourself") }
+        let r = ChangeRequest { requested_by: asker, for_person_sid: person, summary: req.summary.clone(), proposed: req.proposed.clone(), reason: req.reason.clone(), status: .Pending }
+        let subject = std.text.trim(req.subject_sid)
+        if subject != "" {
+            match req.subject {
+                .None => (),
+                .Person => r.person_sids = [subject],
+                .Employee => r.employee_sids = [subject],
+                .Contract => r.contract_sids = [subject],
+                .Instrument => r.instrument_sids = [subject],
+                .Payslip => r.payslip_sids = [subject],
+                .ExpenseClaim => r.expense_claim_sids = [subject],
+                .ShareGrant => r.share_grant_sids = [subject],
+                .Invoice => r.invoice_sids = [subject],
+            }
+        }
+        store.put(r)?
+    }
+    fn change_request_list_mine() -> std.Vec<ChangeRequest> fails { rpcbin.Fault } {
+        if biz.caller_name() is .None { return [] }
+        [r.clone() for r in store.all<ChangeRequest>()? if biz.is_caller(r.requested_by)]
+    }
+    fn change_request_withdraw(sid: str) -> ChangeRequest fails { rpcbin.Fault } {
+        let r = store.get<ChangeRequest>(sid)?
+        if !biz.is_caller(r.requested_by) { fail biz.forbidden("only the person who asked can withdraw a change request") }
+        if r.status != .Pending { fail biz.bad("this change request has already been decided") }
+        r.status = .Withdrawn
+        store.put(r)?
+    }
+    /// Writes down the decision. The change itself is made by the admin.
+    fn change_request_decide(req: ChangeRequestDecideReq) -> ChangeRequest fails { rpcbin.Fault } {
+        if !biz.is_admin(rpcbin.Caller.who()) { fail biz.forbidden("only an admin of this Hero can decide a change request") }
+        let r = store.get<ChangeRequest>(req.sid)?
+        if r.status != .Pending { fail biz.bad("only a pending change request can be decided") }
+        r.status = if req.approve { .Approved } else { .Refused }
+        r.decided_by = .Some(biz.decider())
+        r.decided_at = .Some(biz.at(biz.now()))
+        r.decision_note = .Some(req.note.clone())
+        store.put(r)?
+    }
+    /// An admin keeps a file on any record; everybody else only on their own expense claim.
+    fn attachment_upload(req: AttachmentUploadReq) -> Attachment fails { rpcbin.Fault } {
+        let who = rpcbin.Caller.who()
+        let name = biz.caller_name()
+        if name is .None && !who.box { fail biz.bad("an upload needs a signed-in person") }
+        if biz.is_empty(req.record_sid) { fail biz.bad("say which record the file is kept on") }
+        if !biz.is_admin(who) { own_claim(req.kind, req.record_sid)? }
+        let text = std.text.trim(req.content_base64)
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text)[..], .Standard) catch { std.Malformed { .. } => fail biz.bad("content_base64: this is not base64") }
+        let size = bytes.len().to_i64()
+        let sha = biz.files.keep(bytes)?
+        let a = Attachment { name: req.name.clone(), url: biz.files.url_of(sha), mime: req.mime.clone(), size, uploaded_by: name ?? "box", note: req.note.clone(), sha256: .Some(sha) }
+        let sid = std.text.trim(req.record_sid)
+        match req.kind {
+            .Person => a.person_sids = [sid],
+            .Company => a.company_sids = [sid],
+            .Deal => a.deal_sids = [sid],
+            .Instrument => a.instrument_sids = [sid],
+            .Contract => a.contract_sids = [sid],
+            .ContractVersion => a.contract_version_sids = [sid],
+            .ExpenseClaim => a.expense_claim_sids = [sid],
+            .Payslip => a.payslip_sids = [sid],
+            .Product => a.product_sids = [sid],
+        }
+        store.put(a)?
+    }
+    /// A stream: `App.follow` answers it.
+    fn changes_watch() -> rpcbin.Follow fails { rpcbin.Fault } { rpcbin.Follow { topic: biz.CHANGES } }
+}
+
+priv fn own_claim(kind: AttachKind, sid: str) needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let no = "you may attach a file only to your own expense claim"
+    if biz.caller_name() is .None || kind != .ExpenseClaim { fail biz.forbidden(no) }
+    if !biz.is_caller(store.get<biz.hr.ExpenseClaim>(sid)?.claimed_by) { fail biz.forbidden(no) }
+}

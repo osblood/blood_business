@@ -1,0 +1,95 @@
+/// Who may call what. This Hero and its admins may do everything. Any other caller with an identity may
+/// read what a domain opens to the whole company, and call the methods that give their own records.
+/// Somebody without an identity may only ping. All else is for admins, so a new method starts closed.
+namespace biz
+
+/// One method, from `hero_business/crm/person_save`.
+pub struct Called { pub domain: str, pub name: str, pub reads: bool }
+
+pub fn called(m: rpcbin.Method) -> Called {
+    let parts = m.full.split("/")
+    Called { domain: parts[parts.len() - 2].clone(), name: parts[parts.len() - 1].clone(), reads: m.reads }
+}
+
+/// The types that everybody with an identity may read, by the start of their method names.
+priv fn open_types(domain: str) -> Vec<str> {
+    match domain {
+        "capital" => ["currency_", "exchange_rate_"],
+        "finance" => ["product_"],
+        "hr" => ["department_", "office_", "opening_"],
+        _ => [],
+    }
+}
+
+/// The methods that give or change the records of the caller.
+priv fn open_methods(domain: str) -> Vec<str> {
+    match domain {
+        "business" => ["changes_watch", "change_request_file", "change_request_list_mine", "change_request_withdraw", "attachment_upload"],
+        "capital" => ["fx_convert", "contract_list_mine", "instrument_list_mine", "contract_version_list_mine", "contract_version_sign"],
+        "crm" => ["person_me"],
+        "finance" => ["shareholder_list_mine", "share_issuance_list_mine"],
+        "hr" => ["employee_list_mine", "share_grant_list_mine", "share_grant_status_mine", "compensation_list_mine", "payslip_list_mine", "expense_claim_submit", "expense_claim_list_mine", "expense_claim_receipt_set"],
+        "system" => ["system_whoami", "system_mcp_info"],
+        _ => [],
+    }
+}
+
+/// A price describes the company and no person: the price list is open to anybody.
+priv fn is_public(m: Called) -> bool {
+    m.name.ends_with("_ping") || m.name == "system_health" || (m.domain == "commerce" && (m.name == "product_quote" || (m.reads && m.name.starts_with("commerce_product_"))))
+}
+
+/// What to call in place of a method that would go around the rules. "": the method is fine.
+priv fn instead_of(m: Called) -> str {
+    match "${m.domain}/${m.name}" {
+        "accounting/journal_entry_set" => "entry_save / entry_post / entry_reverse",
+        "accounting/journal_entry_delete" => "entry_discard (drafts only)",
+        "accounting/reconciliation_set" => "reconciliation_make",
+        "accounting/reconciliation_delete" => "reconciliation_undo",
+        "accounting/fiscal_year_set" => "fiscal_year_open / period_lock / period_unlock / fiscal_year_close",
+        "accounting/fiscal_year_delete" => "nothing — a fiscal year is permanent",
+        "accounting/account_set" => "account_save (an account in use keeps what it is)",
+        "accounting/account_delete" => "account_remove (only an account nothing uses)",
+        "accounting/tax_code_set" => "tax_code_save (a tax code in use keeps how it computes)",
+        "accounting/tax_code_delete" => "tax_code_remove (only a code no entry uses)",
+        "business/change_request_set" => "change_request_file, change_request_withdraw or change_request_decide",
+        "business/change_request_delete" => "change_request_withdraw (decided requests are kept)",
+        "capital/contract_version_set" => "contract_version_add or contract_version_sign",
+        "capital/contract_version_delete" => "contract_version_add (versions are kept; a new one supersedes)",
+        "finance/shareholder_set" => "shareholder_save (shares move through share_issue)",
+        "finance/shareholder_delete" => "shareholder_remove",
+        "finance/share_issuance_set" => "share_issue",
+        "finance/invoice_set" => "invoice_save (a booked invoice keeps what the ledger booked)",
+        "finance/invoice_delete" => "invoice_remove (an invoice never booked) or invoice_cancel",
+        "finance/share_issuance_delete" => "share_issue with a transfer_out or a cancellation",
+        "hr/employee_set" => "employee_save (pay changes through compensation_record)",
+        "hr/compensation_change_set" => "compensation_record",
+        "hr/compensation_change_delete" => "compensation_record (the pay history is kept)",
+        "hr/pay_run_set" => "pay_run_draft, pay_run_bank_set, pay_run_approve or pay_run_cancel",
+        "hr/pay_run_delete" => "pay_run_cancel",
+        "hr/payslip_set" => "payslip_save (draft runs only)",
+        "hr/payslip_delete" => "pay_run_cancel",
+        "hr/expense_claim_set" => "expense_claim_submit, expense_claim_decide or expense_claim_receipt_set",
+        "crm/person_set" => "person_save (a sign-in name belongs to one person)",
+        "commerce/commerce_product_set" => "commerce_product_save (a sku belongs to one product)",
+        _ => "",
+    }
+}
+
+pub fn identified(who: rpcbin.SessionInfo) -> bool { !who.anonymous && ((who.user_key ?? "") != "" || (who.router_key ?? "") != "") }
+
+pub fn is_admin(who: rpcbin.SessionInfo) -> bool { who.box || who.admin }
+
+/// Called for each call, before it runs.
+pub fn may_call(m: Called, who: rpcbin.SessionInfo) fails { rpcbin.Fault } {
+    if !is_admin(who) && !is_public(m) {
+        let open = open_methods(m.domain).contains(m.name)
+        if m.reads { for t in open_types(m.domain) { if m.name.starts_with(t) { open = true } } }
+        if !open || !identified(who) { fail forbidden("${m.name} is open only to an admin of this Hero") }
+    }
+    let instead = instead_of(m)
+    if instead != "" { fail bad("${m.name} is refused — use $instead") }
+    if m.domain == "accounting" && (m.name == "apply" || m.name == "seed") && !who.box { fail bad("${m.name} is refused on the accounting domain for untrusted callers") }
+    // The rows of all vaults would come together in one file: better no answer than that.
+    if who.vid != 0 && !is_public(m) { fail bad("vault ${who.vid}: this service keeps vault 0 only") }
+}

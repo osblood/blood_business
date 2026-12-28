@@ -1,0 +1,41 @@
+/// The address book of the company. This file is yours.
+namespace biz.contacts
+
+pub layer ContactsApi.Live: ContactsApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn contacts_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn contacts_search(req: ContactsSearchReq) -> std.Vec<Contact> fails { rpcbin.Fault } {
+        let members: Option<Vec<str>> = if req.group_sid == "" { .None } else { .Some(store.get<Group>(req.group_sid)?.member_sids.clone()) }
+        let q = std.text.lower(std.text.trim(req.query))
+        let out: Vec<Contact> = []
+        for c in store.all<Contact>()? {
+            if req.favorites_only && !c.is_favorite { continue }
+            if members is .Some(m) && !m.contains(c.sid ?? "") { continue }
+            if matches(c, q) { out.push(c.clone()) }
+        }
+        out.sort_by() { a, b => std.text.cmp(std.text.lower(a.display_name), std.text.lower(b.display_name)) }
+        out
+    }
+    fn contact_set_favorite(req: ContactFavoriteReq) -> Contact fails { rpcbin.Fault } {
+        let c = store.get<Contact>(req.contact_sid)?
+        if c.is_favorite == req.favorite { return c }
+        c.is_favorite = req.favorite
+        store.put(c)?
+    }
+    fn group_set_membership(req: GroupMembershipReq) -> Group fails { rpcbin.Fault } {
+        // A member that does not exist is refused: its sid would point at nothing.
+        if req.member && !store.exists<Contact>(req.contact_sid)? { fail biz.bad("contact_sid: no Contact `${req.contact_sid}`") }
+        let g = store.get<Group>(req.group_sid)?
+        if req.member == g.member_sids.contains(req.contact_sid) { return g }
+        if req.member { g.member_sids.push(req.contact_sid.clone()) } else { g.member_sids = [s.clone() for s in g.member_sids if s != req.contact_sid] }
+        store.put(g)?
+    }
+}
+
+/// `q` is in small letters.
+priv fn matches(c: Contact, q: str) -> bool {
+    if q == "" { return true }
+    for s in [c.display_name.clone(), c.first_name.clone(), c.last_name.clone(), c.org.clone(), c.title.clone()] { if std.text.lower(s).contains(q) { return true } }
+    for p in c.points { if std.text.lower(p.value).contains(q) { return true } }
+    for t in c.tags { if std.text.lower(t).contains(q) { return true } }
+    false
+}

@@ -1,0 +1,64 @@
+namespace biz
+
+priv fn eur(cents: u64) -> (str, u64) { ("eur", cents * 10000) }
+
+test "sums stay in one currency, and never go below zero" {
+    assert sum("eur", [eur(150), eur(225)])? == eur(375)
+    assert (try sum("eur", [("usd", 1)])) is .Err(_)
+    assert (try minus(eur(100), eur(200))) is .Err(_)
+    assert minus(eur(300), eur(125))? == eur(175)
+    assert monthly(eur(6000000), true) == eur(500000)
+}
+
+test "a SAFE converts at the lower of its cap and its discount price" {
+    let round = eur(200)
+    assert conversion_price(round, .Some(eur(100000000)), 1000000, .Some(20))? == eur(100)
+    assert conversion_price(round, .Some(eur(500000000)), 1000000, .Some(20))? == eur(160)
+    assert conversion_price(round, .None, 1000000, .None)? == round
+    assert shares_for(eur(10000000), eur(100))? == 100000
+    assert (try shares_for(eur(100), eur(0))) is .Err(_)
+}
+
+test "nothing vests before the cliff, then every step until all is vested" {
+    let g: i64 = 1700000000
+    assert vesting(4800, g, 4, 12, 1, g + 11 * MONTH + 60) == (0, Option.Some(g + 12 * MONTH))
+    assert vesting(4800, g, 4, 12, 1, g + 12 * MONTH + 60).0 == 1200
+    assert vesting(4800, g, 4, 12, 1, g + 13 * MONTH + 60).0 == 1300
+    assert vesting(4800, g, 4, 12, 1, g + 48 * MONTH + 60) == (4800, Option.None)
+    assert vesting(4800, g, 4, 12, 3, g + 14 * MONTH + 60).0 == 1200
+    assert vesting(100, g, 0, 0, 1, g) == (100, Option.None)
+}
+
+test "a price is written without zeros at its end" {
+    assert amount_text(eur(500000)) == "5000"
+    assert amount_text(eur(1250)) == "12.5"
+    assert amount_text(("eur", 1)) == "0.000001"
+}
+
+priv fn may(domain: str, name: str, reads: bool, who: rpcbin.SessionInfo) -> bool { (try may_call(Called { domain: domain.clone(), name: name.clone(), reads }, who)) is .Ok(_) }
+
+test "a member reads what is open and their own records, and changes nothing" {
+    let alice = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some("aa11"), ends_at: at(0) }
+    let nobody = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, anonymous: true, ends_at: at(0) }
+    let box = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }
+    assert may("hr", "department_list_full", true, alice)
+    assert may("hr", "employee_list_mine", true, alice)
+    assert !may("hr", "employee_get", true, alice)
+    assert !may("hr", "department_set", false, alice)
+    assert !may("hr", "export", true, alice)
+    assert !may("hr", "a_method_of_tomorrow", true, alice)
+    assert may("hr", "hr_ping", true, nobody)
+    assert may("commerce", "product_quote", true, nobody)
+    assert !may("hr", "department_list_full", true, nobody)
+    assert !may("hr", "employee_list_mine", true, nobody)
+    assert may("hr", "department_set", false, box)
+    // Not even this Hero goes around the rules of a row that has a method of its own.
+    assert !may("hr", "employee_set", false, box)
+    assert !may("accounting", "journal_entry_set", false, box)
+}
+
+test "another vault gets no answer, for its rows would come among those of vault 0" {
+    let other = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, vid: 7, ends_at: at(0) }
+    assert !may("crm", "person_list", true, other)
+    assert may("crm", "crm_ping", true, other)
+}

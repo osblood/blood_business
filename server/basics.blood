@@ -1,0 +1,72 @@
+/// Small things that every domain uses: the errors, the time, who calls, and money.
+namespace biz
+
+pub const DAY: i64 = 86400
+
+/// A rule of the business says no: the declared error Refused.
+pub fn bad(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32000, text: text.clone() } }
+pub fn forbidden(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+pub fn missing(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32002, text: text.clone() } }
+pub fn internal(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: text.clone() } }
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+pub fn at(secs: i64) -> rpcbin.Time { rpcbin.Time { secs } }
+/// `made_at` and `updated_at` of a row, which are seconds as text. 0 when there is none.
+pub fn stamp(s: Option<str>) -> i64 { std.text.parse_i64(std.text.trim(s ?? "")) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+pub fn is_empty(s: str) -> bool { std.text.trim(s).len() == 0 }
+/// Equal but for capitals and the blanks around it.
+pub fn same_text(a: str, b: str) -> bool { std.text.lower(std.text.trim(a)) == std.text.lower(std.text.trim(b)) }
+/// The first `n` characters.
+pub fn first_chars(s: str, n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for c in s.chars() { if i == n { break }; out.push_scalar(c); i += 1 }
+    out
+}
+
+// Who calls.
+
+/// The keys of the caller, in small letters: the person, then the Hero. None for this Hero itself.
+pub fn caller_keys() -> Vec<str> needs { rpcbin.Caller } {
+    let who = rpcbin.Caller.who()
+    let out: Vec<str> = []
+    if who.box { return out }
+    for k in [who.user_key ?? "", who.router_key ?? ""] {
+        let key = std.text.lower(std.text.trim(k))
+        if key != "" && !out.contains(key) { out.push(key) }
+    }
+    out
+}
+
+/// How a caller is written on a row they file or sign. None: this Hero, or nobody known.
+pub fn caller_name() -> Option<str> needs { rpcbin.Caller } {
+    let keys = caller_keys()
+    if keys.len() > 0 { .Some(keys[0].clone()) } else { .None }
+}
+
+/// Who a decision is written down as.
+pub fn decider() -> str needs { rpcbin.Caller } { caller_name() ?? "box" }
+
+/// Whether a caller that is written on a row is this one.
+pub fn is_caller(stored: str) -> bool needs { rpcbin.Caller } {
+    if is_empty(stored) { return false }
+    for k in caller_keys() { if same_text(stored, k) { return true } }
+    false
+}
+
+/// A method that an admin calls. The gate asks it too: this holds when another method calls it.
+pub fn admin_only(name: str) needs { rpcbin.Caller } fails { rpcbin.Fault } {
+    if !is_admin(rpcbin.Caller.who()) { fail forbidden("$name is open only to an admin of this Hero") }
+}
+
+pub fn is_me(p: biz.crm.Person) -> bool needs { rpcbin.Caller } {
+    let key = std.text.lower(std.text.trim(p.pubkey))
+    key != "" && caller_keys().contains(key)
+}
+
+/// The Person rows that are the caller.
+pub fn my_person_sids() -> Vec<str> needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    if caller_keys().len() == 0 { return [] }
+    [(p.sid ?? "").clone() for p in store.all<biz.crm.Person>()? if is_me(p)]
+}

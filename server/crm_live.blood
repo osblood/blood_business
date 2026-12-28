@@ -1,0 +1,16 @@
+/// What the domain `crm` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace biz.crm
+
+pub layer CrmApi.Live: CrmApi {
+    fn crm_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("crm_ping")? }
+    fn person_me() -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("person_me")? }
+    fn person_save(data: Person) -> str fails { rpcbin.Fault } { rpcbin.not_made("person_save")? }
+    fn company_people(company_sid: str) -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("company_people")? }
+    fn company_tree(company_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } { rpcbin.not_made("company_tree")? }
+    fn company_conflicts(company_sid: str) -> std.Vec<CompanyConflictCopy> fails { rpcbin.Fault } { rpcbin.not_made("company_conflicts")? }
+    fn person_companies(person_sid: str) -> std.Vec<Company> fails { rpcbin.Fault } { rpcbin.not_made("person_companies")? }
+    fn person_by_pubkey(pubkey: str) -> std.Vec<Person> fails { rpcbin.Fault } { rpcbin.not_made("person_by_pubkey")? }
+    fn person_merge(req: PersonMergeReq) -> Person fails { rpcbin.Fault } { rpcbin.not_made("person_merge")? }
+    fn interaction_followups(req: FollowupReq) -> std.Vec<Interaction> fails { rpcbin.Fault } { rpcbin.not_made("interaction_followups")? }
+    fn interaction_done(interaction_sid: str) -> Interaction fails { rpcbin.Fault } { rpcbin.not_made("interaction_done")? }
+}

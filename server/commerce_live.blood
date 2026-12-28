@@ -1,0 +1,63 @@
+/// The price list and the sales ledger. It takes no money and opens nothing. This file is yours.
+namespace biz.commerce
+
+pub layer CommerceApi.Live: CommerceApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn commerce_ping() -> str fails { rpcbin.Fault } { "pong" }
+    /// Only an active product has a price: to take one from sale is a change of one field.
+    fn product_quote(sku: str) -> ProductQuote fails { rpcbin.Fault } {
+        let none = ProductQuote { sku: sku.clone(), amount: ("", 0) }
+        if biz.is_empty(sku) { return none }
+        for p in store.having<CommerceProduct>([store.word_cell("sku", sku)])? {
+            if p.sku != sku || p.status != .Active { continue }
+            return ProductQuote {
+                on_sale: true, sku: p.sku.clone(), sid: (p.sid ?? "").clone(), name: p.name.clone(), description: p.description.clone(), amount: p.price.clone(),
+                amount_text: biz.amount_text(p.price), currency: std.text.upper(std.text.trim(p.price.0)), provider: p.provider.clone(),
+            }
+        }
+        none
+    }
+    /// Money is added up only over paid orders, and never over two currencies.
+    fn commerce_sales() -> SalesReport fails { rpcbin.Fault } {
+        let orders = store.all<CommerceOrder>()?
+        orders.sort_by() { a, b => when(b).cmp(when(a)) }
+        let r = SalesReport { orders: orders.len() }
+        for o in orders {
+            match o.state {
+                .Paid => r.paid += 1,
+                .Pending => r.pending += 1,
+                .Failed | .Expired => r.failed += 1,
+                .Refunded => r.refunded += 1,
+            }
+            if o.state != .Paid { continue }
+            let known = false
+            for i in 0..r.totals.len() { if r.totals[i].gross.0 == o.amount.0 { r.totals[i].orders += 1; r.totals[i].gross.1 += o.amount.1; known = true } }
+            if !known { r.totals.push(SalesLine { orders: 1, gross: o.amount.clone() }) }
+            known = false
+            for i in 0..r.by_product.len() {
+                if r.by_product[i].sku == o.product_sku && r.by_product[i].gross.0 == o.amount.0 { r.by_product[i].orders += 1; r.by_product[i].gross.1 += o.amount.1; known = true }
+            }
+            if !known { r.by_product.push(SalesProductLine { sku: o.product_sku.clone(), name: o.product_name.clone(), orders: 1, gross: o.amount.clone() }) }
+        }
+        r.totals.sort_by() { a, b => b.gross.1.cmp(a.gross.1) }
+        r.by_product.sort_by() { a, b => b.gross.1.cmp(a.gross.1) }
+        r.recent = [orders[i].clone() for i in 0..orders.len() if i < 50]
+        r
+    }
+    /// Every order names a product by its `sku`, so each has its own.
+    fn commerce_product_save(data: CommerceProduct) -> CommerceProduct fails { rpcbin.Fault } {
+        biz.admin_only("commerce_product_save")?
+        let p = data.clone()
+        p.sku = std.text.trim(p.sku)
+        if p.sku == "" { fail biz.bad("sku: a product needs a sku") }
+        let mine = std.text.trim(p.sid ?? "")
+        for o in store.all<CommerceProduct>()? {
+            if (o.sid ?? "") != mine && biz.same_text(o.sku, p.sku) { fail biz.bad("sku ${p.sku} is already the sku of ${o.name}; each product has its own") }
+        }
+        store.put(p)?
+    }
+}
+
+/// When the money came, or else when the order was placed.
+priv fn when(o: CommerceOrder) -> i64 {
+    if o.settled_at.secs > o.placed_at.secs { o.settled_at.secs } else { o.placed_at.secs }
+}

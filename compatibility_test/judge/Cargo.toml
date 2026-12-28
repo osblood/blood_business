@@ -1,0 +1,14 @@
+# The real Rust hero_business as judge of the Blood one. No part of any service.
+[package]
+name = "business_judge"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+# The checkout beside this repo, on whatever branch it is.
+hero_business_server = { path = "../../../hero_business/crates/hero_business_server" }
+hero_lifecycle = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git", branch = "development" }
+herolib_core = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib.git", branch = "development" }
+tokio = { version = "1", features = ["full"] }

@@ -1,0 +1,93 @@
+/// The one pipeline: every kind of deal, from lead to won or lost. This file is yours.
+namespace biz.deals
+
+pub layer DealsApi.Live: DealsApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn deals_ping() -> str fails { rpcbin.Fault } { "pong" }
+    fn deal_pipeline(req: PipelineReq) -> std.Vec<PipelineColumn> fails { rpcbin.Fault } {
+        biz.admin_only("deal_pipeline")?
+        let fx = biz.capital.Fx.load()?
+        let quiet: Set<str> = Set.new()
+        for d in stale(30)? { let _ = quiet.insert((d.sid ?? "").clone()) }
+        let deals: Vec<Deal> = []
+        for d in store.all<Deal>()? {
+            if req.kind is .Some(k) && k != d.kind { continue }
+            if req.owner_sid == "" || d.owner_sid == req.owner_sid { deals.push(d.clone()) }
+        }
+        let out: Vec<PipelineColumn> = []
+        let stages: Vec<DealStage> = [.Lead, .Qualified, .Proposal, .Negotiation, .Diligence, .Closing, .Won, .Lost]
+        for stage in stages {
+            let c = PipelineColumn { stage, value: fx.zero(), weighted: fx.zero() }
+            let (apart, weighted_apart) = (biz.capital.Unconverted.none(), biz.capital.Unconverted.none())
+            for d in deals {
+                if d.stage != stage { continue }
+                c.count += 1
+                if quiet.contains(d.sid ?? "") { c.stale += 1 }
+                add_deal(fx, d, mut c.value, mut c.weighted, mut apart, mut weighted_apart)
+            }
+            c.value_not_converted = apart.list()
+            c.weighted_not_converted = weighted_apart.list()
+            out.push(c)
+        }
+        out
+    }
+    /// Won and lost are of `deal_close`. A closed deal that is moved is open again.
+    fn deal_move(req: DealMoveReq) -> Deal fails { rpcbin.Fault } {
+        biz.admin_only("deal_move")?
+        if req.stage == .Won || req.stage == .Lost { fail biz.bad("a deal is won or lost through deal_close, which records why") }
+        let d = store.get<Deal>(req.deal_sid)?
+        d.stage = req.stage
+        d.closed_at = .None
+        d.lost_reason = ""
+        let sid = store.set(d)?
+        if !biz.is_empty(req.note) { let _ = biz.notes.note_on_deal(sid, "Moved to ${store.word(req.stage)}", req.note)? }
+        store.get<Deal>(sid)?
+    }
+    fn deal_close(req: DealCloseReq) -> Deal fails { rpcbin.Fault } {
+        biz.admin_only("deal_close")?
+        let d = store.get<Deal>(req.deal_sid)?
+        if req.won {
+            d.stage = .Won
+            d.lost_reason = ""
+            if !biz.is_empty(req.instrument_sid) { d.instrument_sid = std.text.trim(req.instrument_sid) }
+        } else {
+            if biz.is_empty(req.reason) { fail biz.bad("say why the deal was lost") }
+            d.stage = .Lost
+            d.lost_reason = std.text.trim(req.reason)
+        }
+        d.closed_at = .Some(biz.at(biz.now()))
+        store.put(d)?
+    }
+    fn deal_stale(req: StaleReq) -> std.Vec<Deal> fails { rpcbin.Fault } {
+        biz.admin_only("deal_stale")?
+        stale(req.days.to_i64())?
+    }
+}
+
+pub fn is_open(d: Deal) -> bool { d.stage != .Won && d.stage != .Lost }
+
+/// Its own, or that of its stage.
+priv fn probability(d: Deal) -> u64 {
+    if d.probability is .Some(p) { return if p > 100 { 100 } else { p.to_u64() } }
+    match d.stage { .Lead => 10, .Qualified => 25, .Proposal => 50, .Negotiation => 70, .Diligence => 60, .Closing => 90, .Won => 100, .Lost => 0 }
+}
+
+/// Adds what a deal is worth, and that times its probability, in the base currency; without a rate it is kept apart.
+pub fn add_deal(fx: biz.capital.Fx, d: Deal, mut value: (str, u64), mut weighted: (str, u64), mut apart: biz.capital.Unconverted, mut weighted_apart: biz.capital.Unconverted) {
+    if fx.to_base(d.value) is .Some(v) {
+        value.1 += v.1
+        weighted.1 += v.1 / 100 * probability(d)
+    } else {
+        apart.push(d.value)
+        weighted_apart.push((d.value.0.clone(), d.value.1 / 100 * probability(d)))
+    }
+}
+
+/// The open deals without an interaction for `days`; one that never had any counts from when it was made.
+priv fn stale(days: i64) -> Vec<Deal> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let before = biz.now() - days * biz.DAY
+    let last: Map<str, i64> = Map.new()
+    for i in store.all<biz.crm.Interaction>()? {
+        for d in i.deal_sids { if (last.lookup(d) ?? i.at.secs) <= i.at.secs { let _ = last.insert(d.clone(), i.at.secs) } }
+    }
+    [d.clone() for d in store.all<Deal>()? if is_open(d) && (last.lookup(d.sid ?? "") ?? biz.stamp(d.created_at)) < before]
+}

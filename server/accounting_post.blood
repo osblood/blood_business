@@ -1,0 +1,13 @@
+/// What `finance` and `hr` book in the ledger: invoices, payments and pay runs.
+namespace biz.accounting
+
+pub fn invoice_post(req: biz.finance.InvoicePostReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_post")? }
+/// Whether the ledger has a booking of this invoice.
+pub fn invoice_is_booked(sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } { rpcbin.not_made("invoice_is_booked")? }
+pub fn invoice_payment_record(req: biz.finance.InvoicePaymentReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_payment_record")? }
+pub fn invoice_cancel(req: biz.finance.InvoiceCancelReq) -> biz.finance.Invoice needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("invoice_cancel")? }
+/// Books the wages of a run, and gives the sid of the entry. `cost_centers`: that of each employee, by sid.
+pub fn pay_run_book(run: biz.hr.PayRun, slips: Vec<biz.hr.Payslip>, cost_centers: Map<str, str>) -> str needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_book")? }
+/// Books the payment of a run. None when its wages are not booked.
+pub fn pay_run_pay(run: biz.hr.PayRun) -> Option<str> needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_pay")? }
+pub fn pay_run_reverse(run: biz.hr.PayRun, date: i64, reason: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } { rpcbin.not_made("pay_run_reverse")? }

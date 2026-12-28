@@ -1,0 +1,16 @@
+/// The rules of `crm` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(mut x: Self) fails { rpcbin.Fault }` looks at a row before it is written: it refuses
+/// the row, or puts it right. `store.Rules` has the others. Without them a type has only the rules of the schema.
+namespace biz.crm
+
+impl store.Rules for Activity {}
+impl store.Rules for Address {}
+impl store.Rules for Affiliation {}
+impl store.Rules for Campaign {}
+impl store.Rules for Company {}
+impl store.Rules for Interaction {}
+impl store.Rules for Lead {}
+impl store.Rules for Person {}
+impl store.Rules for Quote {}
+impl store.Rules for SupportCase {}

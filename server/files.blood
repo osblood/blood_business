@@ -1,0 +1,22 @@
+/// The files that the service keeps: contracts, receipts, payslips. A file has the name of its SHA-256,
+/// so it cannot change unseen, and the same file is kept once.
+namespace biz.files
+
+pub const PATH: str = "/api/business/files"
+/// 20 MiB.
+pub const MOST: u64 = 20971520
+
+/// Keeps the bytes, and gives their SHA-256.
+pub fn keep(bytes: Vec<u8>) -> str needs { std.sys.Fs, biz.Home } fails { rpcbin.Fault } {
+    if bytes.len() == 0 { fail biz.bad("the file is empty") }
+    if bytes.len() > MOST { fail biz.bad("the file is ${bytes.len()} bytes; at most $MOST are kept") }
+    let name = std.enc.hex_32(std.crypto.sha256(bytes[..]))
+    let folder = "${biz.Home.folder()}/files"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        if !std.sys.Fs.exists("$folder/$name")? { std.sys.Fs.write_atomic("$folder/$name", bytes[..])? }
+    } catch { std.sys.IoError { .. } => fail biz.internal("cannot keep the file in $folder") }
+    name
+}
+
+pub fn url_of(sha256: str) -> str { "$PATH/$sha256" }

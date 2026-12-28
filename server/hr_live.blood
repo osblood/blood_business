@@ -1,0 +1,23 @@
+/// What the domain `hr` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace biz.hr
+
+pub layer HrApi.Live: HrApi {
+    fn hr_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("hr_ping")? }
+    fn employee_list_mine() -> std.Vec<Employee> fails { rpcbin.Fault } { rpcbin.not_made("employee_list_mine")? }
+    fn share_grant_list_mine() -> std.Vec<ShareGrant> fails { rpcbin.Fault } { rpcbin.not_made("share_grant_list_mine")? }
+    fn compensation_record(req: CompensationRecordReq) -> CompensationChange fails { rpcbin.Fault } { rpcbin.not_made("compensation_record")? }
+    fn compensation_list_mine() -> std.Vec<CompensationChange> fails { rpcbin.Fault } { rpcbin.not_made("compensation_list_mine")? }
+    fn pay_run_draft(req: PayRunDraftReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_draft")? }
+    fn pay_run_approve(sid: str) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_approve")? }
+    fn pay_run_mark_paid(sid: str) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_mark_paid")? }
+    fn pay_run_cancel(req: PayRunCancelReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_cancel")? }
+    fn payslip_list_mine() -> std.Vec<Payslip> fails { rpcbin.Fault } { rpcbin.not_made("payslip_list_mine")? }
+    fn expense_claim_submit(req: ExpenseClaimReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_submit")? }
+    fn expense_claim_list_mine() -> std.Vec<ExpenseClaim> fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_list_mine")? }
+    fn expense_claim_decide(req: ExpenseDecideReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_decide")? }
+    fn share_grant_status_mine() -> std.Vec<GrantStatus> fails { rpcbin.Fault } { rpcbin.not_made("share_grant_status_mine")? }
+    fn employee_save(data: Employee) -> Employee fails { rpcbin.Fault } { rpcbin.not_made("employee_save")? }
+    fn payslip_save(data: Payslip) -> Payslip fails { rpcbin.Fault } { rpcbin.not_made("payslip_save")? }
+    fn pay_run_bank_set(req: PayRunBankReq) -> PayRun fails { rpcbin.Fault } { rpcbin.not_made("pay_run_bank_set")? }
+    fn expense_claim_receipt_set(req: ExpenseReceiptReq) -> ExpenseClaim fails { rpcbin.Fault } { rpcbin.not_made("expense_claim_receipt_set")? }
+}

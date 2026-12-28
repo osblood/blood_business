@@ -1,0 +1,260 @@
+/// The Hero as a whole: health, counts, who calls, demo data, reset, and the index. This file is yours.
+namespace biz.system
+
+pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn system_health() -> str fails { rpcbin.Fault } { "ok" }
+    fn system_counts() -> std.Vec<KindCount> fails { rpcbin.Fault } {
+        biz.admin_only("system_counts")?
+        counts()?
+    }
+    /// A session does not carry the sign-in name of a person, so `username` stays empty.
+    fn system_whoami() -> Whoami fails { rpcbin.Fault } {
+        Whoami { key: biz.caller_name() ?? "", is_admin: biz.is_admin(rpcbin.Caller.who()), person_sids: biz.my_person_sids()? }
+    }
+    fn system_mcp_info() -> McpInfo fails { rpcbin.Fault } { McpInfo { r#service: biz.CONTRACT, mcp_path: "/local/${biz.CONTRACT}/mcp", domains: biz.DOMAINS.clone() } }
+    fn system_demo_load() -> DemoLoadResult fails { rpcbin.Fault } { rpcbin.not_made("system_demo_load")? }
+    /// Every row, also one that another still names. No backup is made.
+    fn system_reset() -> u32 fails { rpcbin.Fault } {
+        biz.admin_only("system_reset")?
+        wipe()?.to_u32()
+    }
+    fn system_reindex() -> u32 fails { rpcbin.Fault } {
+        if !rpcbin.Caller.who().box { fail biz.bad("system_reindex is operator-only (trusted local transport)") }
+        reindex()?.to_u32()
+    }
+    /// The copy out of hero_objects, which is gone, stays with the Rust service.
+    fn system_migrate_from_objects() -> MigrationResult fails { rpcbin.Fault } { rpcbin.not_made("system_migrate_from_objects")? }
+}
+
+priv fn count_of<T: store.Row>() -> KindCount needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    KindCount { domain: store.Row.domain<T>(), kind: store.Row.title<T>(), count: store.sids<T>()?.len().to_u32() }
+}
+priv fn wipe_kind<T: store.Row>() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let all = store.sids<T>()?
+    for s in all { store.drop_row(store.Row.domain<T>(), store.Row.kind<T>(), s) catch { e => fail store.broken(e) } }
+    all.len()
+}
+priv fn index_kind<T: store.Row + store.Obin>() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let all = store.all<T>()?
+    for x in all { store.index_row(store.Row.domain<T>(), store.Row.index_fields<T>(), store.Row.kind<T>(), store.Row.sid(x), store.Row.cells(x)) catch { e => fail store.broken(e) } }
+    all.len()
+}
+
+/// The number of rows of every stored type.
+pub fn counts() -> Vec<KindCount> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    [
+        count_of<biz.accounting.Book>()?,
+        count_of<biz.accounting.Account>()?,
+        count_of<biz.accounting.TaxCode>()?,
+        count_of<biz.accounting.FiscalYear>()?,
+        count_of<biz.accounting.Journal>()?,
+        count_of<biz.accounting.JournalEntry>()?,
+        count_of<biz.accounting.Partner>()?,
+        count_of<biz.accounting.Reconciliation>()?,
+        count_of<biz.accounting.BankAccount>()?,
+        count_of<biz.accounting.BankStatement>()?,
+        count_of<biz.accounting.FixedAsset>()?,
+        count_of<biz.accounting.TaxReturn>()?,
+        count_of<biz.business.Attachment>()?,
+        count_of<biz.business.ChangeRequest>()?,
+        count_of<biz.business.ProfService>()?,
+        count_of<biz.business.ServiceRequest>()?,
+        count_of<biz.business.ServiceBooking>()?,
+        count_of<biz.business.Sla>()?,
+        count_of<biz.business.ServiceAvailability>()?,
+        count_of<biz.calendar.Calendar>()?,
+        count_of<biz.calendar.Event>()?,
+        count_of<biz.calendar.Resource>()?,
+        count_of<biz.capital.Instrument>()?,
+        count_of<biz.capital.Contract>()?,
+        count_of<biz.capital.ContractVersion>()?,
+        count_of<biz.capital.Transaction>()?,
+        count_of<biz.capital.Currency>()?,
+        count_of<biz.capital.ExchangeRate>()?,
+        count_of<biz.commerce.CommerceProduct>()?,
+        count_of<biz.commerce.CommerceOrder>()?,
+        count_of<biz.contacts.Contact>()?,
+        count_of<biz.contacts.Group>()?,
+        count_of<biz.hub.ExternalLink>()?,
+        count_of<biz.hub.Segment>()?,
+        count_of<biz.crm.Company>()?,
+        count_of<biz.crm.Address>()?,
+        count_of<biz.crm.Person>()?,
+        count_of<biz.crm.Affiliation>()?,
+        count_of<biz.crm.Interaction>()?,
+        count_of<biz.crm.Lead>()?,
+        count_of<biz.crm.Activity>()?,
+        count_of<biz.crm.Quote>()?,
+        count_of<biz.crm.Campaign>()?,
+        count_of<biz.crm.SupportCase>()?,
+        count_of<biz.deals.Deal>()?,
+        count_of<biz.finance.Product>()?,
+        count_of<biz.finance.PnlEntry>()?,
+        count_of<biz.finance.RevenueProjection>()?,
+        count_of<biz.finance.Budget>()?,
+        count_of<biz.finance.Shareholder>()?,
+        count_of<biz.finance.ShareIssuance>()?,
+        count_of<biz.finance.Round>()?,
+        count_of<biz.finance.Valuation>()?,
+        count_of<biz.finance.Invoice>()?,
+        count_of<biz.hr.Employee>()?,
+        count_of<biz.hr.CompensationChange>()?,
+        count_of<biz.hr.Department>()?,
+        count_of<biz.hr.CostCenter>()?,
+        count_of<biz.hr.Opening>()?,
+        count_of<biz.hr.Candidate>()?,
+        count_of<biz.hr.TimeOff>()?,
+        count_of<biz.hr.ShareGrant>()?,
+        count_of<biz.hr.Office>()?,
+        count_of<biz.hr.PayRun>()?,
+        count_of<biz.hr.Payslip>()?,
+        count_of<biz.hr.ExpenseClaim>()?,
+        count_of<biz.notes.Notebook>()?,
+        count_of<biz.notes.Note>()?,
+    ]
+}
+priv fn wipe() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let n: u64 = 0
+    n += wipe_kind<biz.accounting.Book>()?
+    n += wipe_kind<biz.accounting.Account>()?
+    n += wipe_kind<biz.accounting.TaxCode>()?
+    n += wipe_kind<biz.accounting.FiscalYear>()?
+    n += wipe_kind<biz.accounting.Journal>()?
+    n += wipe_kind<biz.accounting.JournalEntry>()?
+    n += wipe_kind<biz.accounting.Partner>()?
+    n += wipe_kind<biz.accounting.Reconciliation>()?
+    n += wipe_kind<biz.accounting.BankAccount>()?
+    n += wipe_kind<biz.accounting.BankStatement>()?
+    n += wipe_kind<biz.accounting.FixedAsset>()?
+    n += wipe_kind<biz.accounting.TaxReturn>()?
+    n += wipe_kind<biz.business.Attachment>()?
+    n += wipe_kind<biz.business.ChangeRequest>()?
+    n += wipe_kind<biz.business.ProfService>()?
+    n += wipe_kind<biz.business.ServiceRequest>()?
+    n += wipe_kind<biz.business.ServiceBooking>()?
+    n += wipe_kind<biz.business.Sla>()?
+    n += wipe_kind<biz.business.ServiceAvailability>()?
+    n += wipe_kind<biz.calendar.Calendar>()?
+    n += wipe_kind<biz.calendar.Event>()?
+    n += wipe_kind<biz.calendar.Resource>()?
+    n += wipe_kind<biz.capital.Instrument>()?
+    n += wipe_kind<biz.capital.Contract>()?
+    n += wipe_kind<biz.capital.ContractVersion>()?
+    n += wipe_kind<biz.capital.Transaction>()?
+    n += wipe_kind<biz.capital.Currency>()?
+    n += wipe_kind<biz.capital.ExchangeRate>()?
+    n += wipe_kind<biz.commerce.CommerceProduct>()?
+    n += wipe_kind<biz.commerce.CommerceOrder>()?
+    n += wipe_kind<biz.contacts.Contact>()?
+    n += wipe_kind<biz.contacts.Group>()?
+    n += wipe_kind<biz.hub.ExternalLink>()?
+    n += wipe_kind<biz.hub.Segment>()?
+    n += wipe_kind<biz.crm.Company>()?
+    n += wipe_kind<biz.crm.Address>()?
+    n += wipe_kind<biz.crm.Person>()?
+    n += wipe_kind<biz.crm.Affiliation>()?
+    n += wipe_kind<biz.crm.Interaction>()?
+    n += wipe_kind<biz.crm.Lead>()?
+    n += wipe_kind<biz.crm.Activity>()?
+    n += wipe_kind<biz.crm.Quote>()?
+    n += wipe_kind<biz.crm.Campaign>()?
+    n += wipe_kind<biz.crm.SupportCase>()?
+    n += wipe_kind<biz.deals.Deal>()?
+    n += wipe_kind<biz.finance.Product>()?
+    n += wipe_kind<biz.finance.PnlEntry>()?
+    n += wipe_kind<biz.finance.RevenueProjection>()?
+    n += wipe_kind<biz.finance.Budget>()?
+    n += wipe_kind<biz.finance.Shareholder>()?
+    n += wipe_kind<biz.finance.ShareIssuance>()?
+    n += wipe_kind<biz.finance.Round>()?
+    n += wipe_kind<biz.finance.Valuation>()?
+    n += wipe_kind<biz.finance.Invoice>()?
+    n += wipe_kind<biz.hr.Employee>()?
+    n += wipe_kind<biz.hr.CompensationChange>()?
+    n += wipe_kind<biz.hr.Department>()?
+    n += wipe_kind<biz.hr.CostCenter>()?
+    n += wipe_kind<biz.hr.Opening>()?
+    n += wipe_kind<biz.hr.Candidate>()?
+    n += wipe_kind<biz.hr.TimeOff>()?
+    n += wipe_kind<biz.hr.ShareGrant>()?
+    n += wipe_kind<biz.hr.Office>()?
+    n += wipe_kind<biz.hr.PayRun>()?
+    n += wipe_kind<biz.hr.Payslip>()?
+    n += wipe_kind<biz.hr.ExpenseClaim>()?
+    n += wipe_kind<biz.notes.Notebook>()?
+    n += wipe_kind<biz.notes.Note>()?
+    n
+}
+priv fn reindex() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for d in biz.DOMAINS { store.empty_index(d) catch { e => fail store.broken(e) } }
+    let n: u64 = 0
+    n += index_kind<biz.accounting.Book>()?
+    n += index_kind<biz.accounting.Account>()?
+    n += index_kind<biz.accounting.TaxCode>()?
+    n += index_kind<biz.accounting.FiscalYear>()?
+    n += index_kind<biz.accounting.Journal>()?
+    n += index_kind<biz.accounting.JournalEntry>()?
+    n += index_kind<biz.accounting.Partner>()?
+    n += index_kind<biz.accounting.Reconciliation>()?
+    n += index_kind<biz.accounting.BankAccount>()?
+    n += index_kind<biz.accounting.BankStatement>()?
+    n += index_kind<biz.accounting.FixedAsset>()?
+    n += index_kind<biz.accounting.TaxReturn>()?
+    n += index_kind<biz.business.Attachment>()?
+    n += index_kind<biz.business.ChangeRequest>()?
+    n += index_kind<biz.business.ProfService>()?
+    n += index_kind<biz.business.ServiceRequest>()?
+    n += index_kind<biz.business.ServiceBooking>()?
+    n += index_kind<biz.business.Sla>()?
+    n += index_kind<biz.business.ServiceAvailability>()?
+    n += index_kind<biz.calendar.Calendar>()?
+    n += index_kind<biz.calendar.Event>()?
+    n += index_kind<biz.calendar.Resource>()?
+    n += index_kind<biz.capital.Instrument>()?
+    n += index_kind<biz.capital.Contract>()?
+    n += index_kind<biz.capital.ContractVersion>()?
+    n += index_kind<biz.capital.Transaction>()?
+    n += index_kind<biz.capital.Currency>()?
+    n += index_kind<biz.capital.ExchangeRate>()?
+    n += index_kind<biz.commerce.CommerceProduct>()?
+    n += index_kind<biz.commerce.CommerceOrder>()?
+    n += index_kind<biz.contacts.Contact>()?
+    n += index_kind<biz.contacts.Group>()?
+    n += index_kind<biz.hub.ExternalLink>()?
+    n += index_kind<biz.hub.Segment>()?
+    n += index_kind<biz.crm.Company>()?
+    n += index_kind<biz.crm.Address>()?
+    n += index_kind<biz.crm.Person>()?
+    n += index_kind<biz.crm.Affiliation>()?
+    n += index_kind<biz.crm.Interaction>()?
+    n += index_kind<biz.crm.Lead>()?
+    n += index_kind<biz.crm.Activity>()?
+    n += index_kind<biz.crm.Quote>()?
+    n += index_kind<biz.crm.Campaign>()?
+    n += index_kind<biz.crm.SupportCase>()?
+    n += index_kind<biz.deals.Deal>()?
+    n += index_kind<biz.finance.Product>()?
+    n += index_kind<biz.finance.PnlEntry>()?
+    n += index_kind<biz.finance.RevenueProjection>()?
+    n += index_kind<biz.finance.Budget>()?
+    n += index_kind<biz.finance.Shareholder>()?
+    n += index_kind<biz.finance.ShareIssuance>()?
+    n += index_kind<biz.finance.Round>()?
+    n += index_kind<biz.finance.Valuation>()?
+    n += index_kind<biz.finance.Invoice>()?
+    n += index_kind<biz.hr.Employee>()?
+    n += index_kind<biz.hr.CompensationChange>()?
+    n += index_kind<biz.hr.Department>()?
+    n += index_kind<biz.hr.CostCenter>()?
+    n += index_kind<biz.hr.Opening>()?
+    n += index_kind<biz.hr.Candidate>()?
+    n += index_kind<biz.hr.TimeOff>()?
+    n += index_kind<biz.hr.ShareGrant>()?
+    n += index_kind<biz.hr.Office>()?
+    n += index_kind<biz.hr.PayRun>()?
+    n += index_kind<biz.hr.Payslip>()?
+    n += index_kind<biz.hr.ExpenseClaim>()?
+    n += index_kind<biz.notes.Notebook>()?
+    n += index_kind<biz.notes.Note>()?
+    n
+}

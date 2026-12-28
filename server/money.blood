@@ -1,0 +1,89 @@
+/// Exact money: a currency and a whole number of millionths, never a float. It is calculated in `i64`
+/// and travels as `u64`. A sum over two currencies is refused, not guessed.
+namespace biz
+
+pub const MICRO: i64 = 1000000
+/// A twelfth of a year of 365.2425 days, in seconds.
+pub const MONTH: i64 = 2629746
+
+pub fn micro(m: (str, u64)) -> i64 { m.1.to_i64() }
+pub fn money(currency: str, amount: i64) -> (str, u64) fails { rpcbin.Fault } {
+    if amount < 0 { fail bad("the result would be negative") }
+    (currency.clone(), amount.to_u64())
+}
+pub fn zero(currency: str) -> (str, u64) { (std.text.lower(std.text.trim(currency)), 0) }
+pub fn is_in(m: (str, u64), currency: str) -> bool { std.text.lower(m.0) == std.text.lower(std.text.trim(currency)) }
+
+priv fn one_currency(a: (str, u64), b: (str, u64), what: str) fails { rpcbin.Fault } {
+    if std.text.lower(a.0) != std.text.lower(b.0) { fail bad("cannot $what ${a.0} and ${b.0}") }
+}
+
+pub fn plus(a: (str, u64), b: (str, u64)) -> (str, u64) fails { rpcbin.Fault } {
+    one_currency(a, b, "add")?
+    if micro(a) > 9223372036854775807 - micro(b) { fail bad("amount too large") }
+    (a.0.clone(), a.1 + b.1)
+}
+pub fn minus(a: (str, u64), b: (str, u64)) -> (str, u64) fails { rpcbin.Fault } {
+    one_currency(a, b, "subtract")?
+    if b.1 > a.1 { fail bad("the result would be negative") }
+    (a.0.clone(), a.1 - b.1)
+}
+pub fn sum(currency: str, all: Vec<(str, u64)>) -> (str, u64) fails { rpcbin.Fault } {
+    let total = zero(currency)
+    for m in all { total = plus(total, m)? }
+    total
+}
+
+/// The pay of one month.
+pub fn monthly(salary: (str, u64), yearly: bool) -> (str, u64) { (salary.0.clone(), if yearly { salary.1 / 12 } else { salary.1 }) }
+
+/// How many whole shares `principal` buys.
+pub fn shares_for(principal: (str, u64), price: (str, u64)) -> i64 fails { rpcbin.Fault } {
+    one_currency(principal, price, "divide")?
+    if price.1 == 0 { fail bad("a price of zero buys no shares") }
+    micro(principal) / micro(price)
+}
+
+/// The price a SAFE or convertible converts at: the lowest of its cap price, its discount price and the price
+/// of the round.
+pub fn conversion_price(round: (str, u64), cap: Option<(str, u64)>, capitalization: i64, discount: Option<i64>) -> (str, u64) fails { rpcbin.Fault } {
+    let best = micro(round)
+    if cap is .Some(c) && c.1 > 0 {
+        one_currency(c, round, "compare")?
+        if capitalization <= 0 { fail bad("a cap price needs shares on the cap table to spread over") }
+        let at_cap = micro(c) / capitalization
+        if at_cap < best { best = at_cap }
+    }
+    if discount is .Some(d) && d > 0 {
+        if d >= 100 { fail bad("a discount must be below 100 percent") }
+        let less = micro(round) * (100 - d) / 100
+        if less < best { best = less }
+    }
+    (round.0.clone(), best.to_u64())
+}
+
+/// How much of a grant is vested at `when`, and when the next part is: nothing before the cliff, then every
+/// `step` months.
+pub fn vesting(quantity: i64, granted: i64, years: i64, cliff: i64, step_months: i64, when: i64) -> (i64, Option<i64>) {
+    let total = years * 12
+    if total <= 0 || quantity <= 0 { return (if quantity < 0 { 0 } else { quantity }, .None) }
+    let step = if step_months < 1 { 1 } else { step_months }
+    let elapsed = if when > granted { (when - granted) / MONTH } else { 0 }
+    if elapsed < cliff { return (0, .Some(granted + cliff * MONTH)) }
+    let months = elapsed / step * step
+    if months > total { months = total }
+    if months >= total { return (quantity, .None) }
+    let next = months + step
+    if next < cliff { next = cliff }
+    (quantity * months / total, .Some(granted + next * MONTH))
+}
+
+/// `5000` or `12.5`: a price as a payment provider wants it, made without a float.
+pub fn amount_text(m: (str, u64)) -> str {
+    let rest = m.1 % 1000000
+    if rest == 0 { return "${m.1 / 1000000}" }
+    let digits = "$rest"
+    while digits.len() < 6 { digits = "0$digits" }
+    while digits.ends_with("0") { digits = digits[0..digits.len() - 1].clone() }
+    "${m.1 / 1000000}.$digits"
+}

@@ -1,0 +1,229 @@
+/// What all domains share: search, timelines, links, segments and the dashboard. This file is yours.
+namespace biz.hub
+
+pub layer HubApi.Live: HubApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn hub_ping() -> str fails { rpcbin.Fault } { "pong" }
+    /// The records that have every word, those with all of them in the title first.
+    fn item_search(req: SearchReq) -> std.Vec<SearchHit> fails { rpcbin.Fault } {
+        biz.admin_only("item_search")?
+        let words = words_of(req.query)
+        if words.len() == 0 { fail biz.bad("say what to search for") }
+        let (first, then): (Vec<SearchHit>, Vec<SearchHit>) = ([], [])
+        for r in all_rows()? {
+            if req.kinds.len() > 0 && !req.kinds.contains(r.item.kind) { continue }
+            if !has_all("${r.title} ${r.subtitle}", words) { continue }
+            let hit = SearchHit { item: r.item.clone(), title: r.title.clone(), subtitle: r.subtitle.clone(), opens: opens_of(r) }
+            if has_all(r.title, words) { first.push(hit) } else { then.push(hit) }
+        }
+        first.sort_by() { a, b => std.text.cmp(a.title, b.title) }
+        then.sort_by() { a, b => std.text.cmp(a.title, b.title) }
+        for h in then { first.push(h.clone()) }
+        let most: u64 = if req.limit == 0 { 20 } else { req.limit.to_u64() }
+        [first[i].clone() for i in 0..first.len() if i < most]
+    }
+    /// The record and all that is about it, the newest first.
+    fn item_timeline(item: ItemRef) -> std.Vec<TimelineRow> fails { rpcbin.Fault } {
+        biz.admin_only("item_timeline")?
+        timeline([r.clone() for r in all_rows()? if same(r.item, item) || names(r, item)])
+    }
+    fn item_links(item: ItemRef) -> std.Vec<ExternalLink> fails { rpcbin.Fault } {
+        biz.admin_only("item_links")?
+        [l.clone() for l in store.all<ExternalLink>()? if links_to(l, item)]
+    }
+    fn activity_recent(req: ActivityReq) -> std.Vec<TimelineRow> fails { rpcbin.Fault } {
+        biz.admin_only("activity_recent")?
+        let all = timeline(all_rows()?)
+        let most: u64 = if req.limit == 0 { 50 } else { req.limit.to_u64() }
+        [all[i].clone() for i in 0..all.len() if i < most]
+    }
+    /// Its list, or with a query every record of its kind that has all the words.
+    fn segment_resolve(segment_sid: str) -> std.Vec<ItemRef> fails { rpcbin.Fault } {
+        biz.admin_only("segment_resolve")?
+        let s = store.get<Segment>(segment_sid)?
+        let (kind, sids): (ItemKind, Vec<str>) = match s.kind {
+            .Person => (.Person, s.person_sids.clone()),
+            .Company => (.Company, s.company_sids.clone()),
+            .Deal => (.Deal, s.deal_sids.clone()),
+        }
+        let words = words_of(s.query)
+        if words.len() == 0 { return [ItemRef { kind, sid: x.clone() } for x in sids] }
+        [r.item.clone() for r in all_rows()? if r.item.kind == kind && has_all("${r.title} ${r.subtitle}", words)]
+    }
+    fn dashboard_get() -> Dashboard fails { rpcbin.Fault } {
+        biz.admin_only("dashboard_get")?
+        dashboard()?
+    }
+}
+
+/// One record as search and timelines see it. `about`: the records that it names.
+priv struct Row { priv item: ItemRef, priv title: str, priv subtitle: str = "", priv at: i64, priv by_sid: str = "", priv about: Vec<ItemRef> = [] }
+
+priv fn words_of(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    for c in query.chars() {
+        if std.text.is_whitespace(c) { if word != "" { out.push(std.text.lower(word)); word = "" } } else { word.push_scalar(c) }
+    }
+    if word != "" { out.push(std.text.lower(word)) }
+    out
+}
+priv fn has_all(text: str, words: Vec<str>) -> bool {
+    let t = std.text.lower(text)
+    for w in words { if !t.contains(w) { return false } }
+    true
+}
+priv fn same(a: ItemRef, b: ItemRef) -> bool { a.kind == b.kind && a.sid == b.sid }
+priv fn names(r: Row, item: ItemRef) -> bool {
+    for a in r.about { if same(a, item) { return true } }
+    false
+}
+priv fn timeline(rows: Vec<Row>) -> Vec<TimelineRow> {
+    let out = [TimelineRow { at: biz.at(r.at), item: r.item.clone(), title: r.title.clone(), by_sid: r.by_sid.clone() } for r in rows]
+    out.sort_by() { a, b => b.at.secs.cmp(a.at.secs) }
+    out
+}
+priv fn links_to(l: ExternalLink, item: ItemRef) -> bool {
+    match item.kind {
+        .Person => l.person_sids.contains(item.sid),
+        .Company => l.company_sids.contains(item.sid),
+        .Deal => l.deal_sids.contains(item.sid),
+        .Instrument => l.instrument_sids.contains(item.sid),
+        .Contract => l.contract_sids.contains(item.sid),
+        _ => false,
+    }
+}
+priv fn has_page(k: ItemKind) -> bool { k == .Person || k == .Company || k == .Deal || k == .Instrument || k == .Contract }
+
+/// A note or an affiliation has no page: it opens the first record it is about that has one.
+priv fn opens_of(r: Row) -> Option<ItemRef> {
+    if r.item.kind != .Note && r.item.kind != .Affiliation { return .None }
+    for a in r.about { if has_page(a.kind) { return .Some(a.clone()) } }
+    if r.about.len() > 0 { .Some(r.about[0].clone()) } else { .None }
+}
+
+priv fn item(kind: ItemKind, sid: Option<str>) -> ItemRef { ItemRef { kind, sid: (sid ?? "").clone() } }
+priv fn add(mut out: Vec<ItemRef>, kind: ItemKind, sid: str) { if sid != "" { out.push(ItemRef { kind, sid: sid.clone() }) } }
+priv fn add_all(mut out: Vec<ItemRef>, kind: ItemKind, sids: Vec<str>) { for s in sids { add(mut out, kind, s) } }
+/// Those that are not empty, with a dot between.
+priv fn dotted(a: str, b: str) -> str { if a == "" { b.clone() } else if b == "" { a.clone() } else { "$a · $b" } }
+/// The word that Rust writes for an enum value: `SafeNote` as `safenote`.
+priv fn plain_word<T: std.Json>(x: T) -> str { std.text.replace(store.word(x), "_", "") }
+priv fn amount(m: (str, u64), decimals: u64) -> str { "${std.text.fmt_f64_fixed_ties_even(m.1.to_f64() / 1000000.0, decimals)} ${std.text.upper(m.0)}" }
+priv fn first_line(s: str) -> str { let l = s.split("\n")[0].clone(); if l.ends_with("\r") { l[0..l.len() - 1].clone() } else { l } }
+
+/// Every record, in one list.
+priv fn all_rows() -> Vec<Row> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out: Vec<Row> = []
+    let (person, company): (Map<str, str>, Map<str, str>) = (Map.new(), Map.new())
+    for p in store.all<biz.crm.Person>()? {
+        let _ = person.insert((p.sid ?? "").clone(), p.name.clone())
+        out.push(Row { item: item(.Person, p.sid), title: p.name.clone(), subtitle: dotted(p.title, p.email), at: biz.stamp(p.updated_at) })
+    }
+    for c in store.all<biz.crm.Company>()? {
+        let _ = company.insert((c.sid ?? "").clone(), c.name.clone())
+        let about: Vec<ItemRef> = []
+        add(mut about, .Company, c.parent_sid)
+        out.push(Row { item: item(.Company, c.sid), title: c.name.clone(), subtitle: dotted(c.industry, c.country), at: biz.stamp(c.updated_at), about })
+    }
+    for a in store.all<biz.crm.Affiliation>()? {
+        out.push(Row {
+            item: item(.Affiliation, a.sid), title: "${person.lookup(a.person_sid) ?? a.person_sid} at ${company.lookup(a.company_sid) ?? a.company_sid}", subtitle: a.title.clone(),
+            at: biz.stamp(a.updated_at), about: [ItemRef { kind: .Person, sid: a.person_sid.clone() }, ItemRef { kind: .Company, sid: a.company_sid.clone() }],
+        })
+    }
+    for i in store.all<biz.crm.Interaction>()? {
+        let about: Vec<ItemRef> = []
+        add_all(mut about, .Person, i.person_sids)
+        add(mut about, .Company, i.company_sid)
+        add_all(mut about, .Deal, i.deal_sids)
+        add_all(mut about, .Contract, i.contract_sids)
+        out.push(Row { item: item(.Interaction, i.sid), title: i.subject.clone(), subtitle: biz.first_chars(i.summary, 120), at: i.at.secs, by_sid: i.logged_by_sid.clone(), about })
+    }
+    for d in store.all<biz.deals.Deal>()? {
+        let about: Vec<ItemRef> = []
+        add(mut about, .Company, d.company_sid)
+        add_all(mut about, .Person, d.person_sids)
+        add(mut about, .Instrument, d.instrument_sid)
+        let when = if d.closed_at is .Some(t) { t.secs } else { biz.stamp(d.updated_at) }
+        out.push(Row { item: item(.Deal, d.sid), title: d.name.clone(), subtitle: "${plain_word(d.stage)} · ${std.text.lower(amount(d.value, 0))}", at: when, by_sid: d.owner_sid.clone(), about })
+    }
+    capital_rows(mut out)?
+    for n in store.all<biz.notes.Note>()? {
+        let about: Vec<ItemRef> = []
+        add_all(mut about, .Person, n.person_sids)
+        add_all(mut about, .Company, n.company_sids)
+        add_all(mut about, .Interaction, n.interaction_sids)
+        add_all(mut about, .Deal, n.deal_sids)
+        add_all(mut about, .Instrument, n.instrument_sids)
+        add_all(mut about, .Contract, n.contract_sids)
+        add_all(mut about, .Transaction, n.transaction_sids)
+        out.push(Row {
+            item: item(.Note, n.sid), title: if biz.is_empty(n.title) { first_line(n.body) } else { n.title.clone() }, subtitle: biz.first_chars(n.body, 120),
+            at: biz.stamp(n.updated_at), by_sid: n.author_sid.clone(), about,
+        })
+    }
+    for s in store.all<Segment>()? { out.push(Row { item: item(.Segment, s.sid), title: s.name.clone(), subtitle: s.about.clone(), at: biz.stamp(s.updated_at), by_sid: s.owner_sid.clone() }) }
+    out
+}
+
+priv fn capital_rows(mut out: Vec<Row>) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for i in store.all<biz.capital.Instrument>()? {
+        let about: Vec<ItemRef> = []
+        add(mut about, .Company, i.issuer_sid)
+        add(mut about, .Deal, i.deal_sid)
+        out.push(Row { item: item(.Instrument, i.sid), title: i.name.clone(), subtitle: "${plain_word(i.kind)} · ${plain_word(i.state)}", at: biz.stamp(i.updated_at), about })
+    }
+    // A payment is also about who holds the contract, and what the contract is about.
+    let held: Map<str, Vec<ItemRef>> = Map.new()
+    for c in store.all<biz.capital.Contract>()? {
+        let about: Vec<ItemRef> = []
+        add(mut about, .Person, c.holder_person_sid)
+        add(mut about, .Company, c.holder_company_sid)
+        add(mut about, .Instrument, c.instrument_sid)
+        let _ = held.insert((c.sid ?? "").clone(), about.clone())
+        add(mut about, .Deal, c.deal_sid)
+        add_all(mut about, .Person, c.signer_sids)
+        let when = if c.signed_at is .Some(t) { t.secs } else { biz.stamp(c.updated_at) }
+        out.push(Row { item: item(.Contract, c.sid), title: c.name.clone(), subtitle: std.text.lower("${c.contract_type} · ${plain_word(c.state)}"), at: when, about })
+    }
+    for t in store.all<biz.capital.Transaction>()? {
+        let about: Vec<ItemRef> = []
+        add(mut about, .Contract, t.contract_sid)
+        for a in held.lookup(t.contract_sid) ?? [] { about.push(a.clone()) }
+        out.push(Row { item: item(.Transaction, t.sid), title: if t.memo == "" { plain_word(t.kind) } else { t.memo.clone() }, subtitle: amount(t.amount, 2), at: t.date.secs, about })
+    }
+}
+
+/// The totals of the pipeline, the capital and what is to be done, in the base currency.
+priv fn dashboard() -> Dashboard needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let fx = biz.capital.Fx.load()?
+    let d = Dashboard { currency: std.text.upper(fx.base), pipeline_value: fx.zero(), pipeline_weighted: fx.zero(), capital_committed: fx.zero(), capital_deployed: fx.zero(), capital_returned: fx.zero() }
+    let (value, weighted) = (biz.capital.Unconverted.none(), biz.capital.Unconverted.none())
+    for x in store.all<biz.deals.Deal>()? {
+        if !biz.deals.is_open(x) { continue }
+        d.deals_open += 1
+        biz.deals.add_deal(fx, x, mut d.pipeline_value, mut d.pipeline_weighted, mut value, mut weighted)
+    }
+    let (committed, deployed, returned) = (biz.capital.Unconverted.none(), biz.capital.Unconverted.none(), biz.capital.Unconverted.none())
+    for c in store.all<biz.capital.Contract>()? {
+        if c.instrument_sid == "" || c.state == .Draft || c.state == .Terminated { continue }
+        fx.add(mut d.capital_committed, c.amount, mut committed)
+    }
+    for t in store.all<biz.capital.Transaction>()? {
+        if !t.confirmed { d.unconfirmed_tx += 1 }
+        if t.flow == .ToIssuer && t.kind == .Investment { fx.add(mut d.capital_deployed, t.amount, mut deployed) }
+        if t.flow == .ToHolder && (t.kind == .Repayment || t.kind == .Interest || t.kind == .Dividend || t.kind == .Exit) { fx.add(mut d.capital_returned, t.amount, mut returned) }
+    }
+    d.pipeline_value_not_converted = value.list()
+    d.pipeline_weighted_not_converted = weighted.list()
+    d.capital_committed_not_converted = committed.list()
+    d.capital_deployed_not_converted = deployed.list()
+    d.capital_returned_not_converted = returned.list()
+    let now = biz.now()
+    for i in store.all<biz.capital.Instrument>()? {
+        let live = i.state == .Draft || i.state == .Open || i.state == .Active
+        if live && i.maturity is .Some(m) && m.secs >= now && m.secs <= now + 90 * biz.DAY { d.maturities_90d += 1 }
+    }
+    for i in store.all<biz.crm.Interaction>()? { if !i.follow_up_done && i.follow_up_at is .Some(f) && f.secs <= now { d.followups_due += 1 } }
+    d
+}

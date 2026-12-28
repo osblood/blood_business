@@ -1,0 +1,34 @@
+/// The notebooks and notes of the company, and what to remember about a record. This file is yours.
+namespace biz.notes
+
+pub layer NotesApi.Live: NotesApi needs { sql.Db, store.Place, rpcbin.Caller } {
+    fn notes_ping() -> str fails { rpcbin.Fault } { "pong" }
+    /// Pinned first, then the newest.
+    fn item_notes(item: biz.hub.ItemRef) -> std.Vec<Note> fails { rpcbin.Fault } {
+        biz.admin_only("item_notes")?
+        let out = [n.clone() for n in store.all<Note>()? if is_about(n, item)]
+        out.sort_by() { a, b => if a.pinned != b.pinned { b.pinned.cmp(a.pinned) } else { biz.stamp(b.updated_at).cmp(biz.stamp(a.updated_at)) } }
+        out
+    }
+}
+
+/// Whether a note names this record.
+priv fn is_about(n: Note, item: biz.hub.ItemRef) -> bool {
+    match item.kind {
+        .Person => n.person_sids.contains(item.sid),
+        .Company => n.company_sids.contains(item.sid),
+        .Interaction => n.interaction_sids.contains(item.sid),
+        .Deal => n.deal_sids.contains(item.sid),
+        .Instrument => n.instrument_sids.contains(item.sid),
+        .Contract => n.contract_sids.contains(item.sid),
+        .Transaction => n.transaction_sids.contains(item.sid),
+        .Note => (n.sid ?? "") == item.sid,
+        .Affiliation | .Segment => false,
+    }
+}
+
+/// What `deal_move` keeps of its note, by the caller's own Person when they have one.
+pub fn note_on_deal(deal_sid: str, title: str, body: str) -> str needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let mine = biz.my_person_sids()?
+    store.set(Note { title: title.clone(), body: body.clone(), author_sid: if mine.len() > 0 { mine[0].clone() } else { "" }, deal_sids: [deal_sid.clone()] })?
+}

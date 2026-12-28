@@ -1,0 +1,16 @@
+/// What the domain `calendar` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace biz.calendar
+
+pub layer CalendarApi.Live: CalendarApi {
+    fn calendar_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("calendar_ping")? }
+    fn calendar_get_ics(calendar_sid: str) -> str fails { rpcbin.Fault } { rpcbin.not_made("calendar_get_ics")? }
+    fn calendar_import_ics(req: CalendarImportIcsReq) -> CalendarImportIcsResult fails { rpcbin.Fault } { rpcbin.not_made("calendar_import_ics")? }
+    fn event_get_in_range(req: EventRangeReq) -> std.Vec<EventOccurrence> fails { rpcbin.Fault } { rpcbin.not_made("event_get_in_range")? }
+    fn event_get_busy(req: EventBusyReq) -> std.Vec<BusySlot> fails { rpcbin.Fault } { rpcbin.not_made("event_get_busy")? }
+    fn event_get_due_reminders(req: EventDueRemindersReq) -> std.Vec<DueReminder> fails { rpcbin.Fault } { rpcbin.not_made("event_get_due_reminders")? }
+    fn event_get_pending_invites(attendee: str) -> std.Vec<Event> fails { rpcbin.Fault } { rpcbin.not_made("event_get_pending_invites")? }
+    fn event_skip_occurrence(req: EventSkipOccurrenceReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_skip_occurrence")? }
+    fn event_add_attendee(req: EventAttendeeAddReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_add_attendee")? }
+    fn event_remove_attendee(req: EventAttendeeReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_remove_attendee")? }
+    fn event_update_attendee_status(req: EventAttendeeStatusReq) -> Event fails { rpcbin.Fault } { rpcbin.not_made("event_update_attendee_status")? }
+}

@@ -1,0 +1,16 @@
+/// What the domain `finance` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace biz.finance
+
+pub layer FinanceApi.Live: FinanceApi {
+    fn finance_ping() -> str fails { rpcbin.Fault } { rpcbin.not_made("finance_ping")? }
+    fn shareholder_list_mine() -> std.Vec<Shareholder> fails { rpcbin.Fault } { rpcbin.not_made("shareholder_list_mine")? }
+    fn shareholder_save(holder: Shareholder) -> Shareholder fails { rpcbin.Fault } { rpcbin.not_made("shareholder_save")? }
+    fn shareholder_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("shareholder_remove")? }
+    fn share_issue(req: ShareIssueReq) -> ShareIssuance fails { rpcbin.Fault } { rpcbin.not_made("share_issue")? }
+    fn share_issuance_list_mine() -> std.Vec<ShareIssuance> fails { rpcbin.Fault } { rpcbin.not_made("share_issuance_list_mine")? }
+    fn invoice_post(req: InvoicePostReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_post")? }
+    fn invoice_payment_record(req: InvoicePaymentReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_payment_record")? }
+    fn invoice_cancel(req: InvoiceCancelReq) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_cancel")? }
+    fn invoice_save(invoice: Invoice) -> Invoice fails { rpcbin.Fault } { rpcbin.not_made("invoice_save")? }
+    fn invoice_remove(sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("invoice_remove")? }
+}

@@ -1,0 +1,93 @@
+/// Exchange rates and totals over currencies: what `deals`, `hub` and `capital` count with.
+namespace biz.capital
+
+/// The base currency, and for each other one its rates, oldest first: `(date, millionths per 1 of the base)`.
+pub struct Fx { pub base: str, priv rates: Map<str, Vec<(i64, i64)>> }
+
+/// With no base currency set, euro is the base.
+pub fn Fx.load() -> Fx needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let base: Option<str> = .None
+    let code_of: Map<str, str> = Map.new()
+    for c in store.all<Currency>()? {
+        let code = std.text.lower(std.text.trim(c.code))
+        if c.base && base is .None { base = .Some(code.clone()) }
+        let _ = code_of.insert((c.sid ?? "").clone(), code)
+    }
+    let rates: Map<str, Vec<(i64, i64)>> = Map.new()
+    for r in store.all<ExchangeRate>()? {
+        if r.rate_micro <= 0 { continue }
+        if code_of.lookup(r.currency_sid) is .Some(code) {
+            let list = rates.lookup(code) ?? []
+            list.push((r.date.secs, r.rate_micro))
+            let _ = rates.insert(code, list)
+        }
+    }
+    let sorted: Map<str, Vec<(i64, i64)>> = Map.new()
+    for code in rates.keys() {
+        let list = rates.lookup(code) ?? []
+        list.sort_by() { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+        let _ = sorted.insert(code.clone(), list)
+    }
+    Fx { base: base ?? "eur", rates: sorted }
+}
+
+pub fn Fx.zero(fx: Fx) -> (str, u64) { (fx.base.clone(), 0) }
+
+/// Millionths of `code` for one of the base: the last rate on or before `date`, else the first there is;
+/// without a date the latest.
+priv fn Fx.rate(fx: Fx, code: str, date: Option<i64>) -> Option<i64> {
+    let c = std.text.lower(std.text.trim(code))
+    if c == fx.base { return .Some(biz.MICRO) }
+    let .Some(list) = fx.rates.lookup(c) else { return .None }
+    if list.len() == 0 { return .None }
+    let .Some(d) = date else { return .Some(list[list.len() - 1].1) }
+    let found = list[0].1
+    for r in list { if r.0 <= d { found = r.1 } }
+    .Some(found)
+}
+
+/// `a * b / c` without overflow in between. None when the answer does not fit in an `i64`.
+pub fn mul_div(a: u64, b: u64, c: u64) -> Option<u64> {
+    let q = std.u64.div_rem_wide(std.u64.mul_wide(a, b), c) catch { std.DivByZero { .. } => return .None, std.Overflow { .. } => return .None }
+    if q.0 > 9223372036854775807 { .None } else { .Some(q.0) }
+}
+
+/// `amount` in the currency `to`; "" is the base. None when there is no rate.
+pub fn Fx.convert(fx: Fx, amount: (str, u64), to: str, date: Option<i64>) -> Option<(str, u64)> {
+    let want = if biz.is_empty(to) { fx.base.clone() } else { std.text.lower(std.text.trim(to)) }
+    if std.text.lower(amount.0) == want { return .Some((want, amount.1)) }
+    let .Some(out_of) = fx.rate(amount.0, date) else { return .None }
+    let .Some(into) = fx.rate(want, date) else { return .None }
+    let .Some(base) = mul_div(amount.1, 1000000, out_of.to_u64()) else { return .None }
+    let .Some(out) = mul_div(base, into.to_u64(), 1000000) else { return .None }
+    .Some((want, out))
+}
+
+pub fn Fx.to_base(fx: Fx, amount: (str, u64)) -> Option<(str, u64)> { fx.convert(amount, "", .None) }
+
+/// Amounts whose currency has no rate, added up per currency: shown beside a total, and not left out.
+pub struct Unconverted { priv by_code: Vec<(str, u64)> = [] }
+
+pub fn Unconverted.none() -> Unconverted { Unconverted {} }
+pub fn Unconverted.push(mut u: Unconverted, amount: (str, u64)) {
+    if amount.1 == 0 { return }
+    let code = std.text.lower(std.text.trim(amount.0))
+    for i in 0..u.by_code.len() { if u.by_code[i].0 == code { u.by_code[i].1 += amount.1; return } }
+    u.by_code.push((code, amount.1))
+}
+pub fn Unconverted.merge(mut u: Unconverted, other: Unconverted) { for a in other.by_code { u.push(a) } }
+pub fn Unconverted.amount_of(u: Unconverted, code: str) -> u64 {
+    for a in u.by_code { if a.0 == code { return a.1 } }
+    0
+}
+/// In the order of the currency codes.
+pub fn Unconverted.list(u: Unconverted) -> Vec<(str, u64)> {
+    let out = u.by_code.clone()
+    out.sort_by() { a, b => std.text.cmp(a.0, b.0) }
+    out
+}
+
+/// Adds `raw` to a total in the base currency, or keeps it apart.
+pub fn Fx.add(fx: Fx, mut total: (str, u64), raw: (str, u64), mut apart: Unconverted) {
+    if fx.to_base(raw) is .Some(a) { total.1 += a.1 } else { apart.push(raw) }
+}

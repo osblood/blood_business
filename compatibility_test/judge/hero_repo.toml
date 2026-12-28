@@ -1,0 +1,124 @@
+name = "hero_business"
+display = "Hero Business"
+description = "Company backend (CRM, finance, HR, commerce, contacts, calendar, notes) and its end-user Dioxus/WASM app."
+status = "ok"
+forge_org = "lhumina_code"
+forge_repo = "hero_business"
+forge_repo_branch = "development"
+
+[[content]]
+name         = "hero_business_docs"
+path         = "docs"
+display      = "hero_business Docs"
+description  = "Collection marker over the hero_business books."
+status       = "ok"
+content_type = "hero_collection"
+dependencies = []
+
+[[content]]
+name         = "hero_business_manual"
+path         = "docs/hero_business_manual"
+display      = "hero_business Manual"
+description  = "Engineering manual for hero_business, rendered by hero_doc_generator."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
+name         = "hero_business_accounting_specs"
+path         = "docs/hero_business_accounting_specs"
+display      = "hero_business Accounting Specification"
+description  = "Functional specification of the accounting domain, written for accountants to review feature coverage."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
+name         = "hero_business_specs"
+path         = "docs/hero_business_specs"
+display      = "hero_business Specification"
+description  = "Functional specification of every domain except accounting: records, rules and access."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
+name         = "hero_business_guide"
+path         = "docs/hero_business_guide"
+display      = "Hero Business Guide"
+description  = "User guide for Hero Business: people, companies, deals, capital, and day-to-day workflows."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
+name         = "hero_business_project_specs"
+path         = "docs/hero_business_project_specs"
+display      = "Hero Business Project Specs"
+description  = "Screen-by-screen functional specification and record coverage for the Hero Business UI."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
+name         = "hero_business_ui_tests"
+path         = "docs/hero_business_ui_tests"
+display      = "Hero Business UI Tests"
+description  = "Browser test cases for each Hero Business screen with run results."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[services]]
+name = "hero_business_ui"
+path = "crates/hero_business_ui"
+display = "Hero Business"
+description = "End-user CRM Dioxus/WASM app over the hero_business backend."
+version = "0.1.0"
+status = "ok"
+prefix = ""
+purpose = ["webui"]
+implementation = "rustcrate"
+sockets = []
+tcp = []
+
+binaries = []
+
+[[services.dioxuswidgets]]
+name        = "ui"
+protocol    = ["dioxus"]
+description = "End-user CRM Dioxus/WASM app for hero_business (served at /hero_business/)."
+
+
+# The backend: the company's CRM, deals, capital, business, finance,
+# accounting, hr, commerce, contacts, calendar, notes, hub and system domains.
+# One rpc.sock carries
+# every domain at /api/<domain>/rpc plus the shared change stream
+# `GET /api/business/events` (sse). Planning lives in hero_planner.
+[[services]]
+name = "hero_business"
+path = "crates/hero_business_server"
+display = "Hero Business Server"
+description = "Hero Business backend — OSIS-backed OpenRPC service generated from oschema. 13 domains: system, hub, crm, deals, capital, business, finance, accounting, hr, calendar, contacts, notes, commerce."
+version = "0.1.0"
+status = "ok"
+prefix = ""
+purpose = ["rpc", "cli"]
+implementation = "rustcrate"
+tcp = []
+dioxuswidgets = []
+
+[[services.sockets]]
+name = "rpc"
+protocol = ["openrpc", "sse"]
+
+
+# Binary RPC protocol beside `rpc.sock`; schemas live in services/hero_business/oschemas/.
+[[services.sockets]]
+name     = "rpc_bin"
+protocol = ["raw"]
+
+[[services.binaries]]
+name = "hero_business"
+server_args = ["--server"]
+description = "RPC backend for hero_business."
