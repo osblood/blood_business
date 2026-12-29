@@ -1,0 +1,388 @@
+/// Everything the service keeps, in memory: each record with its name, and each link from both its ends.
+/// So whatever is on the screen knows what it is part of, and a link can be made from either side.
+namespace business_app
+
+/// One link. `field` is the way to it: `owner_sid`, or `lines.account_sid`.
+pub struct Ref { pub field: str, pub to: str }
+
+pub struct Row {
+    /// `<place in catalog.roots>:<sid>`, which is one record in all of the service.
+    pub key: str
+    pub root: u64
+    pub sid: str
+    pub title: str = ""
+    pub sub: str = ""
+    /// The word that says how it stands, and "" for none.
+    pub state: str = ""
+    /// The day it is about.
+    pub at: i64 = 0
+    pub val: Val
+    pub refs: Vec<Ref> = []
+    /// What a search looks through, in small letters.
+    pub find: str = ""
+}
+
+/// The other end of a link: the record that has the field.
+pub struct Back { pub row: u64, pub field: str }
+
+pub struct Vault {
+    pub rows: Vec<Row> = []
+    priv place: Map<str, u64> = Map.new()
+    priv back: Map<str, Vec<Back>> = Map.new()
+    /// The rows of each kind.
+    pub kinds: Vec<Vec<u64>> = []
+}
+
+pub fn key_of(root: u64, sid: str) -> str { "$root:$sid" }
+
+pub fn root_of_key(key: str) -> u64 { std.num.parse_u64(key.split(":")[0]) ?? 0 }
+
+pub fn sid_of_key(key: str) -> str { let p = key.split(":"); if p.len() > 1 { p[1].clone() } else { "" } }
+
+pub fn Vault.find_row(v: Vault, key: str) -> Option<u64> { v.place.get_cloned(key) }
+
+pub fn Vault.row(v: Vault, key: str) -> Option<Row> { if v.place.get_cloned(key) is .Some(i) { .Some(v.rows[i].clone()) } else { .None } }
+
+pub fn Vault.title(v: Vault, key: str) -> str { if v.place.get_cloned(key) is .Some(i) { v.rows[i].title.clone() } else { "" } }
+
+pub fn Vault.backs(v: Vault, key: str) -> Vec<Back> { v.back.get_cloned(key) ?? [] }
+
+/// The rows of a kind, by its word.
+pub fn Vault.of(v: Vault, c: Catalog, word: str) -> Vec<Row> {
+    let .Some(i) = c.root_word(word) else { return [] }
+    if i >= v.kinds.len() { return [] }
+    [v.rows[k].clone() for k in v.kinds[i]]
+}
+
+/// Whether a field of this name names the record in words of its own.
+priv const NAMES: [str; 8] = ["name", "title", "subject", "display_name", "summary", "number", "label", "description"]
+
+priv fn collect(c: Catalog, object: u64, v: Val, path: str, mut out: Vec<Ref>) {
+    for f in c.objects[object].fields {
+        let x = v.at(f.name)
+        if x.is_nil() { continue }
+        let way = if path == "" { f.name.clone() } else { "$path.${f.name}" }
+        if f.ref != "" {
+            if c.root(f.ref) is .Some(root) {
+                if x is .List { items } { for i in items { if i.as_text() != "" { out.push(Ref { field: way.clone(), to: key_of(root, i.as_text()) }) } } }
+                else if x.as_text() != "" { out.push(Ref { field: way.clone(), to: key_of(root, x.as_text()) }) }
+            }
+            continue
+        }
+        let t = c.types[f.type]
+        if t.kind == .Obj { collect(c, t.object, x, way, mut out) }
+        else if t.kind == .List && c.types[t.of].kind == .Obj { for i in x.items() { collect(c, c.types[t.of].object, i, way, mut out) } }
+    }
+}
+
+/// The record a field names, as its title.
+priv fn Vault.named(v: Vault, c: Catalog, r: Row, field: str, depth: u64) -> str {
+    for x in r.refs { if x.field == field && v.place.get_cloned(x.to) is .Some(i) { return v.compose(c, v.rows[i], depth + 1) } }
+    ""
+}
+
+priv fn joined(parts: Vec<str>, between: str) -> str {
+    let out = ""
+    for p in parts { if p != "" { if out != "" { out.push(between) }; out.push(p) } }
+    out
+}
+
+/// The name of a record. One without a name of its own is called after what it is about.
+priv fn Vault.compose(v: Vault, c: Catalog, r: Row, depth: u64) -> str {
+    if depth > 3 { return "" }
+    let x: view Val = r.val
+    let word = c.roots[r.root].word.clone()
+    let own = match word {
+        "affiliation" => joined([v.named(c, r, "person_sid", depth), v.named(c, r, "company_sid", depth)], " at ")
+        "employee" => v.named(c, r, "person_sid", depth)
+        "payslip" => joined([v.named(c, r, "person_sid", depth), v.named(c, r, "pay_run_sid", depth)], ", ")
+        "pay_run" => "Pay of ${month_name(x.int("period_start"))}"
+        "compensation_change" => joined([v.named(c, r, "employee_sid", depth), money(x.micro("salary"), x.currency("salary"))], " to ")
+        "share_grant" => joined(["${grouped(x.int("quantity"))} ${x.text("kind")}", v.named(c, r, "employee_sid", depth)], " for ")
+        "share_issuance" => joined(["${grouped(x.int("shares"))} shares", v.named(c, r, "shareholder_sid", depth)], " · ")
+        "time_off" => joined([v.named(c, r, "employee_sid", depth), x.text("kind")], ", ")
+        "expense_claim" => joined([if x.text("description") != "" { short(x.text("description"), 60) } else { x.text("category") }, v.named(c, r, "person_sid", depth)], " · ")
+        "transaction" => joined([said_word(x.text("kind")), v.named(c, r, "contract_sid", depth)], " · ")
+        "journal_entry" => if x.text("number") != "" { x.text("number") } else { "Draft: ${if x.text("description") == "" { nice_date(x.int("date")) } else { short(x.text("description"), 50) }}" }
+        "account" => joined([x.text("code"), x.text("name")], " ")
+        "tax_code" => joined([x.text("code"), x.text("name")], " ")
+        "bank_statement" => "Statement ${if x.text("number") == "" { nice_date(x.int("date")) } else { x.text("number") }}"
+        "reconciliation" => joined([v.named(c, r, "partner_sid", depth), money(x.micro("amount"), x.currency("amount"))], ", ")
+        "tax_return" => "${said_word(x.text("kind"))} ${month_name(x.int("period_start"))} to ${month_name(x.int("period_end"))}"
+        "exchange_rate" => joined([v.named(c, r, "currency_sid", depth), nice_date(x.int("date"))], ", ")
+        "currency" => std.text.ascii_upper_str(x.text("code"))
+        "pnl_entry" => joined([if x.text("description") != "" { short(x.text("description"), 50) } else { x.text("category") }, month_name(x.int("month"))], ", ")
+        "revenue_projection" => joined([v.named(c, r, "product_sid", depth), month_name(x.int("month")), said_word(x.text("scenario")).lower()], ", ")
+        "valuation" => joined([nice_date(x.int("date")), short(x.text("basis"), 40)], " · ")
+        "invoice" => if x.text("number") == "" { "Invoice without a number" } else { x.text("number") }
+        "quote" => joined([x.text("number"), x.text("name")], " · ")
+        "commerce_order" => joined([x.text("product_name"), v.named(c, r, "buyer_sid", depth)], " for ")
+        "contact" => joined([x.text("first_name"), x.text("last_name")], " ")
+        "address" => joined([x.text("line1"), x.text("city")], ", ")
+        "service_booking" => joined([v.named(c, r, "service_sid", depth), x.text("customer_email")], " for ")
+        "service_request" => if x.text("description") != "" { short(x.text("description"), 60) } else { v.named(c, r, "service_sid", depth) }
+        "service_availability" => x.text("owner_email")
+        "note" => if x.text("title") != "" { x.text("title") } else { short(x.text("body"), 60) }
+        "external_link" => if x.text("title") != "" { x.text("title") } else { x.text("address") }
+        "support_case" => joined([x.text("number"), x.text("subject")], " · ")
+        _ => ""
+    }
+    if word == "contact" && x.text("display_name") != "" { own = x.text("display_name") }
+    if std.text.trim(own) != "" { return own }
+    for n in NAMES { if x.text(n) != "" { return short(x.text(n), 80) } }
+    "${about(word).one} ${r.sid}"
+}
+
+pub const STATES: Vec<str> = ["status", "state", "stage"]
+
+/// The day a record is about, for lists that go by time.
+priv fn day_of(x: Val) -> i64 {
+    for n in ["date", "at", "start_time", "issue_date", "opened_at", "booking_date", "pay_date", "effective_date", "expected_close", "due_date", "month", "since", "start_date", "from_date", "granted_date", "placed_at", "start"] { if x.int(n) > 0 { return x.int(n) } }
+    std.num.parse_i64(x.text("created_at")) ?? 0
+}
+
+/// Takes the answers of all the lists, in the order of `catalog.roots`.
+pub fn Vault.build(c: Catalog, lists: Vec<Val>) -> Vault {
+    let v = Vault {}
+    for i in 0..c.roots.len() {
+        let here: Vec<u64> = []
+        if i < lists.len() {
+            for x in lists[i].items() {
+                let r = Row { key: key_of(i, x.text("sid")), root: i, sid: x.text("sid"), at: day_of(x), val: x.clone() }
+                for n in STATES { if r.state == "" { r.state = x.text(n) } }
+                collect(c, c.roots[i].object, x, "", mut r.refs)
+                let at = v.rows.len()
+                let _ = v.place.insert(r.key.clone(), at)
+                here.push(at)
+                v.rows.push(r)
+            }
+        }
+        v.kinds.push(here)
+    }
+    for i in 0..v.rows.len() {
+        for r in v.rows[i].refs.clone() {
+            let list = v.back.get_cloned(r.to) ?? []
+            // A field may name the same record twice, as two lines of one invoice do.
+            if !(list.any() { it => it.row == i && it.field == r.field }) { list.push(Back { row: i, field: r.field.clone() }) }
+            let _ = v.back.insert(r.to.clone(), list)
+        }
+    }
+    let titles = [v.compose(c, r, 0) for r in v.rows]
+    for i in 0..v.rows.len() { v.rows[i].title = titles[i].clone() }
+    let subs = [v.sub_of(c, r) for r in v.rows]
+    for i in 0..v.rows.len() {
+        v.rows[i].sub = subs[i].clone()
+        v.rows[i].find = "${v.rows[i].title} ${subs[i]} ${v.rows[i].val.text("email")} ${v.rows[i].val.text("legal_name")} ${v.rows[i].state}".lower()
+    }
+    v
+}
+
+priv fn Vault.sub_of(v: Vault, c: Catalog, r: Row) -> str {
+    let columns = about(c.roots[r.root].word).columns.split(",")
+    let out: Vec<str> = []
+    for n in columns {
+        if out.len() >= 2 { break }
+        if STATES.contains(n) || r.val.at(n) is .Yes { .. } || r.val.at(n) is .Int { .. } && c.field(c.roots[r.root].object, n) is .Some(f) && c.types[f.type].kind == .Int { continue }
+        let text = v.field_text(c, r, n)
+        if text != "" && text != "–" && !r.title.contains(text) { out.push(short(text, 40)) }
+    }
+    joined(out, " · ")
+}
+
+/// A field of a record as people read it.
+pub fn Vault.field_text(v: Vault, c: Catalog, r: Row, name: str) -> str {
+    let .Some(f) = c.field(c.roots[r.root].object, name) else { return "" }
+    v.show(c, f, r.val.at(name))
+}
+
+pub fn Vault.show(v: Vault, c: Catalog, f: Field, x: Val) -> str {
+    if x.is_nil() { return "" }
+    if f.ref != "" && c.root(f.ref) is .Some(root) {
+        if x is .List { items } {
+            let names = [v.title(key_of(root, i.as_text())) for i in items]
+            return if names.len() > 3 { "${joined([names[0].clone(), names[1].clone()], ", ")} and ${names.len() - 2} more" } else { joined(names, ", ") }
+        }
+        let title = v.title(key_of(root, x.as_text()))
+        return if title == "" { x.as_text() } else { title }
+    }
+    v.show_type(c, f.type, f.name, x)
+}
+
+priv fn Vault.show_type(v: Vault, c: Catalog, type: u64, name: str, x: Val) -> str {
+    let t = c.types[type]
+    match t.kind {
+        .Yes => if x is .Yes { on } && on { "Yes" } else { "No" }
+        .Time => if x.as_int() == 0 { "" } else if name == "month" { month_name(x.as_int()) } else { nice_time(x.as_int()) }
+        .Int => match name { "size" => size_text(x.as_int()), "rate_micro" | "rate" => number(x.as_int().to_f64() / 1000000.0), "founded" | "version" => "${x.as_int()}", "probability" | "progress_percentage" => "${x.as_int()}%", _ => grouped(x.as_int()) }
+        .Num => { let n = if x is .Num { x: found } { found } else { 0.0 }; if name.ends_with("pct") || name.ends_with("percentage") || name == "percent" { "${number(n)}%" } else { number(n) } }
+        .Money => money(x.as_micro(), x.as_currency())
+        .Word => said_word(x.as_text())
+        .Obj => if x.is_signed() { money(x.as_micro(), x.as_currency()) } else if x.has("kind") && x.has("sid") && c.root_word(x.text("kind")) is .Some(root) { v.title(key_of(root, x.text("sid"))) } else { v.brief(c, t.object, x) }
+        .List => {
+            let items = x.items()
+            if items.len() == 0 { return "" }
+            if c.types[t.of].kind == .Obj { return "${items.len()} ${if items.len() == 1 { "line" } else { "lines" }}" }
+            joined([v.show_type(c, t.of, name, i) for i in items], ", ")
+        }
+        .Map => if x is .Obj { names, vals } { joined(["${names[i]}: ${v.show_type(c, t.of, "", vals[i])}" for i in 0..names.len()], ", ") } else { "" }
+        // The two times that every record has are text.
+        .Text => if name == "currency" { std.text.ascii_upper_str(x.as_text()) } else if (name == "created_at" || name == "updated_at") && whole_of(x.as_text()) is .Some(n) { nice_time(n) } else { x.as_text() }
+        _ => x.as_text()
+    }
+}
+
+/// An object on one line: its first fields that say something.
+pub fn Vault.brief(v: Vault, c: Catalog, object: u64, x: Val) -> str {
+    let out: Vec<str> = []
+    for i in c.objects[object].order {
+        let f = c.objects[object].fields[i]
+        if out.len() >= 3 || x.at(f.name).is_blank() || x.at(f.name) is .Yes { .. } { continue }
+        let text = v.show(c, f, x.at(f.name))
+        if text != "" { out.push(short(text, 40)) }
+    }
+    joined(out, " · ")
+}
+
+pub fn size_text(n: i64) -> str { if n >= 1048576 { "${n / 1048576} MB" } else if n >= 1024 { "${n / 1024} kB" } else { "$n bytes" } }
+
+/// By the value of a field, and not by its text: amounts, days and numbers in their own order.
+pub fn Vault.sorted(v: Vault, c: Catalog, move list: Vec<u64>, field: str, down: bool) -> Vec<u64> {
+    let texts: Map<u64, str> = Map.new()
+    let sizes: Map<u64, f64> = Map.new()
+    for i in list {
+        let x = v.rows[i].val.at(field)
+        let size = match x { .Money { micro, .. } => micro.to_f64(), .Int { n } => n.to_f64(), .Num { x } => x, .Yes { on } => if on { 1.0 } else { 0.0 }, .Obj { .. } => x.as_micro().to_f64(), _ => 0.0 }
+        let _ = sizes.insert(i, size)
+        let _ = texts.insert(i, if field == "" { v.rows[i].title.lower() } else { v.field_text(c, v.rows[i], field).lower() })
+    }
+    let numbers = false
+    for i in list { let x = v.rows[i].val.at(field); if x is .Money { .. } || x is .Int { .. } || x is .Num { .. } || x is .Yes { .. } || x.is_signed() { numbers = true } }
+    list.sort_by() { a, b =>
+        let (x, y) = if down { (b, a) } else { (a, b) }
+        if numbers {
+            let (m, n) = (sizes.get_cloned(x) ?? 0.0, sizes.get_cloned(y) ?? 0.0)
+            if m < n { .Less } else if m > n { .Greater } else { .Equal }
+        } else { std.text.cmp(texts.get_cloned(x) ?? "", texts.get_cloned(y) ?? "") }
+    }
+    list
+}
+
+// ---- links
+
+/// One way in which two records can be linked.
+pub struct Way {
+    /// The record that gets the link in one of its fields. "": a new record of `root` that names both.
+    pub at: str
+    pub field: str
+    pub to: str
+    /// The kind of the record, or of the new one between them.
+    pub root: u64
+    pub other_field: str = ""
+    pub label: str
+    /// It is filled with something else now, which this replaces.
+    pub now: str = ""
+}
+
+/// The fields of a kind that name a record of another kind, and are its own: not those of its lines.
+pub fn link_fields(c: Catalog, root: u64, to: u64) -> Vec<Field> {
+    let name = "${c.roots[to].domain}/${c.roots[to].name}"
+    [f.clone() for f in c.objects[c.roots[root].object].fields if f.ref == name && !f.name.starts_with("converted_") && f.name != "reversal_of" && f.name != "reversed_by"]
+}
+
+/// Every way to link one record with another, from both ends, and through a record between them.
+pub fn Vault.ways(v: Vault, c: Catalog, from: str, to: str) -> Vec<Way> {
+    let out: Vec<Way> = []
+    let ends = [(from.clone(), to.clone()), (to.clone(), from.clone())]
+    for (one, other) in ends {
+        let (a, b) = (root_of_key(one), root_of_key(other))
+        if ways(c.roots[a].word).change == "" { continue }
+        let .Some(row) = v.row(one) else { continue }
+        for f in link_fields(c, a, b) {
+            if (row.refs.any() { it => it.field == f.name && it.to == other }) { continue }
+            let had = if c.types[f.type].kind == .List { "" } else { v.show(c, f, row.val.at(f.name)) }
+            out.push(Way { at: one.clone(), field: f.name.clone(), to: other.clone(), root: a, label: "${v.title(other)} as ${spoken(f.name).lower()} of ${row.title}", now: had })
+        }
+        if a == b { break }
+    }
+    let (a, b) = (root_of_key(from), root_of_key(to))
+    for i in 0..c.roots.len() {
+        // What stands between two others: a position is a person at a company.
+        if a == b || i == a || i == b || ways(c.roots[i].word).make != "${c.roots[i].word}_set" { continue }
+        let (x, y) = (link_fields(c, i, a), link_fields(c, i, b))
+        if x.len() == 0 || y.len() == 0 { continue }
+        let p = [f.clone() for f in x if f.required]
+        let q = [f.clone() for f in y if f.required]
+        let (f, g) = (if p.len() > 0 { p[0].clone() } else { x[0].clone() }, if q.len() > 0 { q[0].clone() } else { y[0].clone() })
+        let w = Way { at: "", field: f.name, other_field: g.name, to: to.clone(), root: i, label: "New ${about(c.roots[i].word).one.lower()} between the two" }
+        // One that is nothing without both of them comes first.
+        if p.len() > 0 && q.len() > 0 { out = put_first(w, out) } else { out.push(w) }
+    }
+    out
+}
+
+priv fn put_first(w: Way, list: Vec<Way>) -> Vec<Way> { let out = [w.clone()]; for x in list { out.push(x.clone()) }; out }
+
+/// The kinds that a record can be linked with, from either end.
+pub fn linkable(c: Catalog, root: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..c.roots.len() {
+        let here = ways(c.roots[root].word).change != "" && link_fields(c, root, i).len() > 0
+        let there = ways(c.roots[i].word).change != "" && link_fields(c, i, root).len() > 0
+        if here || there { out.push(i) }
+    }
+    out
+}
+
+/// A record with a link in one of its fields: added to a list, or in place of what was there.
+pub fn linked_val(c: Catalog, root: u64, val: Val, field: str, sid: str) -> Val {
+    let .Some(f) = c.field(c.roots[root].object, field) else { return val.clone() }
+    if c.types[f.type].kind != .List { return val.clone().with(field, text_val(sid)) }
+    let items = val.list(field)
+    if !(items.any() { it => it.as_text() == sid }) { items.push(text_val(sid)) }
+    val.clone().with(field, .List { items })
+}
+
+pub fn unlinked_val(c: Catalog, root: u64, val: Val, field: str, sid: str) -> Val {
+    let .Some(f) = c.field(c.roots[root].object, field) else { return val.clone() }
+    if c.types[f.type].kind != .List { return val.clone().with(field, text_val("")) }
+    val.clone().with(field, .List { items: [x.clone() for x in val.list(field) if x.as_text() != sid] })
+}
+
+/// A group of records that are linked with one in the same way.
+pub struct Group {
+    pub root: u64
+    pub field: str
+    /// The link stands in the record itself, and not in the others.
+    pub out: bool
+    pub rows: Vec<u64> = []
+}
+
+/// All that a record is linked with: first what it names itself, then what names it, kind by kind.
+pub fn Vault.groups(v: Vault, key: str) -> Vec<Group> {
+    let out: Vec<Group> = []
+    let .Some(at) = v.find_row(key) else { return out }
+    for r in v.rows[at].refs { if v.find_row(r.to) is .Some(i) { join(mut out, Group { root: v.rows[i].root, field: r.field.clone(), out: true }, i) } }
+    let first = out.len()
+    for b in v.backs(key) { join(mut out, Group { root: v.rows[b.row].root, field: b.field.clone(), out: false }, b.row) }
+    for g in mut out { let rows = g.rows.clone(); if !g.out { rows.sort_by() { a, b => if v.rows[a].at > v.rows[b].at { .Less } else if v.rows[a].at < v.rows[b].at { .Greater } else { .Equal } } }; g.rows = rows }
+    let _ = first
+    out
+}
+
+priv fn join(mut all: Vec<Group>, move g: Group, row: u64) {
+    for i in 0..all.len() { if all[i].root == g.root && all[i].field == g.field && all[i].out == g.out { if !all[i].rows.contains(row) { all[i].rows.push(row) }; return } }
+    g.rows.push(row)
+    all.push(g)
+}
+
+/// The records next to one, each once, with how many links there are to it.
+pub fn Vault.neighbors(v: Vault, key: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for g in v.groups(key) { for i in g.rows { if v.rows[i].key != key && !out.contains(i) { out.push(i) } } }
+    out
+}
+
+pub fn Vault.are_linked(v: Vault, a: u64, b: u64) -> bool {
+    let (x, y) = (v.rows[a].key.clone(), v.rows[b].key.clone())
+    v.rows[a].refs.any() { it => it.to == y } || v.rows[b].refs.any() { it => it.to == x }
+}

@@ -1,0 +1,372 @@
+/// The contract of a service, read from what the service says of itself: its types, its methods and its
+/// kinds of records. The id of a method follows from these, so nothing here is written by hand.
+namespace business_app
+
+@derive(Copy, Eq, Show) pub enum Kind { Text, Yes, Int, Num, Money, Time, Unit, Word, List, Map, Obj, OneOf }
+
+pub struct Type {
+    pub kind: Kind
+    /// How a plain type is written in the shape.
+    pub shape: str = ""
+    pub signed: bool = false
+    /// What a list or a map holds.
+    pub of: u64 = 0
+    /// Its object, for `Obj`.
+    pub object: u64 = 0
+    pub words: Vec<str> = []
+}
+
+pub struct Field {
+    pub name: str
+    pub type: u64
+    pub optional: bool = false
+    pub required: bool = false
+    pub note: str = ""
+    /// The kind of record this names: `crm/Company`. "": no other record.
+    pub ref: str = ""
+    pub start: Val = .Nil
+}
+
+pub struct Object {
+    pub domain: str
+    /// "": it stands where it is used, and is never the same as another.
+    pub name: str
+    /// In the order of their names, as they travel.
+    pub fields: Vec<Field> = []
+    /// The same in the order somebody wrote them, for people.
+    pub order: Vec<u64> = []
+}
+
+pub struct Method {
+    pub domain: str
+    pub name: str
+    pub id: Vec<u8>
+    /// "": it takes nothing.
+    pub param: str = ""
+    pub takes: u64 = 0
+    pub optional: bool = false
+    pub gives: u64 = 0
+    pub reads: bool = false
+    pub stream: bool = false
+    /// `get`, `set`, `list` ...; "": it is not one of those every kind has.
+    pub crud: str = ""
+    pub note: str = ""
+}
+
+/// A kind of record that the service keeps.
+pub struct Root {
+    pub domain: str
+    /// `support_case` and `SupportCase`.
+    pub word: str
+    pub name: str
+    pub object: u64
+    pub list: u64
+}
+
+pub struct Catalog {
+    pub service: str
+    pub types: Vec<Type> = []
+    pub objects: Vec<Object> = []
+    pub methods: Vec<Method> = []
+    pub roots: Vec<Root> = []
+    priv named: Map<str, u64> = Map.new()
+    priv by_name: Map<str, u64> = Map.new()
+    priv root_of: Map<str, u64> = Map.new()
+}
+
+priv fn said(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) && x.as_str() is .Some(s) { s } else { "" } }
+
+priv fn flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) && x.as_bool() is .Some(b) { b } else { false } }
+
+priv fn words_of(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.get_view(key) is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(x) && x.as_str() is .Some(s) { out.push(s) } } }
+    out
+}
+
+priv fn last_part(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
+
+priv fn Catalog.add(mut c: Catalog, move t: Type) -> u64 { c.types.push(t); c.types.len() - 1 }
+
+priv fn Catalog.plain(mut c: Catalog, kind: Kind, shape: str, signed: bool) -> u64 {
+    let key = "=$shape"
+    if c.named.get_cloned(key) is .Some(i) { return i }
+    let i = c.add(Type { kind, shape: shape.clone(), signed })
+    let _ = c.named.insert(key, i)
+    i
+}
+
+priv fn Catalog.whole(mut c: Catalog, s: std.json.Value) -> u64 {
+    if said(s, "format") == "otime" { return c.plain(.Time, "time", true) }
+    let low: Option<i64> = if s.get_view("minimum") is .Some(x) { x.as_i64() } else { .None }
+    let high: Option<i64> = if s.get_view("maximum") is .Some(x) { x.as_i64() } else { .None }
+    match (low, high) {
+        (.Some(a), .Some(b)) => if a >= 0 { c.plain(.Int, "u$b", false) } else { c.plain(.Int, "i$a..$b", true) }
+        (.Some(_), .None) => c.plain(.Int, "u18446744073709551615", false)
+        _ => c.plain(.Int, "i-9223372036854775808..9223372036854775807", true)
+    }
+}
+
+/// The type of a schema. `doc` is the whole document of the domain: names are looked up in it.
+priv fn Catalog.type_of(mut c: Catalog, domain: str, s: std.json.Value, doc: std.json.Value) -> u64 {
+    let ref = said(s, "$$ref")
+    if ref != "" {
+        let name = last_part(ref)
+        let key = "$domain/$name"
+        if c.named.get_cloned(key) is .Some(i) { return i }
+        let .Some(comps) = doc.get_view("components") else { return c.plain(.Text, "str", false) }
+        let .Some(all) = comps.get_view("schemas") else { return c.plain(.Text, "str", false) }
+        let .Some(inner) = all.get_view(name) else { return c.plain(.Text, "str", false) }
+        if inner.get_view("properties") is .None { let i = c.type_of(domain, inner, doc); let _ = c.named.insert(key, i); return i }
+        let object = c.objects.len()
+        c.objects.push(Object { domain: domain.clone(), name })
+        let i = c.add(Type { kind: .Obj, object })
+        let _ = c.named.insert(key, i)
+        let fields = c.fields_of(domain, inner, doc)
+        c.objects[object].fields = fields
+        return i
+    }
+    let words = words_of(s, "enum")
+    if words.len() > 0 { return c.add(Type { kind: .Word, words }) }
+    if s.get_view("properties") is .Some(_) {
+        let fields = c.fields_of(domain, s, doc)
+        c.objects.push(Object { domain: domain.clone(), name: "", fields })
+        return c.add(Type { kind: .Obj, object: c.objects.len() - 1 })
+    }
+    if s.get_view("type") is .Some(t) && t.is_array() { return c.plain(.OneOf, "oneof(str,[str],)", false) }
+    match said(s, "type") {
+        "boolean" => c.plain(.Yes, "bool", false)
+        "number" => c.plain(.Num, "f64", true)
+        "integer" => c.whole(s)
+        "null" => c.plain(.Unit, "unit", false)
+        "array" => {
+            if s.get_view("prefixItems") is .Some(_) { return c.plain(.Money, "(str,u18446744073709551615,)", false) }
+            let of = if s.get_view("items") is .Some(x) { c.type_of(domain, x, doc) } else { c.plain(.Text, "str", false) }
+            c.add(Type { kind: .List, of })
+        }
+        "object" => {
+            let of = if s.get_view("additionalProperties") is .Some(x) && x.is_object() { c.type_of(domain, x, doc) } else { c.plain(.Text, "str", false) }
+            c.add(Type { kind: .Map, of })
+        }
+        _ => c.plain(.Text, "str", false)
+    }
+}
+
+priv fn start_of(v: std.json.Value) -> Val {
+    if v.as_bool() is .Some(on) { return .Yes { on } }
+    if v.as_str() is .Some(text) { return .Text { text } }
+    if v.as_i64() is .Some(n) { return .Int { n } }
+    if v.as_f64() is .Some(x) { return .Num { x } }
+    if v.is_array() && v.len() == 2 && v.at_view(0) is .Some(a) && v.at_view(1) is .Some(b) && a.as_str() is .Some(currency) && b.as_i64() is .Some(micro) { return .Money { currency, micro } }
+    .Nil
+}
+
+priv fn Catalog.fields_of(mut c: Catalog, domain: str, s: std.json.Value, doc: std.json.Value) -> Vec<Field> {
+    let out: Vec<Field> = []
+    let must = words_of(s, "required")
+    let .Some(props) = s.get_view("properties") else { return out }
+    if props is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let name = keys.get(i).clone()
+            let p: view std.json.Value = values.get(i)
+            let required = must.contains(name)
+            let start: Val = if p.get_view("default") is .Some(d) { start_of(d) } else { .Nil }
+            let ref = ref_of(domain, p)
+            if ref == "" && p.get_view("items") is .Some(x) { ref = ref_of(domain, x) }
+            let optional = !required && p.get_view("default") is .None
+            out.push(Field { name, type: c.type_of(domain, p, doc), optional, required, note: said(p, "description"), ref, start })
+        }
+    }
+    out.sort_by() { a, b => std.text.cmp(a.name, b.name) }
+    out
+}
+
+priv fn ref_of(domain: str, p: std.json.Value) -> str {
+    let to = said(p, "x-ref")
+    if to == "" { return "" }
+    let at = said(p, "x-ref-domain")
+    "${if at == "" { domain.clone() } else { at }}/$to"
+}
+
+/// The shape of a type, which the id of a method is a hash of. `met`: the objects before it.
+priv fn Catalog.shape(c: Catalog, i: u64, mut met: Vec<str>, mut out: str) {
+    let t = c.types[i]
+    match t.kind {
+        .Word => {
+            out.push("enum[")
+            for k in 0..t.words.len() { out.push("${if k > 0 { ", " } else { "" }}\"${t.words[k]}\"") }
+            out.push("]")
+        }
+        .List => { out.push("["); c.shape(t.of, mut met, mut out); out.push("]") }
+        .Map => { out.push("map{"); c.shape(t.of, mut met, mut out); out.push("}") }
+        .Obj => {
+            let o = c.objects[t.object]
+            if o.name != "" { for k in 0..met.len() { if met[k] == o.name { out.push("#$k"); return } } }
+            out.push("#${met.len()}{")
+            met.push(o.name.clone())
+            for f in o.fields {
+                out.push("\"${f.name}\"${if f.optional { "?" } else { "" }}:")
+                c.shape(f.type, mut met, mut out)
+                out.push(",")
+            }
+            out.push("}")
+        }
+        _ => out.push(t.shape)
+    }
+}
+
+pub fn Catalog.shape_text(c: Catalog, i: u64) -> str {
+    let (met, out): (Vec<str>, str) = ([], "")
+    c.shape(i, mut met, mut out)
+    out
+}
+
+/// The declared errors as they are in the id: from the lowest code up.
+priv fn Catalog.errors_of(mut c: Catalog, domain: str, m: std.json.Value, doc: std.json.Value) -> str {
+    let all: Vec<(i64, str)> = []
+    if m.get_view("errors") is .Some(list) {
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(e) && e.get_view("code") is .Some(code) && code.as_i64() is .Some(n) && e.get_view("data") is .Some(data) {
+                let t = c.type_of(domain, data, doc)
+                all.push((n, c.shape_text(t)))
+            }
+        }
+    }
+    all.sort_by() { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let out = ""
+    for (n, text) in all { out.push("error $n $text\n") }
+    out
+}
+
+priv fn Catalog.method_of(mut c: Catalog, domain: str, m: std.json.Value, doc: std.json.Value) {
+    let name = said(m, "name")
+    let one = Method { domain: domain.clone(), name: name.clone(), id: [], crud: said(m, "x-crud-kind"), note: said(m, "description"), stream: m.get_view("x-sse") is .Some(_) }
+    one.reads = flag(m, "x-readonly") || one.crud != "" && one.crud != "set" && one.crud != "delete"
+    let params = "#0{}"
+    if m.get_view("params") is .Some(list) && list.at_view(0) is .Some(p) && p.get_view("schema") is .Some(s) {
+        one.param = said(p, "name")
+        one.optional = !flag(p, "required")
+        one.takes = c.type_of(domain, s, doc)
+        let (met, inner): (Vec<str>, str) = (["params of a method"], "")
+        c.shape(one.takes, mut met, mut inner)
+        params = "#0{\"${one.param}\"${if one.optional { "?" } else { "" }}:$inner,}"
+    }
+    one.gives = if m.get_view("result") is .Some(r) && r.get_view("schema") is .Some(s) { c.type_of(domain, s, doc) } else { c.plain(.Unit, "unit", false) }
+    let errors = c.errors_of(domain, m, doc)
+    one.id = rpcbin.method_id("${c.service}/$domain/$name", params, c.shape_text(one.gives), errors)
+    let at = c.methods.len()
+    let _ = c.by_name.insert("$domain/$name", at)
+    if one.crud == "get" && c.types[one.gives].kind == .Obj {
+        let word = name[0..name.len() - 4].clone()
+        let object = c.types[one.gives].object
+        let _ = c.root_of.insert("$domain/${c.objects[object].name}", c.roots.len())
+        c.roots.push(Root { domain: domain.clone(), word, name: c.objects[object].name.clone(), object, list: 0 })
+    }
+    c.methods.push(one)
+}
+
+/// Reads the answer to META: a JSON object of each domain to its OpenRPC document. `files` are the schemas
+/// as they were written, for the order of the fields.
+pub fn Catalog.read(service: str, api: str, files: Vec<(str, str)>) -> Catalog fails { rpcbin.Fault } {
+    let c = Catalog { service: service.clone() }
+    let all = std.json.Value.parse(api) catch { _ => fail refuse("$service gives no contract that can be read") }
+    if all is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let domain = keys.get(i).clone()
+            let doc: view std.json.Value = values.get(i)
+            if doc.get_view("methods") is .Some(list) { for k in 0..list.len() { if list.at_view(k) is .Some(m) { c.method_of(domain, m, doc) } } }
+        }
+    }
+    for r in mut c.roots { if c.by_name.get_cloned("${r.domain}/${r.word}_list_full") is .Some(i) { r.list = i } }
+    c.arrange(files)
+    c.guess_refs()
+    c
+}
+
+pub fn refuse(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: 0, text: text.clone() } }
+
+/// The order in which people wrote the fields, from the schemas themselves.
+priv fn Catalog.arrange(mut c: Catalog, files: Vec<(str, str)>) {
+    let orders: Map<str, Vec<str>> = Map.new()
+    for (path, text) in files {
+        if !path.ends_with(".oschema") { continue }
+        let parts = path.split("/")
+        if parts.len() < 2 { continue }
+        let domain = parts[parts.len() - 2].clone()
+        let (open, names): (str, Vec<str>) = ("", [])
+        for raw in text.split("\n") {
+            if open == "" {
+                let cut = raw.split(" = {")
+                if cut.len() == 2 && raw.starts_with(cut[0]) && std.text.trim(cut[1]) == "" { open = cut[0].clone(); names = [] }
+                continue
+            }
+            if raw.starts_with("}") { let _ = orders.insert("$domain/$open", names.clone()); open = ""; continue }
+            let line = std.text.trim(raw)
+            if line == "" || line.starts_with("#") { continue }
+            let name = line.split(":")[0].replace("?", "")
+            names.push(std.text.trim(name))
+        }
+    }
+    for o in mut c.objects {
+        let out: Vec<u64> = []
+        // A type of another domain has the same name there.
+        let names = orders.get_cloned("${o.domain}/${o.name}") ?? []
+        for n in names { for i in 0..o.fields.len() { if o.fields[i].name == n { out.push(i) } } }
+        for i in 0..o.fields.len() { if !out.contains(i) { out.push(i) } }
+        o.order = out
+    }
+}
+
+/// `account_sid` of a line names an account, though the schema does not say so. What can be known from
+/// the name is added, so that a line, a request and a result lead to what they are about as well.
+priv fn Catalog.guess_refs(mut c: Catalog) {
+    for i in 0..c.objects.len() {
+        for k in 0..c.objects[i].fields.len() {
+            if c.objects[i].fields[k].ref != "" { continue }
+            let kind = c.types[c.objects[i].fields[k].type].kind
+            let name = c.objects[i].fields[k].name.clone()
+            let own = c.objects[i].domain.clone()
+            let many = name.ends_with("_sids") && kind == .List
+            if !many && !(name.ends_with("_sid") && kind == .Text) { continue }
+            let word = name[0..name.len() - (if many { 5 } else { 4 })].clone()
+            c.objects[i].fields[k].ref = c.kind_named(own, word)
+        }
+    }
+}
+
+/// The kind that a word means, looked for in its own domain first: `crm/Person` for `person`.
+pub fn Catalog.kind_named(c: Catalog, domain: str, word: str) -> str {
+    let plain = match word {
+        "entry" | "journal_entry" | "payment_entry" | "settlement_entry" => "journal_entry"
+        "service" => "prof_service"
+        "receipt" | "document" => "attachment"
+        "keep" | "drop" | "invited_by" | "logged_by" | "owner" | "buyer" | "by" => "person"
+        "member" => "contact"
+        "payroll_book" => "book"
+        "match" => "reconciliation"
+        _ => word
+    }
+    let best = ""
+    for r in c.roots { if r.word == plain { if r.domain == domain { return "${r.domain}/${r.name}" }; if best == "" { best = "${r.domain}/${r.name}" } } }
+    best
+}
+
+pub fn Catalog.method(c: Catalog, domain: str, name: str) -> Option<u64> { c.by_name.get_cloned("$domain/$name") }
+
+/// The place of a kind in `roots`: `crm/Company`.
+pub fn Catalog.root(c: Catalog, ref: str) -> Option<u64> { c.root_of.get_cloned(ref) }
+
+pub fn Catalog.root_word(c: Catalog, word: str) -> Option<u64> {
+    for i in 0..c.roots.len() { if c.roots[i].word == word { return .Some(i) } }
+    .None
+}
+
+pub fn Catalog.object_of(c: Catalog, type: u64) -> Option<u64> { if c.types[type].kind == .Obj { .Some(c.types[type].object) } else { .None } }
+
+pub fn Catalog.field(c: Catalog, object: u64, name: str) -> Option<Field> {
+    for f in c.objects[object].fields { if f.name == name { return .Some(f.clone()) } }
+    .None
+}
+
+/// Whether the service has exactly these methods.
+pub fn Catalog.fits(c: Catalog, info: rpcbin.ServiceInfo) -> bool { rpcbin.fingerprint([m.id.clone() for m in c.methods]) == info.methods.bytes }

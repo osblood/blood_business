@@ -1,0 +1,142 @@
+/// How names, days and amounts are said.
+namespace business_app
+
+/// `expected_close` and `owner_sid` as people read them: `Expected close`, `Owner`.
+pub fn spoken(name: str) -> str {
+    let plain = match name {
+        "vat_number" => return "VAT number", "iban" => return "IBAN", "bic" => return "BIC", "sku" => return "SKU", "fte" => return "FTE"
+        "url" => return "URL", "rrule" => return "Repeats (RRULE)", "is_1099" => return "Files a 1099", "at" => return "When", "mime" => return "Type"
+        "to" => return "Until", "pnl_entry" => return "Plan line", "sid" => return "Record", "about" => return "About", "ref" => return "Reference"
+        _ => name
+    }
+    let cut = if plain.ends_with("_sids") { plain[0..plain.len() - 5].clone() } else if plain.ends_with("_sid") { plain[0..plain.len() - 4].clone() } else { plain.clone() }
+    if plain.ends_with("_sids") { cut = if cut == "person" { "people" } else if cut.ends_with("y") { "${cut[0..cut.len() - 1]}ies" } else if cut.ends_with("s") { "${cut}es" } else { "${cut}s" } }
+    capital(cut.replace("_", " ").replace(" pct", " %"))
+}
+
+/// The first letter large.
+pub fn capital(text: str) -> str { if text.len() == 0 || text.byte(0) >= 128 { text.clone() } else { "${std.text.ascii_upper_str(text[0..1].clone())}${text[1..text.len()]}" } }
+
+/// A word of a list of words: `partially_paid` is `Partially paid`.
+pub fn said_word(word: str) -> str {
+    match word { "safe" => "SAFE", "vat" => "VAT", "ifrs" => "IFRS", "rsu" => "RSU", "url" => "Web page", "onleave" => "On leave", "fulltime" => "Full-time", "parttime" => "Part-time", "be_gaap" => "Belgian GAAP", "us_gaap" => "US GAAP", "be_pcmn" => "Belgian (PCMN)", "camt053" => "CAMT.053", "series_a" => "Series A", "series_b" => "Series B", "series_c" => "Series C", _ => capital(word.replace("_", " ")) }
+}
+
+/// Whether a state is good news, bad news or neither.
+pub fn word_color(word: str) -> hero.core.Color {
+    match word {
+        "active" | "paid" | "won" | "approved" | "accepted" | "posted" | "signed" | "resolved" | "completed" | "confirmed" | "hired" | "filled" | "reconciled" | "converted" | "repaid" | "reimbursed" | "ours" | "customer" | "published" => .Success
+        "overdue" | "lost" | "cancelled" | "rejected" | "refused" | "terminated" | "failed" | "disputed" | "written_off" | "urgent" | "unqualified" | "expired" => .Danger
+        "partially_paid" | "pending" | "submitted" | "waiting" | "out_for_signature" | "negotiation" | "closing" | "offer" | "requested" | "high" | "hot" | "paused" | "onleave" | "diligence" => .Warning
+        "sent" | "open" | "new" | "in_progress" | "proposal" | "qualified" | "contacted" | "interview" | "screening" | "warm" | "filed" | "prospect" => .Accent
+        _ => .Default
+    }
+}
+
+pub fn date_of(secs: i64) -> std.time.Date {
+    let days = secs / DAY - (if secs % DAY < 0 { 1 } else { 0 })
+    std.time.civil_from_days(std.num.clamp(days, -700000, 2900000))
+}
+
+/// `3 Dec 2026`
+pub fn nice_date(secs: i64) -> str { let d = date_of(secs); "${d.day.to_u64()} ${std.time.month_short(d.month)} ${d.year}" }
+
+pub fn month_name(secs: i64) -> str { let d = date_of(secs); "${std.time.month_long(d.month)} ${d.year}" }
+
+pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// `14:30`, in UTC as the service counts.
+pub fn clock(secs: i64) -> str { let s = secs % DAY; "${two(s / 3600)}:${two(s / 60 % 60)}" }
+
+/// A day, with the time when it is not midnight.
+pub fn nice_time(secs: i64) -> str { if secs % DAY == 0 { nice_date(secs) } else { "${nice_date(secs)}, ${clock(secs)}" } }
+
+/// `Today`, `In 3 days`, `2 days ago`, or the date when that is far away.
+pub fn near(secs: i64, now: i64) -> str {
+    let days = secs / DAY - now / DAY
+    if days == 0 { "Today" } else if days == 1 { "Tomorrow" } else if days == -1 { "Yesterday" }
+    else if days < 0 && days > -30 { "${0 - days} days ago" } else if days > 0 && days < 30 { "In $days days" } else { nice_date(secs) }
+}
+
+/// The first second of the month of `secs`, or of the month `later` months after it.
+pub fn month_start(secs: i64, later: i64) -> i64 {
+    let d = date_of(secs)
+    let first = std.time.days_from_civil(d) - (d.day.to_i64() - 1)
+    std.time.days_from_civil(std.time.add_months(std.time.civil_from_days(first), later)) * DAY
+}
+
+/// `1,234,567`
+pub fn grouped(n: i64) -> str {
+    let digits = "${if n < 0 { 0 - n } else { n }}"
+    let out = if n < 0 { "-" } else { "" }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// `€1,204.50`. Cents only when there are some.
+pub fn money(micro: i64, currency: str) -> str {
+    let cents = ((if micro < 0 { 0 - micro } else { micro }) + 5000) / 10000
+    let sign = match currency { "eur" => "€", "usd" => "$$", "gbp" => "£", "" => "", _ => "${std.text.ascii_upper_str(currency)} " }
+    let rest = cents % 100
+    "${if micro < 0 && cents > 0 { "-" } else { "" }}$sign${grouped(cents / 100)}${if rest > 0 { ".${two(rest)}" } else { "" }}"
+}
+
+/// `€1.2M`, for where there is little room.
+pub fn brief_money(micro: i64, currency: str) -> str {
+    let whole = micro / MICRO
+    let size = if whole < 0 { 0 - whole } else { whole }
+    let sign = match currency { "eur" => "€", "usd" => "$$", "gbp" => "£", "" => "", _ => "${std.text.ascii_upper_str(currency)} " }
+    let below = if whole < 0 { "-" } else { "" }
+    if size >= 10000000 { "$below$sign${size / 1000000}M" } else if size >= 1000000 { "$below$sign${size / 1000000}.${size / 100000 % 10}M" }
+    else if size >= 10000 { "$below$sign${size / 1000}k" } else { "$below$sign${grouped(size)}" }
+}
+
+/// `12` or `12.5`, at most four places.
+pub fn number(x: f64) -> str {
+    if !x.is_finite() || x > 9.0e14 || x < -9.0e14 { return "–" }
+    let n = std.f64.floor((if x < 0.0 { 0.0 - x } else { x }) * 10000.0 + 0.5).to_i64()
+    let rest = "${10000 + n % 10000}"[1..5].clone()
+    while rest.ends_with("0") { rest = rest[0..rest.len() - 1].clone() }
+    "${if x < 0.0 && n > 0 { "-" } else { "" }}${grouped(n / 10000)}${if rest == "" { "" } else { ".$rest" }}"
+}
+
+/// A whole number, when it is one.
+pub fn whole_of(text: str) -> Option<i64> { let n: Option<i64> = try std.num.parse_i64(text); n }
+
+/// What somebody typed as an amount, in micro-units: `1,204.50`.
+pub fn typed_micro(text: str) -> Option<i64> {
+    let plain = std.text.trim(text).replace(",", "").replace(" ", "").replace("_", "")
+    if plain == "" { return .Some(0) }
+    let parts = plain.split(".")
+    if parts.len() > 2 { return .None }
+    let part = if parts.len() == 2 { parts[1].clone() } else { "" }
+    if part.len() > 6 || parts[0].starts_with("-") || parts[0].len() > 12 { return .None }
+    while part.len() < 6 { part.push("0") }
+    let whole = if parts[0] == "" { "0" } else { parts[0].clone() }
+    match (whole_of(whole), whole_of(part)) { (.Some(a), .Some(b)) => .Some(a * MICRO + b), _ => .None }
+}
+
+/// An amount as it stands in a field: `1204.5`.
+pub fn plain_micro(micro: i64) -> str {
+    let rest = "${MICRO + micro % MICRO}"[1..7].clone()
+    while rest.ends_with("0") { rest = rest[0..rest.len() - 1].clone() }
+    "${micro / MICRO}${if rest == "" { "" } else { ".$rest" }}"
+}
+
+/// At most `n` signs, on one line.
+pub fn short(text: str, n: u64) -> str {
+    let out = ""
+    let k: u64 = 0
+    for c in text.chars() {
+        if k >= n { out.push("…"); return out }
+        out.push_char(c)
+        k += 1
+    }
+    out.replace("\n", " ")
+}
+
+/// `an invoice`, `a company`.
+pub fn with_a(name: str) -> str { if name.len() > 0 && "aeio".contains(name[0..1]) { "an $name" } else { "a $name" } }

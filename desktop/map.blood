@@ -1,0 +1,118 @@
+/// The map: one record in the middle, all it is linked with around it, and how those are linked with each other.
+namespace business_app
+
+priv const NODE_W: f32 = 196.0
+priv const NODE_H: f32 = 42.0
+priv const MIDDLE_W: f32 = 230.0
+
+/// Something on the map, and where it stands.
+priv struct Spot { row: u64, how: str, x: f32, y: f32, left: bool }
+
+/// At most `most` of them, a few of each kind before many of one, those of one part together.
+priv fn chosen(s: State, all: Vec<u64>, most: u64) -> Vec<u64> {
+    let picked: Vec<u64> = []
+    let round: u64 = 0
+    while picked.len() < std.num.min(most, all.len()) {
+        let seen: Map<u64, u64> = Map.new()
+        for i in all {
+            let root = s.vault.rows[i].root
+            let n = seen.get_cloned(root) ?? 0
+            seen.insert(root, n + 1)
+            if n == round && picked.len() < most { picked.push(i) }
+        }
+        round += 1
+    }
+    let out: Vec<u64> = []
+    for a in AREAS { for i in picked { if about(s.link.catalog.roots[s.vault.rows[i].root].word).area == a { out.push(i) } } }
+    out
+}
+
+pub fn map_page(s: State, mut v: ui.View<Msg>) {
+    top(s, mut v, .Share2, .Accent, "Map", "Press anything to put it in the middle, and follow how it all hangs together") { mut v =>
+        hero.button(mut v, "find", "Find", s.theme, hero.Button { variant: .Tertiary, icon: .Some(.Search) }, .Palette)
+    }
+    map_of(s, s.center, mut v)
+}
+
+pub fn map_of(s: State, key: str, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let at = if s.page is .Map || s.vault.find_row(s.center) is .None { key.clone() } else { s.center.clone() }
+    let .Some(r) = s.vault.row(at) else { quiet(mut v, "none", "There is nothing to show yet.", t); return }
+    let me = s.vault.find_row(at) ?? 0
+    let near_ = s.vault.neighbors(at)
+    let wide = hero.available_width(mut v)
+    let two = s.wide && wide > 900.0
+    let tall = std.f32.max(420.0, v.height() - 236.0)
+    let per = std.f32.floor(tall / (NODE_H + 10.0)).to_i64().to_u64()
+    let list = chosen(s, near_, per * if two { 4 } else { 2 })
+    let how: Map<u64, str> = Map.new()
+    for g in s.vault.groups(at) { for i in g.rows { if how.get_cloned(i) is .None { let kind = s.link.catalog.roots[if g.out { g.root } else { r.root }].word; let field = spoken(g.field).lower(); how.insert(i, if about(kind).one.lower() == field || about(kind).many.lower() == field { "" } else if g.out { field } else { "as $field" }) } } }
+    // The first half at the left, the other at the right; in two rows each when there are many.
+    let spots: Vec<Spot> = []
+    let columns: u64 = if two { 4 } else { 2 }
+    let each = (list.len() + columns - 1) / columns
+    let xs: Vec<f32> = if two { [0.0, NODE_W + 34.0, wide - NODE_W * 2.0 - 34.0, wide - NODE_W] } else { [0.0, wide - NODE_W] }
+    for i in 0..list.len() {
+        let k = i / each
+        let count = std.num.min(each, list.len() - k * each)
+        let step = tall / count.to_f32()
+        spots.push(Spot { row: list[i], how: how.get_cloned(list[i]) ?? "", x: xs[k], y: step * ((i % each).to_f32() + 0.5) - NODE_H / 2.0, left: k < columns / 2 })
+    }
+    let (mx, my) = (wide / 2.0, tall / 2.0)
+    v.row("legend", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        quiet(mut v, "count", if list.len() < near_.len() { "${list.len()} of ${near_.len()} things linked with it" } else { if near_.len() == 1 { "One thing linked with it" } else { "${near_.len()} things linked with it" } }, t)
+        hero.button(mut v, "open", "Open", t, hero.Button { size: .Sm, variant: .Tertiary, icon: .Some(.ArrowRight) }, .Open { key: at.clone() })
+        hero.button(mut v, "link", "Link", t, hero.Button { size: .Sm, icon: .Some(.Link) }, .Link { key: at.clone() })
+        if near_.len() > per * 2 { hero.button(mut v, "wide", if s.wide { "Show less" } else { "Show more" }, t, hero.Button { size: .Sm, variant: .Tertiary }, .Wide) }
+    }
+    v.stack("map", ui.Box { h: .Fixed(tall) }) { mut v =>
+        v.canvas_static("lines", ui.Size { w: wide, h: tall }) { mut c =>
+            // Those around it with each other: thin, behind the rest.
+            for i in 0..spots.len() { for k in i + 1..spots.len() {
+                if !s.vault.are_linked(spots[i].row, spots[k].row) { continue }
+                let (a, b) = (edge(spots[i]), edge(spots[k]))
+                let bend: f32 = if spots[i].left == spots[k].left { if spots[i].left { 60.0 } else { -60.0 } } else { 0.0 }
+                let ctrl = ui.canvas.Pt { x: (a.x + b.x) / 2.0 + bend, y: (a.y + b.y) / 2.0 }
+                c.quad_bezier(a, ctrl, b, ui.canvas.StrokeStyle { width: 1.0, ink: hero.ink(t.border) })
+            } }
+            for p in spots {
+                let a = edge(p)
+                let to = ui.canvas.Pt { x: if p.left { mx - MIDDLE_W / 2.0 } else { mx + MIDDLE_W / 2.0 }, y: my }
+                let half = (a.x + to.x) / 2.0
+                let color = area_color(about(s.link.catalog.roots[s.vault.rows[p.row].root].word).area)
+                c.cubic_bezier(a, ui.canvas.Pt { x: half, y: a.y }, ui.canvas.Pt { x: half, y: to.y }, to, ui.canvas.StrokeStyle { width: 2.0, ink: hero.ink(if color == .Default { t.muted } else { t.role(color).color }) })
+            }
+        }
+        for p in spots {
+            let o: view Row = s.vault.rows[p.row]
+            spot(mut v, "at${o.key}", p.x, p.y) { mut v => node(s, o, p.how, false, NODE_W, mut v) }
+        }
+        spot(mut v, "me", mx - MIDDLE_W / 2.0, my - 32.0) { mut v => node(s, r, "", true, MIDDLE_W, mut v) }
+        let _ = me
+    }
+}
+
+/// Where a line leaves something: the side that looks to the middle.
+priv fn edge(p: Spot) -> ui.canvas.Pt { ui.canvas.Pt { x: if p.left { p.x + NODE_W } else { p.x }, y: p.y + NODE_H / 2.0 } }
+
+priv fn spot(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: (mut ui.View<Msg>) -> ()) {
+    v.col(key, ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: ui.Insets { left: std.f32.max(0.0, x), top: std.f32.max(0.0, y), right: 0.0, bottom: 0.0 } }, body)
+}
+
+priv fn node(s: State, r: Row, how: str, middle: bool, w: f32, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let a = s.about_key(r.key)
+    let color = area_color(a.area)
+    let look = v.style(ui.Style { bg: .Some(hero.ink(if middle { t.accent } else { t.surface })), border: .Some(hero.ink(if middle { t.accent } else { t.border })), hover_border: .Some(hero.ink(t.accent)), border_w: 1.0, radius: 12.0 })
+    v.row("node", ui.Box { w: .Fixed(w), h: .Fixed(if middle { 64.0 } else { NODE_H }), gap: 9.0, align: .Center, pad: sides(11.0, 0.0), style: look }) { mut v =>
+        let room = w - 31.0 - (if middle { 20.0 } else { 15.0 })
+        let ink = if middle { t.accent_foreground } else { t.soft_foreground(color) }
+        hero.hero_icon(mut v, "icon", a.icon, if middle { 20.0 } else { 15.0 }, ink, "")
+        v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+            one(mut v, "title", r.title, t, hero.Text { size: if middle { 15.0 } else { 12.5 }, face: ui.FACE_MEDIUM, color: if middle { .Some(ink) } else { .None }, width: .Fill }, room)
+            one(mut v, "how", if how == "" { a.one.clone() } else { "${a.one} · $how" }, t, hero.Text { size: 11.0, muted: !middle, color: if middle { .Some(ink) } else { .None }, width: .Fill }, room)
+        }
+    }
+    v.on_click(if middle { .Open { key: r.key.clone() } } else { .Center { key: r.key.clone() } })
+    v.describe_click_label("${if middle { "Open" } else { "Put in the middle:" }} ${r.title}")
+}

@@ -1,0 +1,444 @@
+/// What happens on each message.
+namespace business_app
+
+pub fn work(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Fs } fails { rpcbin.Fault } {
+    match msg {
+        .Reload => { s.no_planner = ""; reload(mut s)?; here(mut s)? }
+        .Poll => { cmds.after(std.time.seconds(s.every), .Poll); if s.forms.len() == 0 && s.held is .None && !s.palette.overlay.open { reload(mut s)?; quiet_here(mut s)? } }
+        .Go { page } => { go(mut s, page); here(mut s)? }
+        .Back => if s.trail.len() > 0 { let to = s.trail[s.trail.len() - 1].clone(); s.trail.truncate(s.trail.len() - 1); enter(mut s, to); here(mut s)? }
+        .Open { key } => { go(mut s, .Record { key: key.clone() }); here(mut s)? }
+        .Shade => { s.theme = hero.theme.Theme.skin(if s.theme.is_dark() { .Light } else { .Dark }, s.theme.preset); charts(mut s) }
+        .Dismiss { key } => s.notices.retain { it => it.key != key }
+        // Lists
+        .Tab { word } => { let area = area_of_tab(word); if !(s.page is .Area { area: a } && a == area) { go(mut s, .Area { area }) }; tab(mut s, word); here(mut s)? }
+        .Query { text } => { s.query = text.clone(); fill(mut s) }
+        .Only { word } => { s.only = if s.only == word { "" } else { word.clone() }; fill(mut s) }
+        .Listed { event } => listed(mut s, event, mut cmds)?
+        // A record
+        .Sided { nav } => { let all = SIDES; if nav.index < all.len() { s.side = all[nav.index] }; if nav.from_key { cmds.focus(nav.target) }; here(mut s)? }
+        .Look { side } => { s.side = side; here(mut s)? }
+        .More { key } => do_palette(mut s, key, mut cmds)
+        // Links
+        .Link { key } => link_palette(mut s, key, mut cmds)
+        .Unlink { at, field, to } => {
+            let .Some(r) = s.vault.row(at) else { return }
+            store(mut s, at, unlinked_val(s.link.catalog, r.root, r.val, field, sid_of_key(to)))?
+            notify(mut s, "Unlinked", "${s.vault.title(to)} and ${r.title}", .Default, mut cmds)
+        }
+        // Forms
+        .Make { root, field, to } => make(mut s, root, [(field.clone(), to.clone())], [], mut cmds)
+        .Edit { key } => edit(mut s, key, mut cmds)
+        .Run { method, key } => run(mut s, method, key, mut cmds)?
+        .Field { path, change: x } => if s.forms.len() > 0 {
+            let at = s.forms.len() - 1
+            s.forms[at].error = ""
+            change(mut s.forms[at].node, path, 0, s.link.catalog, x, s.now, mut cmds)
+        }
+        .Choose { path } => if s.forms.len() > 0 { choose_palette(mut s, path, mut cmds) }
+        .AllFields => if s.forms.len() > 0 { let at = s.forms.len() - 1; s.forms[at].all = !s.forms[at].all }
+        .Save => save(mut s, mut cmds)?
+        .CloseForm => { if s.forms.len() > 0 { s.forms.truncate(s.forms.len() - 1) }; if s.forms.len() == 0 { s.layer.dismiss(mut cmds) } }
+        .AskDelete { key } => {
+            let word = s.word_of(key)
+            let drop = ways(word).drop
+            let .Some(at) = s.link.catalog.method(s.link.catalog.roots[root_of_key(key)].domain, drop) else { fail refuse("${capital(with_a(about(word).one.lower()))} is kept: it cannot be deleted.") }
+            let links = s.vault.backs(key).len()
+            let detail = if links == 0 { "Nothing else is linked to it. This cannot be undone." } else { "$links ${if links == 1 { "record is" } else { "records are" }} linked to it, and will point at nothing. This cannot be undone." }
+            s.question = .Some(Question { title: "Delete “${short(s.vault.title(key), 50)}”?", detail, confirm: "Delete", method: at, val: text_val(sid_of_key(key)), key: key.clone() })
+        }
+        .KeepIt => s.question = .None
+        .Sure => if s.question.take() is .Some(q) { answer(mut s, q, mut cmds)? }
+        .CloseResult => { s.result = .None; s.layer.dismiss(mut cmds) }
+        .Copy { text } => notify(mut s, "It is here to read", short(text, 60), .Default, mut cmds)
+        // The palette
+        .Palette => anything(mut s, mut cmds)
+        .Command { event } => {
+            let chosen = s.palette.apply(event, mut cmds)
+            if chosen is .Some(i) && s.palette.data.item(i) is .Some(item) { let key = item.key.clone(); command(mut s, key, mut cmds)? }
+        }
+        // The board
+        .Drag { key, event } => drag(mut s, key, event, mut cmds)?
+        .Shift { key, by } => shift(mut s, key, by, mut cmds)?
+        .Month { by } => { s.month = if by == 0 { month_start(s.now, 0) } else { month_start(s.month, by) }; here(mut s)? }
+        .Report { index } => { s.report = std.num.min(index, REPORTS.len() - 1); here(mut s)? }
+        .Book { event } => if s.book.apply(event, mut cmds) is .Some(_) { here(mut s)? }
+        .Span { word } => { s.span = word.clone(); here(mut s)? }
+        .Issuer { event } => if s.issuer.apply(event, mut cmds) is .Some(_) { here(mut s)? }
+        .Chart { event } => s.chart.apply(event)
+        // The map
+        .Center { key } => s.center = key.clone()
+        .Wide => s.wide = !s.wide
+        // The planner
+        .Project { key } => { new_project(mut s, key)?; planned(mut s); notify(mut s, "The project is ready", "It is in the planner as well.", .Success, mut cmds) }
+        .FindProject { key } => project_palette(mut s, key, mut cmds)
+        .Task { text } => s.task = text.clone()
+        .AddTask { project } => { add_task(mut s, project)?; planned(mut s) }
+        .AddTodo => {
+            let title = std.text.trim(s.task)
+            if title == "" { return }
+            let _ = s.planner.ask("todo", "todo_set", obj_val().with("title", text_val(title)))?
+            s.task = ""
+            planned(mut s)
+        }
+        .Tick { sid, done } => {
+            if sid.starts_with("card:") { finish_card(mut s, sid[5..sid.len()].clone())? } else { let _ = s.planner.ask("todo", if done { "todo_reopen" } else { "todo_complete" }, text_val(sid))? }
+            planned(mut s)
+        }
+        .Demo => { let _ = s.link.ask("system", "system_demo_load", .Nil)?; reload(mut s)?; here(mut s)?; notify(mut s, "The example company is ready", "Acme Robotics, with its people, deals and books.", .Success, mut cmds) }
+        .Find { text } => s.find = text.clone()
+    }
+}
+
+/// A line in the corner that goes away by itself.
+pub fn notify(mut s: State, title: str, detail: str, color: hero.core.Color, mut cmds: ui.Cmds<Msg>) {
+    s.notice += 1
+    let key = "notice${s.notice}"
+    if s.notices.len() > 2 { s.notices = [s.notices[1].clone(), s.notices[2].clone()] }
+    s.notices.push(hero.Toast { key: key.clone(), title: title.clone(), detail: detail.clone(), color })
+    cmds.after(std.time.millis(5000), .Dismiss { key })
+}
+
+/// Reads all that the service keeps. For the most of a small company that is some hundredths of a second.
+pub fn reload(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let fresh = !s.link.ready
+    s.link.meet()?
+    if fresh { s.actions = [actions_of(s.link.catalog, i) for i in 0..s.link.catalog.roots.len()] }
+    let lists: Vec<Val> = []
+    for i in 0..s.link.catalog.roots.len() { let at = s.link.catalog.roots[i].list; lists.push(s.link.call(at, .Nil)?) }
+    s.vault = Vault.build(s.link.catalog, lists)
+    fill(mut s)
+}
+
+// ---- where we are
+
+pub const SIDES: [Side; 5] = [.Overview, .Links, .Map, .Details, .Work]
+
+pub fn go(mut s: State, page: Page) {
+    s.trail.push(s.page.clone())
+    if s.trail.len() > 40 { s.trail = s.trail.slice(1, s.trail.len()) }
+    enter(mut s, page)
+}
+
+priv fn enter(mut s: State, page: Page) {
+    let was = s.page.clone()
+    s.page = page.clone()
+    s.held = .None
+    s.result = .None
+    match page {
+        .Record { key } => { s.side = .Overview; s.timeline = []; s.center = key.clone() }
+        .Area { area } => if !(was is .Area { area: b } && b == area) { tab(mut s, tabs_for(area)[0].clone()) }
+        .Map => if s.center == "" || s.vault.find_row(s.center) is .None { s.center = middle(s) }
+        _ => ()
+    }
+}
+
+/// The record with the most links that is a company: where a map is best begun.
+priv fn middle(s: State) -> str {
+    let best = ""
+    let most: u64 = 0
+    for r in s.vault.of(s.link.catalog, "company") { let n = s.vault.neighbors(r.key).len(); if n >= most { best = r.key.clone(); most = n } }
+    best
+}
+
+/// The tabs of a part: a view of its own first, then a list for each kind.
+pub fn tabs_for(area: Area) -> Vec<str> {
+    let out: Vec<str> = match area { .Sales => ["*board"], .Activity => ["*month"], .Books => ["*reports"], .Capital => ["*cap_table"], _ => [] }
+    for k in kinds_of(area) { out.push(k.clone()) }
+    out
+}
+
+pub fn tabs_of(s: State) -> Vec<str> { if s.page is .Area { area } { tabs_for(area) } else { [] } }
+
+pub fn area_of_tab(word: str) -> Area { match word { "*board" => .Sales, "*month" => .Activity, "*reports" => .Books, "*cap_table" => .Capital, _ => about(word).area } }
+
+pub fn tab_name(word: str) -> str { match word { "*board" => "Pipeline", "*month" => "Month", "*reports" => "Reports", "*cap_table" => "Cap table", _ => about(word).many } }
+
+priv fn tab(mut s: State, word: str) {
+    s.tab = word.clone()
+    s.query = ""
+    s.only = ""
+    s.sort = ""
+    s.down = false
+    fill(mut s)
+}
+
+/// Reads what the page that is open shows besides the records.
+priv fn here(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let page = s.page.clone()
+    match page {
+        .Home => home_data(mut s)?
+        .Record { key } => {
+            let word = s.word_of(key)
+            s.timeline = []
+            if s.side == .Overview && ITEMS.contains(word) && s.vault.find_row(key) is .Some(_) { s.timeline = s.link.ask("hub", "item_timeline", item_val(word, sid_of_key(key)))?.items() }
+            if s.side == .Work { planned(mut s) }
+        }
+        .Area { area } => match s.tab {
+            "*month" => {
+                if s.month == 0 { s.month = month_start(s.now, 0) }
+                let first = s.month
+                let last = month_start(first, 1)
+                s.events = s.link.ask("calendar", "event_get_in_range", obj_val().with("start_time", .Int { n: first - 7 * DAY }).with("end_time", .Int { n: last + 14 * DAY }))?.items()
+            }
+            "*reports" => report(mut s)?
+            "*cap_table" => cap_table(mut s)?
+            _ => { let _ = area }
+        }
+        .Work => planned(mut s)
+        _ => ()
+    }
+}
+
+/// The same, for a look that nobody asked for: a report is not made again.
+priv fn quiet_here(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } { if s.page is .Home || s.page is .Record { .. } && s.side != .Work { here(mut s)? } }
+
+/// The kinds that the hub knows.
+pub const ITEMS: Vec<str> = ["person", "company", "affiliation", "interaction", "deal", "instrument", "contract", "transaction", "segment", "note"]
+
+pub fn item_val(word: str, sid: str) -> Val { obj_val().with("kind", text_val(word)).with("sid", text_val(sid)) }
+
+// ---- the list
+
+pub fn columns_of(s: State, word: str) -> Vec<str> { let _ = s; let c = about(word).columns; if c == "" { [] } else { c.split(",") } }
+
+/// The rows of the list that is open, through its search and its filter.
+pub fn shown_rows(s: State) -> Vec<u64> {
+    let .Some(root) = s.link.catalog.root_word(s.tab) else { return [] }
+    if root >= s.vault.kinds.len() { return [] }
+    let words = s.query.trim().lower().split(" ")
+    let list = [i for i in s.vault.kinds[root] if (s.only == "" || s.vault.rows[i].state == s.only) && matches(s.vault.rows[i].find, words)]
+    if s.sort != "" { return s.vault.sorted(s.link.catalog, move list, if s.sort == "*" { "" } else { s.sort.clone() }, s.down) }
+    list.sort_by() { a, b => if s.vault.rows[a].at > s.vault.rows[b].at { .Less } else if s.vault.rows[a].at < s.vault.rows[b].at { .Greater } else { std.text.cmp(s.vault.rows[a].title, s.vault.rows[b].title) } }
+    if TIMELESS.contains(s.tab) { list = s.vault.sorted(s.link.catalog, move list, "", false) }
+    list
+}
+
+/// Kinds that people look for by name and not by day.
+priv const TIMELESS: Vec<str> = ["company", "person", "account", "partner", "contact", "group", "employee", "department", "office", "product", "commerce_product", "cost_center", "tax_code", "journal", "book", "currency", "shareholder", "affiliation", "address", "resource", "calendar", "notebook", "prof_service", "bank_account"]
+
+priv fn matches(text: str, words: Vec<str>) -> bool { for w in words { if w != "" && !text.contains(w) { return false } }; true }
+
+/// Makes the lines of the list again.
+pub fn fill(mut s: State) {
+    if !(s.page is .Area { .. }) || s.tab.starts_with("*") || s.tab == "" { return }
+    let columns = columns_of(s, s.tab)
+    let icon = about(s.tab).icon
+    let items: Vec<hero.Item> = []
+    for i in shown_rows(s) {
+        let r: view Row = s.vault.rows[i]
+        items.push(hero.Item { key: r.key.clone(), label: short(r.title, 70), icon: .Some(icon), cells: [short(s.vault.field_text(s.link.catalog, r, n), 28) for n in columns] })
+    }
+    s.list = hero.Collection.new(move items, .Single)
+}
+
+priv fn listed(mut s: State, event: hero.ListEvent, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    match event {
+        .Sort(column) => {
+            let columns = columns_of(s, s.tab)
+            let field = if column == 0 { "*" } else if column <= columns.len() { columns[column - 1].clone() } else { return }
+            if s.sort == field { s.down = !s.down } else { s.sort = field; s.down = false }
+            fill(mut s)
+        }
+        .Pick(index) => {
+            let key = if s.list.item(index) is .Some(item) { item.key.clone() } else { return }
+            go(mut s, .Record { key })
+            here(mut s)?
+        }
+        _ => { let _ = s.list.apply(event, mut cmds) }
+    }
+}
+
+// ---- forms
+
+priv fn show_form(mut s: State, move f: Form, mut cmds: ui.Cmds<Msg>) {
+    let first = s.forms.len() == 0
+    s.forms.push(f)
+    if first { s.layer.show(ui.Id.none(), ui.key("root").child("form"), mut cmds) }
+}
+
+/// A new record, linked from the start with what is given. `back`: the field of the form below that waits for it.
+pub fn make(mut s: State, root: u64, links: Vec<(str, str)>, back: Vec<u64>, mut cmds: ui.Cmds<Msg>) {
+    let c: view Catalog = s.link.catalog
+    let word = c.roots[root].word.clone()
+    let .Some(at) = c.method(c.roots[root].domain, ways(word).make) else { return }
+    let given = obj_val()
+    let .Some(object) = c.object_of(c.methods[at].takes) else { return }
+    // Where there is only one to choose, it is that one: most companies have one book.
+    for f in c.objects[object].fields { if f.required && f.ref != "" && c.root(f.ref) is .Some(r) && s.vault.kinds[r].len() == 1 { given.put(f.name, text_val(s.vault.rows[s.vault.kinds[r][0]].sid)) } }
+    if word == "event" { given.put("end_time", .Int { n: s.now - s.now % 3600 + 7200 }) }
+    if c.field(object, "due_date") is .Some(_) && (word == "invoice") { given.put("due_date", .Int { n: s.now - s.now % DAY + 30 * DAY }) }
+    for (field, to) in links {
+        if to == "" { continue }
+        if c.field(object, field) is .Some(f) { given.put(field, if c.types[f.type].kind == .List { .List { items: [text_val(sid_of_key(to))] } } else { text_val(sid_of_key(to)) }) }
+        if field == "company_sid" && word == "event" || field == "" { continue }
+    }
+    let f = form_of(c, at, given, s.now, false)
+    f.title = "New ${about(word).one.lower()}"
+    f.save = "Create"
+    f.back = back.clone()
+    show_form(mut s, move f, mut cmds)
+}
+
+priv fn edit(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(r) = s.vault.row(key) else { return }
+    let c: view Catalog = s.link.catalog
+    let .Some(at) = c.method(c.roots[r.root].domain, ways(c.roots[r.root].word).change) else { return }
+    let f = form_of(c, at, r.val, s.now, false)
+    f.title = "Edit ${about(c.roots[r.root].word).one.lower()}"
+    f.key = key.clone()
+    show_form(mut s, move f, mut cmds)
+}
+
+/// Writes a record that is changed without a form.
+pub fn store(mut s: State, key: str, val: Val) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let root = root_of_key(key)
+    let change = ways(s.link.catalog.roots[root].word).change
+    let .Some(at) = s.link.catalog.method(s.link.catalog.roots[root].domain, change) else { fail refuse("${capital(with_a(about(s.link.catalog.roots[root].word).one.lower()))} cannot be changed.") }
+    let _ = s.link.call(at, val)?
+    reload(mut s)?
+}
+
+/// Does something with a record: at once when nothing more has to be known, else through a form.
+priv fn run(mut s: State, method: u64, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let m = s.link.catalog.methods[method].clone()
+    let act = act_of(m.name)
+    let given: Val = .Nil
+    let more = m.param != ""
+    if key != "" {
+        let (word, sid) = (s.word_of(key), sid_of_key(key))
+        for x in s.actions[root_of_key(key)] {
+            if x.method != method { continue }
+            if x.fill == "" { given = if s.link.catalog.types[m.takes].kind == .Obj { item_val(word, sid) } else { text_val(sid) }; more = false }
+            else {
+                given = obj_val().with(x.fill, text_val(sid))
+                if m.name == "attachment_upload" { given.put("kind", text_val(word)) }
+                if m.name == "change_request_file" { given.put("subject", text_val(word)) }
+                let .Some(object) = s.link.catalog.object_of(m.takes) else { continue }
+                more = s.link.catalog.objects[object].fields.len() > 1
+                if s.vault.row(key) is .Some(r) { suggest(s, m, r, mut given) }
+            }
+        }
+    }
+    if more {
+        let f = form_of(s.link.catalog, method, given, s.now, key == "")
+        f.title = if key == "" { "${m.domain} / ${m.name}" } else { "${act.label}: ${short(s.vault.title(key), 34)}" }
+        f.key = key.clone()
+        f.save = if key == "" { "Call" } else { act.label }
+        f.sure = act.sure.clone()
+        show_form(mut s, move f, mut cmds)
+        return
+    }
+    if act.sure != "" || key == "" && !m.reads {
+        s.question = .Some(Question { title: "${act.label}?", detail: if act.sure != "" { act.sure } else { m.note }, confirm: act.label, method, val: given, key: key.clone() })
+        return
+    }
+    let v = s.link.call(method, given)?
+    after(mut s, m, v, act.label, mut cmds)?
+}
+
+/// What is most likely meant, so that most forms only have to be read.
+priv fn suggest(s: State, m: Method, r: Row, mut given: Val) {
+    let books = s.vault.of(s.link.catalog, "book")
+    let banks = s.vault.of(s.link.catalog, "bank_account")
+    let .Some(object) = s.link.catalog.object_of(m.takes) else { return }
+    let book = s.link.catalog.field(object, "book_sid") is .Some(_) && !given.has("book_sid")
+    let bank = s.link.catalog.field(object, "bank_account_sid") is .Some(_) && !given.has("bank_account_sid")
+    if book && books.len() == 1 { given.put("book_sid", text_val(books[0].sid)) }
+    if bank && banks.len() == 1 { given.put("bank_account_sid", text_val(banks[0].sid)) }
+    if m.name == "invoice_payment_record" { given.put("amount", .Money { currency: r.val.currency("total"), micro: std.num.max(0, r.val.micro("total") - r.val.micro("paid")) }) }
+    if m.name == "deal_close" { given.put("won", .Yes { on: true }) }
+    if m.name == "deal_move" { given.put("stage", text_val(next_stage(r.state))) }
+    if m.name == "contact_set_favorite" { given.put("favorite", .Yes { on: !r.val.on("is_favorite") }) }
+    if m.name == "expense_claim_decide" || m.name == "change_request_decide" { given.put("approve", .Yes { on: true }) }
+    if m.name == "compensation_record" { for n in ["salary", "salary_period", "rate", "rate_unit", "fte"] { given.put(n, r.val.at(n)) } }
+    if m.name == "contract_version_add" { given.put("title", text_val(r.title)); given.put("value", r.val.at("amount")); given.put("signers", .Nil) }
+}
+
+pub const STAGES: Vec<str> = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing"]
+
+priv fn next_stage(now: str) -> str { for i in 0..STAGES.len() { if STAGES[i] == now && i + 1 < STAGES.len() { return STAGES[i + 1].clone() } }; "closing" }
+
+/// The record that an answer is, or that it names.
+priv fn made_key(c: Catalog, m: Method, v: Val) -> str {
+    if c.object_of(m.gives) is .Some(object) { for i in 0..c.roots.len() { if c.roots[i].object == object && v.text("sid") != "" { return key_of(i, v.text("sid")) } } }
+    if v is .Text { text } && c.object_of(m.takes) is .Some(object) { for i in 0..c.roots.len() { if c.roots[i].object == object { return key_of(i, text) } } }
+    ""
+}
+
+/// After a method was done: what it changed is read again, and what it says is shown.
+priv fn after(mut s: State, m: Method, v: Val, label: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    if !m.reads { reload(mut s)?; here(mut s)? }
+    let kind = s.link.catalog.types[m.gives].kind
+    let record = made_key(s.link.catalog, m, v) != ""
+    // Lines that say what is wrong with an entry: none is good.
+    if m.name == "entry_check" && v.items().len() == 0 { notify(mut s, "It can be posted", "Debit and credit are the same, and all accounts are there.", .Success, mut cmds); return }
+    if m.reads || kind == .List || kind == .Obj && !record { s.result = .Some(Result { title: label.clone(), type: m.gives, val: v.clone() }); s.layer.show(ui.Id.none(), ui.key("root").child("result"), mut cmds); return }
+    notify(mut s, label, if record { s.vault.title(made_key(s.link.catalog, m, v)) } else { "Done" }, .Success, mut cmds)
+}
+
+priv fn answer(mut s: State, q: Question, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let m = s.link.catalog.methods[q.method].clone()
+    let v = s.link.call(q.method, q.val)?
+    if q.confirm == "Delete" {
+        s.forms = []
+        reload(mut s)?
+        if s.page is .Record { key } && key == q.key { s.page = .Home; if s.trail.len() > 0 { let to = s.trail[s.trail.len() - 1].clone(); s.trail.truncate(s.trail.len() - 1); enter(mut s, to) } }
+        s.trail = [p.clone() for p in s.trail if !(p is .Record { key } && key == q.key)]
+        here(mut s)?
+        notify(mut s, "Deleted", "", .Default, mut cmds)
+        return
+    }
+    after(mut s, m, v, q.confirm, mut cmds)?
+}
+
+priv fn save(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Fs } fails { rpcbin.Fault } {
+    if s.forms.len() == 0 { return }
+    let at = s.forms.len() - 1
+    let f = s.forms[at].clone()
+    let m = s.link.catalog.methods[f.method].clone()
+    let v: Val = .Nil
+    let failed: Option<rpcbin.Fault> = .None
+    match try { let p = param_of(s.link.catalog, f)?; s.link.call(f.method, with_file(m, p)?)? } { .Ok(x) => v = x, .Err(e) => failed = .Some(e) }
+    if failed is .Some(e) {
+        // What is wrong with the connection is for the window; the rest stands in the form.
+        if e.code == AWAY { fail e.clone() }
+        s.forms[at].error = capital(e.text)
+        return
+    }
+    s.forms.truncate(at)
+    let key = made_key(s.link.catalog, m, v)
+    if at > 0 && f.back.len() > 0 {
+        reload(mut s)?
+        change(mut s.forms[at - 1].node, f.back, 0, s.link.catalog, .Take { key }, s.now, mut cmds)
+        return
+    }
+    if at == 0 { s.layer.dismiss(mut cmds) }
+    if m.reads { after(mut s, m, v, act_of(m.name).label, mut cmds)?; return }
+    if f.key == "" && key != "" && f.save == "Create" {
+        let from_list = !(s.page is .Record { .. })
+        reload(mut s)?
+        if from_list { go(mut s, .Record { key: key.clone() }) }
+        here(mut s)?
+        notify(mut s, "Created", s.vault.title(key), .Success, mut cmds)
+        return
+    }
+    after(mut s, m, v, if f.save == "Save" { "Saved" } else { act_of(m.name).label }, mut cmds)?
+}
+
+priv const MAX_FILE: u64 = 31457280
+
+/// A file is given by its place on this computer, and goes as text.
+priv fn with_file(m: Method, move v: Val) -> Val needs { std.sys.Fs } fails { rpcbin.Fault } {
+    if m.name != "attachment_upload" { return v }
+    let path = std.text.trim(v.text("content_base64"))
+    if !path.starts_with("/") { fail refuse("Give the whole path of the file, from its first /.") }
+    let bytes = std.sys.Fs.read_regular_bounded(path, MAX_FILE) catch { _ => fail refuse("$path cannot be read.") }
+    let name = std.path.file_name(path) ?? "file"
+    if v.text("name") == "" { v.put("name", text_val(name)) }
+    if v.text("mime") == "" {
+        let low = name.lower()
+        v.put("mime", text_val(if low.ends_with(".pdf") { "application/pdf" } else if low.ends_with(".png") { "image/png" } else if low.ends_with(".jpg") || low.ends_with(".jpeg") { "image/jpeg" } else if low.ends_with(".txt") || low.ends_with(".md") { "text/plain" } else if low.ends_with(".csv") { "text/csv" } else { "application/octet-stream" }))
+    }
+    v.with("content_base64", text_val(std.enc.base64_str(bytes.view_of(), .Standard)))
+}

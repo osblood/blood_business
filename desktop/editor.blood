@@ -1,0 +1,127 @@
+/// The panel at the right, in which everything is made, changed and done.
+namespace business_app
+
+priv const WIDE: f32 = 460.0
+
+pub fn editor(s: State, f: Form, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let tall = std.f32.max(200.0, v.height() - 150.0)
+    hero.drawer(mut v, "form", f.title, .Right, t, hero.Panel { width: WIDE + 48.0 }, .CloseForm) { mut v =>
+        v.scroll("fields", ui.Box { h: .Fixed(tall), gap: 16.0, pad: ui.Insets { left: 2.0, right: 10.0, top: 4.0, bottom: 12.0 } }) { mut v =>
+            if f.error != "" { hero.alert(mut v, "error", t, hero.Alert { title: f.error.clone(), color: .Danger }, .None) }
+            if f.sure != "" { hero.alert(mut v, "sure", t, hero.Alert { title: f.sure.clone(), color: .Warning }, .None) }
+            let out: Vec<Bit> = []
+            for i in 0..f.node.kids.len() { if f.all || !f.node.kids[i].hidden { let path: Vec<u64> = [i]; flat(f.node.kids[i], path, mut out) } }
+            for b in out { bit(s, b, mut v) }
+            let more = hidden_count(f)
+            if more > 0 { hero.button(mut v, "all", if f.all { "Show less" } else { "$more more fields" }, t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(if f.all { .ChevronUp } else { .ChevronDown }) }, .AllFields) }
+        }
+        for i in 0..2 { v.key(.Char(115), ui.Mods { cmd: i == 0, ctrl: i == 1 }, .Save) }
+        v.row("foot", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            if f.save == "Save" && f.key != "" && ways(s.word_of(f.key)).drop != "" { hero.button(mut v, "delete", "Delete", t, hero.Button { variant: .DangerSoft, icon: .Some(.Trash2), icon_only: true }, .AskDelete { key: f.key.clone() }) }
+            v.row("hint", ui.Box { justify: .End }) { mut v => hero.text(mut v, "keys", "⌘S", t, hero.Text { size: 12.0, muted: true }) }
+            hero.button(mut v, "cancel", if s.forms.len() > 1 { "Go back" } else { "Cancel" }, t, hero.Button { variant: .Tertiary }, .CloseForm)
+            hero.button(mut v, "save", f.save, t, hero.Button { icon: .Some(.Check) }, .Save)
+        }
+    }
+}
+
+priv fn deeper(path: Vec<u64>, i: u64) -> Vec<u64> { let p = path.clone(); p.push(i); p }
+
+/// The tree of a form as lines below each other: what lies in something else is moved to the right.
+@derive(Copy) priv enum Part { Field, Line { index: u64 }, Add }
+
+priv struct Bit { part: Part, node: Node, path: Vec<u64> }
+
+priv fn flat(n: Node, path: Vec<u64>, mut out: Vec<Bit>) {
+    // A field by itself: what lies in it has lines of its own.
+    let own = Node { kids: [], ..n.clone() }
+    out.push(Bit { part: .Field, node: own.clone(), path: path.clone() })
+    if n.optional && !n.there { return }
+    if n.how == .Object { for i in 0..n.kids.len() { flat(n.kids[i], deeper(path, i), mut out) } }
+    if n.how == .Items {
+        for i in 0..n.kids.len() {
+            out.push(Bit { part: .Line { index: i }, node: own.clone(), path: path.clone() })
+            for k in 0..n.kids[i].kids.len() { flat(n.kids[i].kids[k], deeper(deeper(path, i), k), mut out) }
+        }
+        out.push(Bit { part: .Add, node: own, path: path.clone() })
+    }
+}
+
+priv fn bit(s: State, b: Bit, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let key = "b"
+    for i in b.path { key = "$key.$i" }
+    let path = b.path.clone()
+    match b.part {
+        .Field => {
+            let deep = (path.len() - 1).to_f32() * 10.0
+            v.col(key, ui.Box { pad: ui.Insets { left: deep, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v => field_of(s, b.node, path, mut v) }
+        }
+        .Line { index } => v.row("$key.line$index", ui.Box { align: .Center }) { mut v =>
+            hero.text(mut v, "n", "Line ${index + 1}", t, hero.Text { size: 13.5, face: ui.FACE_BOLD, width: .Fill })
+            hero.button(mut v, "remove", "Remove line ${index + 1}", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.X), icon_only: true }, .Field { path: path.clone(), change: .Remove { index } })
+        }
+        .Add => v.row("$key.add", ui.Box {}) { mut v => hero.button(mut v, "add", "Add a line", t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(.Plus) }, .Field { path: path.clone(), change: .Add }) }
+    }
+}
+
+/// The note of the contract, as far as it helps who fills in the form: it was written for programs.
+priv fn told(n: Node) -> str {
+    if n.how == .Day || n.how == .One || n.how == .Many || n.how == .Word || n.how == .Words || n.how == .Money || n.note.len() > 110 { return "" }
+    for w in ["sid", "UTC", "u32", "u64", "@", "ocur", "->", "computed", "markdown", "0004"] { if n.note.contains(w) { return "" } }
+    let text = if n.note.starts_with("\"\"=") { "Empty: ${n.note[3..n.note.len()]}" } else if n.note.starts_with("?=") { "Left out: ${n.note[2..n.note.len()]}" } else { n.note.clone() }
+    said_note(text.replace("; \"\"=", "; empty: ").replace("; ?=", "; left out: "))
+}
+
+priv fn field_of(s: State, n: Node, path: Vec<u64>, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let key = "f"
+    let spec = hero.Input { secondary: true }
+    if n.how == .Yes {
+        v.col(key, ui.Box {}) { mut v => hero.switch(mut v, "on", n.label, n.on, t, hero.Choice {}, .Field { path: path.clone(), change: .Flip }) }
+        return
+    }
+    if n.how == .Fixed { return }
+    let folds = n.optional && (n.how == .Day || n.how == .Object || n.how == .Signed || n.how == .Word)
+    if folds && !n.there {
+        v.col(key, ui.Box {}) { mut v => hero.switch(mut v, "there", n.label, false, t, hero.Choice {}, .Field { path: path.clone(), change: .There }) }
+        return
+    }
+    hero.field(mut v, key, n.label, n.required, t) { mut v =>
+        match n.how {
+            .Line | .Number | .Texts => hero.input(mut v, "text", if n.how == .Texts { "One, another, a third" } else { n.label }, n.text, t, spec) { move text => .Field { path: path.clone(), change: .Text { text: move text } } }
+            .Page => hero.text_area(mut v, "text", n.label, n.area, 96.0, t, spec) { move change => .Field { path: path.clone(), change: .Area { change: move change } } }
+            .Money | .Signed => v.row("money", ui.Box { gap: 8.0 }) { mut v =>
+                hero.input(mut v, "text", "0.00", n.text, t, spec) { move text => .Field { path: path.clone(), change: .Text { text: move text } } }
+                hero.input(mut v, "currency", "EUR", std.text.ascii_upper_str(n.currency), t, hero.Input { secondary: true, width: .Fixed(78.0) }) { move text => .Field { path: path.clone(), change: .Currency { text: move text } } }
+            }
+            .Day => v.row("day", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                hero.date_picker(mut v, "date", n.date, t, hero.DatePicker { field: hero.Input { secondary: true, width: .Fixed(if n.clock == "" { 380.0 } else { 270.0 }) } }) { move event => .Field { path: path.clone(), change: .Day { event: move event } } }
+                if n.clock != "" { hero.input(mut v, "clock", "14:30", n.clock, t, hero.Input { secondary: true, width: .Fixed(78.0) }) { move text => .Field { path: path.clone(), change: .Clock { text: move text } } } }
+            }
+            .Word => hero.select(mut v, "pick", n.label, n.pick, t, hero.Picker { width: 300.0 }) { move event => .Field { path: path.clone(), change: .Pick { event: move event } } }
+            .Words => {
+                let words = s.link.catalog.types[s.link.catalog.types[n.type].of].words.clone()
+                hero.columns(mut v, "words", hero.Columns { min_width: 140.0, gap: 10.0, most: 3 }) { mut v => for w in words { hero.checkbox(mut v, "w$w", said_word(w), n.chosen.contains(w), t, hero.Choice {}, .Field { path: path.clone(), change: .Word { word: w.clone() } }) } }
+            }
+            .One | .Many | .Any => {
+                for k in n.chosen {
+                    let a = s.about_key(k)
+                    v.row(k, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        hero.hero_icon(mut v, "icon", a.icon, 16.0, t.soft_foreground(area_color(a.area)), "")
+                        strong(mut v, "title", short(if s.vault.title(k) == "" { sid_of_key(k) } else { s.vault.title(k) }, 44), t)
+                        hero.button(mut v, "drop", "Remove ${s.vault.title(k)}", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.X), icon_only: true }, .Field { path: path.clone(), change: .Drop { key: k.clone() } })
+                    }
+                }
+                let what = if n.roots.len() == 1 { about(s.link.catalog.roots[n.roots[0]].word).one.lower() } else { "record" }
+                if n.how == .Many || n.chosen.len() == 0 { hero.button(mut v, "choose", if n.how == .Many { "Add ${with_a(what)}" } else { "Choose ${with_a(what)}" }, t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(if n.how == .Many { .Plus } else { .Search }) }, .Choose { path: path.clone() }) }
+                else { hero.button(mut v, "choose", "Choose another", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.Search) }, .Choose { path: path.clone() }) }
+            }
+            _ => ()
+        }
+        let note = told(n)
+        if note != "" { hero.description(mut v, "note", note, t) }
+        if folds { hero.button(mut v, "none", "Leave it out", t, hero.Button { variant: .Ghost, size: .Sm }, .Field { path: path.clone(), change: .There }) }
+    }
+}

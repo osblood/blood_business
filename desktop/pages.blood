@@ -1,0 +1,198 @@
+/// The overview, the lists, the commands, the work and the settings.
+namespace business_app
+
+priv struct Alarm { row: Row, why: str, color: hero.core.Color }
+
+/// What somebody has to look at.
+priv fn alarms(s: State) -> Vec<Alarm> {
+    let c: view Catalog = s.link.catalog
+    let out: Vec<Alarm> = []
+    let today = s.now - s.now % DAY
+    for r in s.vault.of(c, "invoice") {
+        if r.state == "draft" || r.state == "paid" || r.state == "cancelled" { continue }
+        let due = r.val.int("due_date")
+        if due > 0 && due < today { out.push(Alarm { row: r.clone(), why: "Overdue since ${nice_date(due)}", color: .Danger }) }
+    }
+    for w in ["change_request", "expense_claim"] { for r in s.vault.of(c, w) { if r.state == "pending" || r.state == "submitted" || r.state == "open" { out.push(Alarm { row: r.clone(), why: "Waits for a decision", color: .Warning }) } } }
+    for r in s.vault.of(c, "interaction") { let at = r.val.int("follow_up_at"); if at > 0 && at < s.now + 7 * DAY { out.push(Alarm { row: r.clone(), why: "Follow up, ${near(at, s.now)}", color: .Accent }) } }
+    for r in s.vault.of(c, "contract") { let at = r.val.int("end_date"); if at > today && at < s.now + 60 * DAY { out.push(Alarm { row: r.clone(), why: "Ends on ${nice_date(at)}", color: .Warning }) } }
+    for r in s.vault.of(c, "quote") { if r.state == "sent" { out.push(Alarm { row: r.clone(), why: "Sent, no answer yet", color: .Accent }) } }
+    out
+}
+
+pub fn home(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let c: view Catalog = s.link.catalog
+    top(s, mut v, .LayoutDashboard, .Accent, "Overview", nice_date(s.now)) { mut v =>
+        hero.button(mut v, "company", "New company", t, hero.Button { icon: .Some(.Plus) }, .Make { root: s.root("company"), field: "", to: "" })
+    }
+    let companies = s.vault.of(c, "company")
+    if companies.len() == 0 {
+        hero.card(mut v, "empty", t, hero.Card { padding: 40.0 }) { mut v =>
+            hero.empty_state(mut v, "state", t, hero.EmptyState { title: "There is no company yet", description: "Make your own, or look around in an example first.", icon: .Some(.Building) }) { mut v =>
+                hero.button(mut v, "make", "New company", t, hero.Button { icon: .Some(.Plus) }, .Make { root: s.root("company"), field: "", to: "" })
+                hero.button(mut v, "demo", "Load the example company", t, hero.Button { variant: .Tertiary, icon: .Some(.Sparkles) }, .Demo)
+            }
+        }
+        return
+    }
+    let (open, won, owed): (i64, u64, i64) = (0, 0, 0)
+    let currency = "eur"
+    for d in s.vault.of(c, "deal") { if STAGES.contains(d.state) { open += d.val.micro("value"); won += 1; if d.val.currency("value") != "" { currency = d.val.currency("value") } } }
+    for r in s.vault.of(c, "invoice") { if r.state != "draft" && r.state != "paid" && r.state != "cancelled" && r.val.text("direction") != "incoming" { owed += r.val.micro("total") - r.val.micro("paid") } }
+    hero.columns(mut v, "figures", hero.Columns { min_width: 210.0, gap: 14.0, most: 4 }) { mut v =>
+        figure(mut v, "companies", .Building, .Accent, "${companies.len()}", "Companies", t)
+        figure(mut v, "people", .Users, .Success, "${s.vault.of(c, "person").len()}", "People", t)
+        figure(mut v, "deals", .TrendingUp, .Warning, brief_money(open, currency), "In $won open deals", t)
+        figure(mut v, "owed", .Wallet, .Danger, brief_money(owed, currency), "Invoiced, not yet paid", t)
+    }
+    hero.columns(mut v, "charts", hero.Columns { min_width: 380.0, gap: 14.0, most: 2 }) { mut v =>
+        hero.card(mut v, "stages", t, hero.Card { padding: 18.0 }) { mut v =>
+            head(mut v, "Pipeline", "Value in each stage", t, .Some(("New deal", Msg.Make { root: s.root("deal"), field: "", to: "" })))
+            hero.bar_chart(mut v, "chart", "Pipeline", s.stages, hero.ChartState.new(), t, hero.Chart { stretch: true, height: 210.0, legend: false }) { event => .Chart { event } }
+        }
+        if s.cash.items().len() > 0 { hero.card(mut v, "months", t, hero.Card { padding: 18.0 }) { mut v =>
+            head(mut v, "Result", "The last twelve months", t, .None)
+            hero.line_chart(mut v, "chart", "Result by month", s.months, s.chart, t, hero.Chart { stretch: true, height: 190.0 }) { event => .Chart { event } }
+        } }
+    }
+    hero.columns(mut v, "lists", hero.Columns { min_width: 380.0, gap: 14.0, most: 2 }) { mut v =>
+        hero.card(mut v, "alarms", t, hero.Card { padding: 18.0, gap: 4.0 }) { mut v =>
+            let list = alarms(s)
+            head(mut v, "Needs attention", if list.len() == 0 { "" } else { "${list.len()}" }, t, .None)
+            if list.len() == 0 { quiet(mut v, "none", "Nothing waits for you.", t) }
+            for i in 0..std.num.min(8, list.len()) { record_line(s, mut v, list[i].row, list[i].why) }
+        }
+        hero.card(mut v, "recent", t, hero.Card { padding: 18.0, gap: 4.0 }) { mut v =>
+            head(mut v, "Companies", "Those with the most around them", t, .Some(("New company", Msg.Make { root: s.root("company"), field: "", to: "" })))
+            let sizes = [s.vault.neighbors(r.key).len() for r in companies]
+            let order = [i for i in 0..companies.len()]
+            order.sort_by() { a, b => if sizes[a] > sizes[b] { .Less } else if sizes[a] < sizes[b] { .Greater } else { .Equal } }
+            for i in 0..std.num.min(8, order.len()) { record_line(s, mut v, companies[order[i]], "${sizes[order[i]]} things linked") }
+        }
+    }
+}
+
+/// The narrowest that a column gets.
+priv const COLUMN: f32 = 122.0
+
+priv fn mark(s: State, field: str) -> str { if s.sort != field { "" } else if s.down { " ↓" } else { " ↑" } }
+
+pub fn area_page(s: State, area: Area, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let special = s.tab.starts_with("*")
+    top(s, mut v, area_icon(area), area_color(area), area_name(area), area_line(area)) { mut v =>
+        let word = match s.tab { "*board" => "deal", "*month" => "event", "*cap_table" => "instrument", "*reports" => "journal_entry", _ => s.tab.clone() }
+        if ways(word).make != "" { hero.button(mut v, "new", "New ${about(word).one.lower()}", t, hero.Button { icon: .Some(.Plus) }, .Make { root: s.root(word), field: "", to: "" }) }
+    }
+    let all = tabs_of(s)
+    let names: Vec<str> = [tab_name(w) for w in all]
+    let at: u64 = 0
+    for i in 0..all.len() { if all[i] == s.tab { at = i } }
+    tab_lines(mut v, "tabs", names, at, t) { i => .Tab { word: all[i].clone() } }
+    if special {
+        match s.tab { "*board" => board(s, mut v), "*month" => month(s, mut v), "*reports" => reports(s, mut v), _ => cap_page(s, mut v) }
+        return
+    }
+    let root = s.root(s.tab)
+    let total = s.vault.kinds[root].len()
+    let a = about(s.tab)
+    if total == 0 {
+        hero.card(mut v, "empty", t, hero.Card { padding: 40.0 }) { mut v =>
+            hero.empty_state(mut v, "state", t, hero.EmptyState { title: "No ${a.many.lower()} yet", description: "What you make here can be linked to anything else.", icon: .Some(a.icon) }) { mut v =>
+                if ways(s.tab).make != "" { hero.button(mut v, "make", "New ${a.one.lower()}", t, hero.Button { icon: .Some(.Plus) }, .Make { root, field: "", to: "" }) }
+            }
+        }
+        return
+    }
+    v.row("tools", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        hero.search_field(mut v, "search", "Search in ${a.many.lower()}", s.query, t, hero.Input { width: .Fixed(300.0) }) { move text => .Query { text: move text } }
+        v.spacer("space", .Fill, .Hug)
+        let n = s.list.len()
+        hero.text(mut v, "count", if n == total { "$total" } else { "$n of $total" }, t, hero.Text { size: 12.5, muted: true })
+    }
+    let states: Vec<str> = []
+    for i in s.vault.kinds[root] { let w = s.vault.rows[i].state.clone(); if w != "" && !states.contains(w) { states.push(w) } }
+    if states.len() > 1 && states.len() < 12 {
+        let on: Option<u64> = .None
+        for i in 0..states.len() { if states[i] == s.only { on = .Some(i) } }
+        let said: Vec<str> = [said_word(w) for w in states]
+        choices(mut v, "states", said, on, t) { i => .Only { word: states[i].clone() } }
+    }
+    // The name gets room for two of the others.
+    let wide = hero.available_width(mut v) - 16.0
+    let fields = columns_of(s, s.tab)
+    let share = std.f32.max(230.0, wide * 2.0 / (fields.len() + 2).to_f32())
+    // A cell has room for two lines: with less than this it would need a third. The last fields go first.
+    let most = std.num.min(fields.len(), std.f32.floor((wide - share) / COLUMN).to_i64().to_u64())
+    let columns: Vec<hero.TableColumn> = [hero.TableColumn { title: "Name${mark(s, "*")}", width: .Fixed(share) }]
+    for i in 0..most { columns.push(hero.TableColumn { title: "${spoken(fields[i])}${mark(s, fields[i])}" }) }
+    let rows = std.num.max(4, std.f32.floor((v.height() - 330.0) / 50.0).to_i64()).to_u64()
+    hero.table(mut v, "table", s.list, columns.view_of(), t, hero.ListBox { row_height: 50.0, rows, checkmarks: false }) { event => .Listed { event } }
+}
+
+/// A note of the contract without its marks.
+pub fn said_note(text: str) -> str { capital(text.replace("`", "").replace("**", "")) }
+
+pub fn commands(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let c: view Catalog = s.link.catalog
+    top(s, mut v, .Terminal, .Default, "Every command", "All ${c.methods.len()} things the service can do, each with its own form") { _ => () }
+    hero.search_field(mut v, "find", "What do you want to do?", s.find, t, hero.Input { width: .Fixed(420.0) }) { move text => .Find { text: move text } }
+    let words = s.find.trim().lower().split(" ")
+    let shown: u64 = 0
+    hero.card(mut v, "list", t, hero.Card { padding: 10.0, gap: 0.0 }) { mut v =>
+        // What only this service does comes before what every kind of record has.
+        for k in 0..c.methods.len() * 2 {
+            let i = k % c.methods.len()
+            let m: view Method = c.methods[i]
+            if (m.crud == "") != (k < c.methods.len()) { continue }
+            if m.stream || !matches("${m.domain} ${m.name} ${m.note}".lower().replace("_", " "), words) { continue }
+            shown += 1
+            if shown > 60 { continue }
+            line(mut v, "m$i", "Run ${m.name}", t, .Run { method: i, key: "" }) { mut v =>
+                hero.hero_icon(mut v, "icon", if m.reads { .Eye } else { .Zap }, 15.0, if m.reads { t.muted } else { t.soft_foreground(.Accent) }, "")
+                v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                    strong(mut v, "name", spoken(m.name), t)
+                    if m.note != "" { quiet(mut v, "note", short(said_note(m.note), 110), t) }
+                }
+                tag(mut v, "domain", capital(m.domain), .Default, t)
+            }
+        }
+        if shown == 0 { quiet(mut v, "none", "Nothing is called that.", t) }
+        if shown > 60 { quiet(mut v, "more", "And ${shown - 60} more: type a few letters to find them.", t) }
+    }
+}
+
+priv fn system_name(method: str) -> str { let a = act_of(method).label; if a.starts_with("System ") { capital(a[7..a.len()].clone()) } else { a } }
+
+pub fn settings(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let c: view Catalog = s.link.catalog
+    top(s, mut v, .Settings, .Default, "Settings", "${s.link.service} keeps ${s.vault.rows.len()} records") { _ => () }
+    hero.card(mut v, "do", t, hero.Card { padding: 18.0, gap: 4.0 }) { mut v =>
+        head(mut v, "The service", "", t, .None)
+        for i in 0..c.methods.len() {
+            let m: view Method = c.methods[i]
+            if m.domain != "system" || m.stream || m.crud != "" { continue }
+            line(mut v, "m$i", system_name(m.name), t, .Run { method: i, key: "" }) { mut v =>
+                hero.hero_icon(mut v, "icon", act_of(m.name).icon, 16.0, t.muted, "")
+                v.col("words", ui.Box { gap: 4.0 }) { mut v => strong(mut v, "name", system_name(m.name), t); if m.note != "" { quiet(mut v, "note", short(said_note(m.note), 120), t) } }
+                hero.hero_icon(mut v, "go", .ChevronRight, 16.0, t.muted, "")
+            }
+        }
+    }
+    hero.card(mut v, "counts", t, hero.Card { padding: 18.0 }) { mut v =>
+        head(mut v, "What it keeps", "", t, .None)
+        hero.columns(mut v, "grid", hero.Columns { min_width: 190.0, gap: 6.0, most: 5 }) { mut v =>
+            for i in 0..c.roots.len() {
+                let a = about(c.roots[i].word)
+                line(mut v, c.roots[i].word, "Go to ${a.many}", t, .Tab { word: c.roots[i].word.clone() }) { mut v =>
+                    hero.hero_icon(mut v, "icon", a.icon, 14.0, t.muted, "")
+                    hero.text(mut v, "name", short(a.many, 20), t, hero.Text { size: 13.0, width: .Fill })
+                    hero.text(mut v, "count", "${s.vault.kinds[i].len()}", t, hero.Text { size: 12.5, muted: true })
+                }
+            }
+        }
+    }
+}

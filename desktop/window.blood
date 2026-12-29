@@ -1,0 +1,105 @@
+/// The window: the bar at the left, the page, and what lies over them.
+namespace business_app
+
+/// Below this the bar at the left shows only its icons.
+pub const NARROW: f32 = 960.0
+
+pub fn page_key(s: State) -> str { match s.page { .Home => "home", .Area { area } => "area${area_name(area)}${s.tab}", .Record { key } => "record$key", .Map => "map", .Work => "work", .Commands => "commands", .Settings => "settings" } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let narrow = v.width() < NARROW
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
+        if s.offline != "" { offline(s, mut v) } else {
+            v.row("layout", ui.Box { h: .Fill }) { mut v =>
+                sidebar(s, narrow, mut v)
+                v.scroll(page_key(s), ui.Box { h: .Fill, gap: 18.0, pad: all(if narrow { 16.0 } else { 28.0 }) }) { mut v =>
+                    match s.page {
+                        .Home => home(s, mut v)
+                        .Area { area } => area_page(s, area, mut v)
+                        .Record { key } => record(s, key, mut v)
+                        .Map => map_page(s, mut v)
+                        .Work => work_page(s, mut v)
+                        .Commands => commands(s, mut v)
+                        .Settings => settings(s, mut v)
+                    }
+                }
+            }
+            if s.held is .Some(h) { carried(s, h, mut v) }
+            // The palette comes in place of a form for as long as it is open: it chooses something for it.
+            if s.palette.overlay.open { hero.command_palette(mut v, "palette", s.palette, t, hero.Picker { width: 580.0, rows: 9, row_height: 48.0 }) { move event => .Command { event: move event } } }
+            else if s.result is .Some(r) { result_panel(s, r, mut v) }
+            else if s.forms.len() > 0 { editor(s, s.forms[s.forms.len() - 1], mut v) }
+            if s.question is .Some(q) { hero.alert_dialog(mut v, "sure", t, hero.AlertDialog { title: q.title.clone(), detail: q.detail.clone(), confirm: q.confirm.clone() }, .KeepIt, .Sure) }
+        }
+        // An open form has its buttons where the notices come.
+        if s.forms.len() == 0 && s.result is .None { hero.toast_region(mut v, "notices", s.notices.view_of(), t) { key => .Dismiss { key: key.clone() } } }
+        if s.forms.len() == 0 && !s.palette.overlay.open && s.result is .None && s.question is .None {
+            for i in 0..2 {
+                let mods = ui.Mods { cmd: i == 0, ctrl: i == 1 }
+                v.key(.Char(107), mods, .Palette)
+                v.key(.Char(114), mods, .Reload)
+                v.key(.Char(91), mods, .Back)
+                if s.page is .Record { key } { v.key(.Char(108), mods, .Link { key: key.clone() }); v.key(.Char(101), mods, .Edit { key: key.clone() }) }
+            }
+        }
+    }
+}
+
+priv fn offline(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("offline", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        hero.card(mut v, "card", t, hero.Card { width: .Fixed(460.0), padding: 32.0 }) { mut v =>
+            hero.empty_state(mut v, "empty", t, hero.EmptyState { title: "The business service does not answer", description: s.offline.clone(), icon: .Some(.WifiOff) }) { mut v =>
+                hero.button(mut v, "again", "Try again", t, hero.Button { icon: .Some(.RefreshCw) }, .Reload)
+            }
+        }
+    }
+}
+
+priv fn sidebar(s: State, narrow: bool, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.surface)) })
+    v.col("side", ui.Box { w: .Fixed(if narrow { 64.0 } else { 224.0 }), h: .Fill, gap: 3.0, pad: sides(12.0, 16.0), style: look }) { mut v =>
+        v.row("logo", ui.Box { gap: 10.0, align: .Center, pad: sides(4.0, 0.0) }) { mut v =>
+            badge(mut v, "mark", .Briefcase, .Accent, t)
+            if !narrow { hero.text(mut v, "name", "Business", t, hero.Text { size: 17.0, face: ui.FACE_BOLD, width: .Fill }) }
+        }
+        v.spacer("a", .Hug, .Fixed(10.0))
+        // In a low window the places scroll, and what is below them stays.
+        v.scroll("places", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
+            place(mut v, "find", .Search, "Search", "⌘K", false, t, .Palette)
+            place(mut v, "home", .LayoutDashboard, "Overview", "", s.page is .Home, t, .Go { page: .Home })
+            place(mut v, "map", .Share2, "Map", "", s.page is .Map, t, .Go { page: .Map })
+            place(mut v, "work", .ListChecks, "Work", "", s.page is .Work, t, .Go { page: .Work })
+            v.spacer("b", .Hug, .Fixed(10.0))
+            let now: Option<Area> = match s.page { .Area { area } => .Some(area), .Record { key } => .Some(s.about_key(key).area), _ => .None }
+            for a in AREAS { place(mut v, area_name(a), area_icon(a), area_name(a), "", now is .Some(b) && b == a, t, .Go { page: .Area { area: a } }) }
+        }
+        v.spacer("space", .Hug, .Fixed(6.0))
+        place(mut v, "commands", .Terminal, "Every command", "", s.page is .Commands, t, .Go { page: .Commands })
+        place(mut v, "settings", .Settings, "Settings", "", s.page is .Settings, t, .Go { page: .Settings })
+        place(mut v, "shade", if t.is_dark() { .Sun } else { .Moon }, if t.is_dark() { "Light" } else { "Dark" }, "", false, t, .Shade)
+    }
+}
+
+/// The top of a page: the way back, what it is, and what can be done.
+pub fn top(s: State, mut v: ui.View<Msg>, icon: hero.theme.IconName, color: hero.core.Color, title: str, note: str, body: (mut ui.View<Msg>) -> ()) {
+    let t = s.theme
+    v.row("top", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+        if s.trail.len() > 0 { hero.button(mut v, "back", "Back", t, hero.Button { variant: .Ghost, icon: .Some(.ArrowLeft), icon_only: true }, .Back) }
+        badge(mut v, "badge", icon, color, t)
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            hero.text(mut v, "title", short(title, 60), t, hero.Text { size: 22.0, face: ui.FACE_BOLD, width: .Fill })
+            if note != "" { quiet(mut v, "note", short(note, 110), t) }
+        }
+        body(mut v)
+    }
+}
+
+/// The deal under the pointer. It takes no input, so the pointer stays with the one in its lane.
+priv fn carried(s: State, h: Held, mut v: ui.View<Msg>) {
+    let .Some(r) = s.vault.row(h.key) else { return }
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("carried", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: std.f32.max(0.0, h.x), top: std.f32.max(0.0, h.y), right: 0.0, bottom: 0.0 } }) { mut v => deal_face(s, r, "card", .Fixed(h.w), false, mut v) }
+}

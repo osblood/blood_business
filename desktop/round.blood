@@ -1,0 +1,54 @@
+/// A check on a server that runs, without a window: `business_app --check`.
+namespace business_app
+
+/// Every record goes through its form and comes out as it was, and every method has a form. What was not
+/// typed may never change.
+pub fn rounds(mut l: Link) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    l.meet()?
+    let now = std.time.wall_ns() / 1000000000
+    let (records, wrong, made): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..l.catalog.roots.len() {
+        let at = l.catalog.roots[i].list
+        let rows = l.call(at, .Nil)?.items()
+        let c: view Catalog = l.catalog
+        let .Some(change) = c.method(c.roots[i].domain, ways(c.roots[i].word).change) else { continue }
+        let type = c.methods[change].takes
+        for x in rows {
+            records += 1
+            let was = packed(c, type, x)?
+            let out: Option<Val> = try param_of(c, form_of(c, change, x, now, false))
+            let .Some(y) = out else { wrong += 1; std.sys.Stdio.eprintln("${c.roots[i].word} ${x.text("sid")}: the form does not take it"); continue }
+            if packed(c, type, y)? != was {
+                wrong += 1
+                for f in c.objects[c.roots[i].object].fields { if packed(c, f.type, some(c, f, x.at(f.name)))? != packed(c, f.type, some(c, f, y.at(f.name)))? { std.sys.Stdio.eprintln("${c.roots[i].word} ${x.text("sid")}.${f.name} is changed: ${shape(x.at(f.name))} -> ${shape(y.at(f.name))}") } }
+            }
+        }
+    }
+    let c: view Catalog = l.catalog
+    for i in 0..c.methods.len() {
+        if c.methods[i].stream { continue }
+        let f = form_of(c, i, .Nil, now, true)
+        if c.methods[i].param != "" && f.node.kids.len() == 0 { wrong += 1; std.sys.Stdio.eprintln("${c.methods[i].name}: a form without a field") }
+        made += 1
+    }
+    std.sys.Stdio.eprintln("$records records through their form, $made forms, $wrong wrong")
+    if records == 0 || wrong > 0 { fail refuse("not as it should be") }
+}
+
+priv fn some(c: Catalog, f: Field, x: Val) -> Val { if x.is_nil() { c.empty(f.type) } else { x.clone() } }
+
+priv fn packed(c: Catalog, type: u64, v: Val) -> Vec<u8> fails { rpcbin.Fault } { let out: Vec<u8> = []; c.put(type, v, mut out)?; out }
+
+/// A value as text, for a person who looks for a difference.
+priv fn shape(x: Val) -> str {
+    match x {
+        .Nil => "-"
+        .Yes { on } => if on { "yes" } else { "no" }
+        .Int { n } => "$n"
+        .Num { x: n } => "${n}f"
+        .Text { text } => "'$text'"
+        .Money { currency, micro } => "$micro $currency"
+        .List { items } => { let out = "["; for i in items { out = "$out${shape(i)} " }; "$out]" }
+        .Obj { names, vals } => { let out = "{"; for i in 0..names.len() { out = "$out${names[i]}=${shape(vals[i])} " }; "$out}" }
+    }
+}

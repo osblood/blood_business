@@ -1,0 +1,75 @@
+/// The parts that can be wrong without a window and without a server: how things are said, what an amount
+/// is, where a deal falls, and how two records are linked.
+namespace business_app
+
+test "every area has kinds, and every kind stands in one area" {
+    let seen: Vec<str> = []
+    for a in AREAS { for w in kinds_of(a) { assert !seen.contains(w); assert about(w).area == a; seen.push(w.clone()) } }
+    assert seen.len() == 68
+}
+
+test "an amount is what was typed" {
+    assert typed_micro("12.50") == .Some(12500000)
+    assert typed_micro("1,234.5") == .Some(1234500000)
+    assert typed_micro("0.000001") == .Some(1)
+    assert typed_micro("twelve") is .None
+    for n in [0i64, 1, 500000, 12500000, 1234567890123] { assert typed_micro(plain_micro(n)) == .Some(n) }
+}
+
+priv fn taxed(worth: i64, pct: f64) -> Val { obj_val().with("amount", .Money { currency: "eur", micro: worth }).with("tax_pct", .Num { x: pct }) }
+
+priv fn dropped(x: f32) -> ui.DragEvent { ui.DragEvent { kind: .End, x, y: 300.0, start_x: 300.0, start_y: 300.0, dx: 0.0, dy: 0.0, rect: ui.Rect { x: 270.0, y: 280.0, w: 120.0, h: 80.0 } } }
+
+test "lines add up, with the tax of each" {
+    let (sum, tax, currency) = sums([taxed(3000000000, 21.0), taxed(1000000000, 0.0)])
+    assert sum == 4000000000 && tax == 630000000 && currency == "eur"
+}
+
+test "a month begins on its first day, also over the end of a year" {
+    // 28 December 2026.
+    let now: i64 = 20815 * DAY + 3600
+    assert nice_date(month_start(now, 0)) == "1 Dec 2026"
+    assert nice_date(month_start(now, 1)) == "1 Jan 2027"
+    assert nice_date(month_start(now, -12)) == "1 Dec 2025"
+    let (from, to) = span_of("quarter", now)
+    assert nice_date(from) == "1 Oct 2026" && nice_date(to) == "31 Dec 2026"
+    let (first, last) = span_of("last", now)
+    assert nice_date(first) == "1 Jan 2025" && nice_date(last) == "31 Dec 2025"
+}
+
+test "a deal falls in the lane under the pointer, and never outside the lanes" {
+    let lane = 120.0 + LANE_PAD * 2.0 + LANE_GAP
+    assert lane_at(dropped(300.0), 2, 7) == 2
+    assert lane_at(dropped(300.0 + lane), 2, 7) == 3
+    assert lane_at(dropped(300.0 - lane), 2, 7) == 1
+    assert lane_at(dropped(9000.0), 2, 7) == 6
+    assert lane_at(dropped(-9000.0), 2, 7) == 0
+}
+
+test "names are said as people say them" {
+    assert said_word("partially_paid") == "Partially paid"
+    assert with_a("invoice") == "an invoice" && with_a("company") == "a company"
+    assert key_of(3, "00a1") == "3:00a1" && root_of_key("3:00a1") == 3 && sid_of_key("3:00a1") == "00a1"
+    assert short("abcdef", 3) == "abc…" && short("abc", 3) == "abc"
+}
+
+test "an action is offered only in the state that it is for" {
+    let x = Act { method: "", label: "", icon: .Zap, when: "status=draft|sent" }
+    assert fits(x, obj_val().with("status", text_val("sent")))
+    assert !fits(x, obj_val().with("status", text_val("paid")))
+}
+
+test "what a form shows is saved again to the last place" {
+    let c = Catalog { service: "", types: [Type { kind: .Num }, Type { kind: .Time }] }
+    for x in [0.92345678f64, 1.0, 21.0, 0.1, 1234567.891, 0.000001] {
+        let n = node_of(c, Field { name: "rate", type: 0 }, .Num { x }, .None, 0, false)
+        let v: Option<Val> = try value_of(c, n)
+        assert v is .Some(w) && w is .Num { x: y } && y == x
+    }
+    // 14:30:45, and midnight.
+    for secs in [20815i64 * DAY + 52245, 20815 * DAY] {
+        let n = node_of(c, Field { name: "start_date", type: 1 }, .Int { n: secs }, .None, 0, false)
+        let v: Option<Val> = try value_of(c, n)
+        assert v is .Some(w) && w is .Int { n: k } && k == secs
+    }
+}

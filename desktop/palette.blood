@@ -1,0 +1,154 @@
+/// The palette: one field in which a few letters find any record, and what can be done with it.
+namespace business_app
+
+priv fn open_palette(mut s: State, move items: Vec<hero.Item>, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
+    s.palette = hero.PickerState.new(move items)
+    s.ask = ask
+    s.palette.overlay.show(ui.Id.none(), hero.command_query_id(ui.key("root").child("palette")), mut cmds)
+}
+
+/// The records of some kinds, those people look for most first.
+priv fn records(s: State, kinds: Vec<u64>, but: Vec<str>, mut out: Vec<hero.Item>) {
+    for area in AREAS {
+        for word in kinds_of(area) {
+            let .Some(root) = s.link.catalog.root_word(word) else { continue }
+            if !kinds.contains(root) || root >= s.vault.kinds.len() { continue }
+            for i in s.vault.kinds[root] { if !but.contains(s.vault.rows[i].key) { out.push(item_of(s, s.vault.rows[i])) } }
+        }
+    }
+}
+
+priv fn entry(key: str, label: str, detail: str, icon: hero.theme.IconName) -> hero.Item { hero.Item { key: key.clone(), label: label.clone(), detail: detail.clone(), icon: .Some(icon) } }
+
+pub fn anything(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let out: Vec<hero.Item> = []
+    if s.page is .Record { key } {
+        out.push(entry("link:$key", "Link ${short(s.vault.title(key), 40)} to…", "Anything else in the business", .Link))
+        out.push(entry("more:$key", "Do something with ${short(s.vault.title(key), 40)}", "All its actions", .Zap))
+    }
+    for w in ["company", "person", "deal", "invoice", "note", "event", "activity", "contract"] { out.push(entry("n:${s.root(w)}", "New ${about(w).one.lower()}", "", about(w).icon)) }
+    out.push(entry("go:home", "Overview", "", .LayoutDashboard))
+    out.push(entry("go:map", "Map of everything", "How it all hangs together", .Share2))
+    out.push(entry("go:work", "Work", "Projects and to-dos of the planner", .ListChecks))
+    for a in AREAS { for w in tabs_for(a) { out.push(entry("tab:$w", tab_name(w), area_name(a), if w.starts_with("*") { area_icon(a) } else { about(w).icon })) } }
+    out.push(entry("go:commands", "Every command", "All that the service can do", .Terminal))
+    out.push(entry("go:settings", "Settings", "", .Settings))
+    out.push(entry("shade", "Light or dark", "", .SunMoon))
+    records(s, [i for i in 0..s.link.catalog.roots.len()], [], mut out)
+    open_palette(mut s, move out, .Anything, mut cmds)
+}
+
+/// Everything a record can be linked with, whichever of the two holds the link.
+pub fn link_palette(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) {
+    let out: Vec<hero.Item> = []
+    let kinds = linkable(s.link.catalog, root_of_key(key))
+    records(s, kinds, [key.clone()], mut out)
+    open_palette(mut s, move out, .Link { key: key.clone() }, mut cmds)
+}
+
+pub fn choose_palette(mut s: State, path: Vec<u64>, mut cmds: ui.Cmds<Msg>) {
+    let n = node_at(s.forms[s.forms.len() - 1].node, path, 0)
+    let out: Vec<hero.Item> = []
+    for r in n.roots { let word = s.link.catalog.roots[r].word.clone(); if ways(word).make != "" { out.push(entry("n:$r", "New ${about(word).one.lower()}", "Made now, and chosen here", .Plus)) } }
+    records(s, n.roots, n.chosen, mut out)
+    open_palette(mut s, move out, .Field { path: path.clone() }, mut cmds)
+}
+
+pub fn do_palette(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(r) = s.vault.row(key) else { return }
+    let word = s.word_of(key)
+    let out: Vec<hero.Item> = []
+    if ways(word).change != "" { out.push(entry("edit", "Edit", "", .Pencil)) }
+    out.push(entry("link", "Link to something else", "", .Link))
+    for x in s.actions[r.root] { if fits(x.act, r.val) { out.push(entry("do:${x.method}", x.act.label, "", x.act.icon)) } }
+    for g in incoming(s.link.catalog, r.root) { out.push(entry("n:${g.root}:${g.field}", "New ${about(s.link.catalog.roots[g.root].word).one.lower()}", "as its ${spoken(g.field).lower()}", .Plus)) }
+    if ways(word).drop != "" { out.push(hero.Item { key: "delete", label: "Delete", icon: .Some(.Trash2), danger: true }) }
+    open_palette(mut s, move out, .Do { key: key.clone() }, mut cmds)
+}
+
+/// The kinds that can be made for a record: each field elsewhere that names one of its kind.
+pub fn incoming(c: Catalog, root: u64) -> Vec<Group> {
+    let out: Vec<Group> = []
+    for i in 0..c.roots.len() {
+        let make = ways(c.roots[i].word).make
+        let .Some(at) = c.method(c.roots[i].domain, make) else { continue }
+        let .Some(object) = c.object_of(c.methods[at].takes) else { continue }
+        for f in link_fields(c, i, root) { if c.field(object, f.name) is .Some(_) { out.push(Group { root: i, field: f.name.clone(), out: false }) } }
+    }
+    out
+}
+
+pub fn project_palette(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) {
+    let out: Vec<hero.Item> = [entry("p:$i", s.projects[i].name, said_word(s.projects[i].state), .Folder) for i in 0..s.projects.len()]
+    open_palette(mut s, move out, .Project { key: key.clone() }, mut cmds)
+}
+
+/// Links two records in one way.
+priv fn tie(mut s: State, w: Way, from: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    if w.at == "" { make(mut s, w.root, [(w.field.clone(), from.clone()), (w.other_field.clone(), w.to.clone())], [], mut cmds); return }
+    let .Some(r) = s.vault.row(w.at) else { return }
+    store(mut s, w.at, linked_val(s.link.catalog, r.root, r.val, w.field, sid_of_key(w.to)))?
+    notify(mut s, "Linked", w.label, .Success, mut cmds)
+}
+
+pub fn command(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Fs } fails { rpcbin.Fault } {
+    let ask = s.ask.clone()
+    s.ask = .Anything
+    let parts = key.split(":")
+    let record = if parts.len() == 3 && parts[0] == "r" { "${parts[1]}:${parts[2]}" } else { "" }
+    match ask {
+        .Anything => {
+            if record != "" { cmds.send(.Open { key: record }); return }
+            let rest = if parts.len() > 1 { key[parts[0].len() + 1..key.len()].clone() } else { "" }
+            match parts[0] {
+                "link" => link_palette(mut s, rest, mut cmds)
+                "more" => do_palette(mut s, rest, mut cmds)
+                "n" => make(mut s, std.num.parse_u64(rest) ?? 0, [], [], mut cmds)
+                "tab" => cmds.send(.Tab { word: rest })
+                "go" => cmds.send(.Go { page: match rest { "map" => .Map, "work" => .Work, "commands" => .Commands, "settings" => .Settings, _ => .Home } })
+                "shade" => cmds.send(.Shade)
+                _ => ()
+            }
+        }
+        .Link { key: from } => {
+            if record == "" { return }
+            let all = s.vault.ways(s.link.catalog, from, record)
+            let direct = [w.clone() for w in all if w.at != ""]
+            if all.len() == 0 { notify(mut s, "They are linked already", "", .Default, mut cmds); return }
+            // One plain way that takes nothing's place needs no question.
+            if direct.len() == 1 && direct[0].now == "" && all[0].at != "" { tie(mut s, direct[0], from, mut cmds)?; return }
+            let items: Vec<hero.Item> = [entry("w:$i", all[i].label, if all[i].now == "" { "" } else { "In place of ${all[i].now}" }, if all[i].at == "" { .Plus } else { .Link }) for i in 0..all.len()]
+            open_palette(mut s, move items, .How { ways: marked(all, from) }, mut cmds)
+        }
+        .How { ways: all } => {
+            let i = std.num.parse_u64(parts[parts.len() - 1]) ?? 0
+            if i >= all.len() { return }
+            // The first end of a new record between two was kept in `now`.
+            let from = if all[i].at == "" { all[i].now.clone() } else { "" }
+            tie(mut s, all[i], from, mut cmds)?
+        }
+        .Field { path } => {
+            if s.forms.len() == 0 { return }
+            if record != "" { change(mut s.forms[s.forms.len() - 1].node, path, 0, s.link.catalog, .Take { key: record }, s.now, mut cmds); return }
+            if parts[0] == "n" { make(mut s, std.num.parse_u64(parts[1]) ?? 0, [], path, mut cmds) }
+        }
+        .Do { key: of } => match parts[0] {
+            "edit" => cmds.send(.Edit { key: of })
+            "link" => link_palette(mut s, of, mut cmds)
+            "do" => cmds.send(.Run { method: std.num.parse_u64(parts[1]) ?? 0, key: of })
+            "n" => make(mut s, std.num.parse_u64(parts[1]) ?? 0, [(parts[2].clone(), of.clone())], [], mut cmds)
+            "delete" => cmds.send(.AskDelete { key: of })
+            _ => ()
+        }
+        .Project { key: of } => {
+            let i = std.num.parse_u64(parts[parts.len() - 1]) ?? 0
+            if i >= s.projects.len() { return }
+            let p = s.projects[i].clone()
+            tie_project(mut s, of, p.sid, p.name)?
+            planned(mut s)
+            notify(mut s, "Linked", p.name, .Success, mut cmds)
+        }
+    }
+}
+
+priv fn marked(all: Vec<Way>, from: str) -> Vec<Way> { [if w.at == "" { Way { now: from.clone(), ..w.clone() } } else { w.clone() } for w in all] }

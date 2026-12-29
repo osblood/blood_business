@@ -1,0 +1,169 @@
+/// The small pieces that every page is made of.
+namespace business_app
+
+pub fn all(n: f32) -> ui.Insets { ui.Insets.all(n) }
+
+pub fn sides(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, right: x, top: y, bottom: y } }
+
+pub fn plain(mut v: ui.View<Msg>, key: str, text: str, t: hero.theme.Theme) { hero.text(mut v, key, text, t, hero.Text { size: 14.0, width: .Fill }) }
+
+pub fn strong(mut v: ui.View<Msg>, key: str, text: str, t: hero.theme.Theme) { hero.text(mut v, key, text, t, hero.Text { size: 14.0, face: ui.FACE_MEDIUM, width: .Fill }) }
+
+pub fn quiet(mut v: ui.View<Msg>, key: str, text: str, t: hero.theme.Theme) { hero.text(mut v, key, text, t, hero.Text { size: 12.5, muted: true, width: .Fill }) }
+
+pub fn tag(mut v: ui.View<Msg>, key: str, text: str, color: hero.core.Color, t: hero.theme.Theme) { hero.chip(mut v, key, text, t, hero.Chip { color, size: .Sm }) }
+
+pub fn dot(mut v: ui.View<Msg>, key: str, color: hero.core.Color, t: hero.theme.Theme) {
+    let fill = if color == .Default { t.muted } else { t.role(color).color }
+    v.row(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(hero.ink(fill)), radius: 4.0 }) }) { _ => () }
+}
+
+/// An icon on a soft square of its color.
+pub fn badge(mut v: ui.View<Msg>, key: str, icon: hero.theme.IconName, color: hero.core.Color, t: hero.theme.Theme) {
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.soft(color, false))), radius: 10.0 })
+    v.row(key, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: look }) { mut v =>
+        hero.hero_icon(mut v, "icon", icon, 18.0, t.soft_foreground(color), "")
+    }
+}
+
+/// A line that can be pressed as a whole.
+pub fn line(mut v: ui.View<Msg>, key: str, label: str, t: hero.theme.Theme, move press: Msg, body: (mut ui.View<Msg>) -> ()) {
+    let look = v.style(ui.Style { hover_bg: .Some(hero.ink(t.surface_hover())), bg: .Some(ui.Color.clear()), radius: 12.0 })
+    v.row(key, ui.Box { gap: 12.0, align: .Center, pad: sides(10.0, 9.0), style: look }, body)
+    v.on_click(move press)
+    v.describe_click_label(label)
+}
+
+/// A line of the bar at the left.
+pub fn place(mut v: ui.View<Msg>, key: str, icon: hero.theme.IconName, label: str, hint: str, here: bool, t: hero.theme.Theme, move press: Msg) {
+    let narrow = v.width() < NARROW
+    let bg = if here { hero.ink(t.soft(.Accent, false)) } else { ui.Color.clear() }
+    let look = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(hero.ink(if here { t.soft(.Accent, true) } else { t.surface_hover() })), radius: 10.0 })
+    v.row(key, ui.Box { h: .Fixed(38.0), gap: 12.0, align: .Center, justify: if narrow { .Center } else { .Start }, pad: sides(if narrow { 0.0 } else { 11.0 }, 0.0), style: look }) { mut v =>
+        let tint = if here { t.soft_foreground(.Accent) } else { t.muted }
+        hero.hero_icon(mut v, "icon", icon, 17.0, tint, "")
+        if !narrow {
+            hero.text(mut v, "label", label, t, hero.Text { size: 14.0, face: ui.FACE_MEDIUM, color: if here { .Some(tint) } else { .None }, width: .Fill })
+            hero.text(mut v, "hint", hint, t, hero.Text { size: 12.5, muted: true })
+        }
+    }
+    v.on_click(move press)
+    v.describe_click_label(label)
+}
+
+/// `text` on one line of `width` points, cut where it does not fit. For what stands in a box of a fixed height:
+/// a label that wraps there comes to lie over the next one.
+pub fn fitted(mut v: ui.View<Msg>, text: str, size: f32, face: u8, width: f32) -> str {
+    let font = ui.Font { size_pt: size, face, explicit_face: true }
+    if v.measure_text(text, font) <= width { return text.clone() }
+    let (low, high): (u64, u64) = (0, text.len())
+    while low + 1 < high {
+        let half = (low + high) / 2
+        if v.measure_text(short(text, half), font) <= width { low = half } else { high = half }
+    }
+    short(text, low)
+}
+
+pub fn one(mut v: ui.View<Msg>, key: str, text: str, t: hero.theme.Theme, spec: hero.Text, width: f32) {
+    let cut = fitted(mut v, text, spec.size, spec.face, width - 1.0)
+    hero.text(mut v, key, cut, t, spec)
+}
+
+/// Which of these stand on which line, when each is as wide as its label and `more`.
+priv fn lines_of(mut v: ui.View<Msg>, names: Vec<str>, size: f32, more: f32, first: f32) -> Vec<Vec<u64>> {
+    let wide = hero.available_width(mut v)
+    let lines: Vec<Vec<u64>> = [[]]
+    let used = first
+    for i in 0..names.len() {
+        let w = v.measure_text(names[i], ui.Font { size_pt: size, face: ui.FACE_MEDIUM, explicit_face: true }) + more
+        if used + w > wide && used > 0.0 { lines.push([]); used = 0.0 }
+        lines[lines.len() - 1].push(i)
+        used += w
+    }
+    lines
+}
+
+/// Tabs that go on on a next line where they do not fit.
+pub fn tab_lines(mut v: ui.View<Msg>, key: str, names: Vec<str>, now: u64, t: hero.theme.Theme, send: (u64) -> Msg) {
+    let lines = lines_of(mut v, names, 14.0, 32.0, 0.0)
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        for k in 0..lines.len() { v.row_ix(k, ui.Box { gap: 4.0 }) { mut v =>
+            for i in lines[k] {
+                let here = i == now
+                let look = v.style(ui.Style { bg: .Some(if here { hero.ink(t.soft(.Accent, false)) } else { ui.Color.clear() }), hover_bg: .Some(hero.ink(if here { t.soft(.Accent, true) } else { t.surface_hover() })), radius: 9.0 })
+                v.row(names[i], ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, pad: sides(14.0, 0.0), style: look }) { mut v => hero.text(mut v, "label", names[i], t, hero.Text { size: 14.0, face: ui.FACE_MEDIUM, color: .Some(if here { t.soft_foreground(.Accent) } else { t.muted }) }) }
+                v.on_click(send(i))
+                v.describe_click_label("${names[i]}${if here { " (open)" } else { "" }}")
+            }
+        } }
+    }
+}
+
+/// Small buttons of which one can be on, on as many lines as they need.
+pub fn choices(mut v: ui.View<Msg>, key: str, names: Vec<str>, now: Option<u64>, t: hero.theme.Theme, send: (u64) -> Msg) {
+    let lines = lines_of(mut v, names, 13.0, 36.0, 0.0)
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        for k in 0..lines.len() { v.row_ix(k, ui.Box { gap: 8.0 }) { mut v => for i in lines[k] { hero.button(mut v, names[i], names[i], t, hero.Button { size: .Sm, variant: if now is .Some(n) && n == i { .Primary } else { .Tertiary } }, send(i)) } } }
+    }
+}
+
+/// The head of a card: what it is about, and what can be added to it.
+pub fn head(mut v: ui.View<Msg>, title: str, note: str, t: hero.theme.Theme, action: Option<(str, Msg)>) {
+    v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        hero.text(mut v, "title", title, t, hero.Text { size: 16.0, face: ui.FACE_MEDIUM })
+        hero.text(mut v, "note", note, t, hero.Text { size: 12.5, muted: true, width: .Fill })
+        if action is .Some(a) {
+            let (label, press) = a.clone()
+            hero.button(mut v, "add", label, t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(.Plus) }, press)
+        }
+    }
+}
+
+/// One number that matters.
+pub fn figure(mut v: ui.View<Msg>, key: str, icon: hero.theme.IconName, color: hero.core.Color, value: str, what: str, t: hero.theme.Theme) {
+    hero.card(mut v, key, t, hero.Card { padding: 16.0 }) { mut v =>
+        v.row("in", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            badge(mut v, "badge", icon, color, t)
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                hero.text(mut v, "value", value, t, hero.Text { size: 18.0, face: ui.FACE_BOLD, width: .Fill })
+                quiet(mut v, "what", what, t)
+            }
+        }
+    }
+}
+
+/// A thin bar that is `pct` full.
+pub fn bar(mut v: ui.View<Msg>, key: str, pct: u32, color: hero.core.Color, width: f32, t: hero.theme.Theme) {
+    let full = std.f32.max(20.0, width)
+    let part = std.f32.min(1.0, pct.to_f32() / 100.0)
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.default)), radius: 3.0, clip_children: true })
+    v.row(key, ui.Box { w: .Fixed(full), h: .Fixed(6.0), style: look }) { mut v =>
+        if part > 0.0 { v.row("part", ui.Box { w: .Fixed(std.f32.max(6.0, full * part)), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.role(color).color)), radius: 3.0 }) }) { _ => () } }
+    }
+    v.describe_range(pct.to_f32(), 0.0, 100.0)
+}
+
+/// A record as a small button: press it to go there.
+pub fn pill(mut v: ui.View<Msg>, key: str, icon: hero.theme.IconName, color: hero.core.Color, label: str, t: hero.theme.Theme, move press: Msg) {
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.soft(color, false))), hover_bg: .Some(hero.ink(t.soft(color, true))), radius: 8.0 })
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center, pad: sides(9.0, 5.0), style: look }) { mut v =>
+        hero.hero_icon(mut v, "icon", icon, 13.0, t.soft_foreground(color), "")
+        hero.text(mut v, "label", label, t, hero.Text { size: 12.5, face: ui.FACE_MEDIUM })
+    }
+    v.on_click(move press)
+    v.describe_click_label("Go to $label")
+}
+
+/// A record on a line of its own.
+pub fn record_line(s: State, mut v: ui.View<Msg>, r: Row, note: str) {
+    let t = s.theme
+    let a = s.about_key(r.key)
+    line(mut v, r.key, "Open ${r.title}", t, .Open { key: r.key.clone() }) { mut v =>
+        badge(mut v, "badge", a.icon, area_color(a.area), t)
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            strong(mut v, "title", short(r.title, 56), t)
+            quiet(mut v, "sub", short(if note == "" { joined_two(a.one, r.sub) } else { note }, 72), t)
+        }
+        if r.state != "" { tag(mut v, "state", said_word(r.state), word_color(r.state), t) }
+    }
+}
