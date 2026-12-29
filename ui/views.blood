@@ -1,5 +1,5 @@
 /// The views of their own: the pipeline, the month, the reports, the cap table and the work.
-namespace business_app
+namespace biz_ui
 
 // ---- the pipeline
 

@@ -1,6 +1,6 @@
 /// The contract of a service, read from what the service says of itself: its types, its methods and its
 /// kinds of records. The id of a method follows from these, so nothing here is written by hand.
-namespace business_app
+namespace biz_ui
 
 @derive(Copy, Eq, Show) pub enum Kind { Text, Yes, Int, Num, Money, Time, Unit, Word, List, Map, Obj, OneOf }
 

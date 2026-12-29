@@ -1,6 +1,6 @@
 /// What people call each kind of record, and what of it they want to see in a list. All else about a kind
 /// comes from the contract, so a kind that is not in here works too: it only looks plainer.
-namespace business_app
+namespace biz_ui
 
 /// The parts of a business. Each is a place in the bar at the left, and a group on the page of a record.
 @derive(Copy, Eq) pub enum Area { Companies, People, Sales, Activity, Money, Books, Capital, Team, Service, Papers }

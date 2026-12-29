@@ -1,6 +1,7 @@
 # blood_business: the contract is that of hero_business, the service has a name of its own
-# The programs are hbiz (the window) and hbiz_server (the service, which keeps the name blood_business).
-NAME     = hbiz_server
+# The two programs: hbiz (the service and the command line, the recipe in the Makefile, from server/)
+# and hbiz_ui (the window only, from ui/). The server keeps the name blood_business.
+NAME     = hbiz
 CONTRACT = hero_business
 
 ##@ blood_business
@@ -9,22 +10,22 @@ contract: ## Copy the contract again from ../hero_business. Commit it by itself
 	@rsync -a --delete ../hero_business/services/hero_business/ services/hero_business/
 	@git status --short services
 
-##@ The business in a window (desktop/)
-.PHONY: app app-run app-test install-app
-app: libs ## The window, in target/business_app
+##@ The business window (ui/)
+.PHONY: ui ui-run ui-test install-ui
+ui: libs ## The window, in target/biz_ui
 	@mkdir -p target
-	@$(BLOOD) build business_app.main -o target/business_app.new && mv -f target/business_app.new target/business_app
+	@$(BLOOD) build biz_ui.main -o target/biz_ui.new && mv -f target/biz_ui.new target/biz_ui
 
-install-app: app ## Build the window and put it in ~/hero/bin, as hbiz
-	@mkdir -p $(BIN) && cp target/business_app $(BIN)/hbiz.new && mv -f $(BIN)/hbiz.new $(BIN)/hbiz
+install-ui: ui ## Build the window and put it in ~/hero/bin, as hbiz_ui
+	@mkdir -p $(BIN) && cp target/biz_ui $(BIN)/hbiz_ui.new && mv -f $(BIN)/hbiz_ui.new $(BIN)/hbiz_ui
 
-# `make install` puts both there: the recipe in the Makefile does hbiz_server.
-install: install-app
+# `make install` puts both there: the recipe in the Makefile does hbiz, this adds hbiz_ui.
+install: install-ui
 
-app-run: app ## Build it and open it. The server must run: make run
-	@target/business_app
+ui-run: ui ## Build it and open it. The server must run: make run
+	@target/biz_ui
 
-app-test: app release ## The main work in the window, off the screen, on test servers of its own. PICTURES=<folder> keeps what it saw
+ui-test: ui release ## The main work in the window, off the screen, on test servers of its own. PICTURES=<folder> keeps what it saw
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
-	@desktop/test/window_test.py target/business_app $(PICTURES)
-	@desktop/test/demo.py up && target/business_app --load && desktop/test/layout_test.py target/business_app $(PICTURES); code=$$?; desktop/test/demo.py down; exit $$code
+	@ui/test/window_test.py target/biz_ui $(PICTURES)
+	@ui/test/demo.py up && BUSINESS_SERVICE=test_business_app target/biz_ui --load && ui/test/layout_test.py target/biz_ui $(PICTURES); code=$$?; ui/test/demo.py down; exit $$code

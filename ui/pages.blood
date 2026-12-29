@@ -1,5 +1,5 @@
 /// The overview, the lists, the commands, the work and the settings.
-namespace business_app
+namespace biz_ui
 
 priv struct Alarm { row: Row, why: str, color: hero.core.Color }
 

@@ -1,5 +1,5 @@
 /// The palette: one field in which a few letters find any record, and what can be done with it.
-namespace business_app
+namespace biz_ui
 
 priv fn open_palette(mut s: State, move items: Vec<hero.Item>, move ask: Ask, mut cmds: ui.Cmds<Msg>) {
     s.palette = hero.PickerState.new(move items)

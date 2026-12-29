@@ -1,6 +1,6 @@
 /// Values of the contract as bytes, and back. The same form as `rpcbin.Wire`, for types that are only
 /// known when the window runs.
-namespace business_app
+namespace biz_ui
 
 priv fn zig(v: i64) -> u64 { if v >= 0 { v.to_u64() << 1 } else { ((0 - (v + 1)).to_u64() << 1) | 1 } }
 

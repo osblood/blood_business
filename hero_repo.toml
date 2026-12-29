@@ -26,6 +26,6 @@ dioxuswidgets = []
 dependencies = []
 
 [[services.binaries]]
-name = "hbiz_server"
+name = "hbiz"
 server_args = ["--server"]
 description = "The server (--server) and the standard commands."

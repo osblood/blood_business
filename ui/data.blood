@@ -1,5 +1,5 @@
 /// What the pages show that is not a record: figures, reports, the cap table, and the planner.
-namespace business_app
+namespace biz_ui
 
 pub struct Paper { pub method: str, pub name: str, pub about: str }
 

@@ -1,6 +1,6 @@
 /// The form of any method: a tree of fields that follows from the type it takes. Everything that is made,
 /// changed or done in the window goes through one of these.
-namespace business_app
+namespace biz_ui
 
 /// How a field is filled in.
 @derive(Copy, Eq) pub enum How { Line, Page, Yes, Number, Money, Signed, Day, Word, Words, Texts, One, Many, Any, Object, Items, Fixed }

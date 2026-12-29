@@ -1,5 +1,5 @@
 /// A service of this Hero, and the session in which it is asked.
-namespace business_app
+namespace biz_ui
 
 pub struct Link {
     pub service: str

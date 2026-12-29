@@ -1,5 +1,5 @@
-/// A check on a server that runs, without a window: `business_app --check`.
-namespace business_app
+/// A check on a server that runs, without a window: `hbiz_ui --check`.
+namespace biz_ui
 
 /// Every record goes through its form and comes out as it was, and every method has a form. What was not
 /// typed may never change.

@@ -1,6 +1,6 @@
 /// A value of any type of the contract. The window learns the types from the service when it starts, so
 /// one form, one list and one page serve every kind of record.
-namespace business_app
+namespace biz_ui
 
 pub const MICRO: i64 = 1000000
 pub const DAY: i64 = 86400

@@ -1,6 +1,6 @@
 /// The parts that can be wrong without a window and without a server: how things are said, what an amount
 /// is, where a deal falls, and how two records are linked.
-namespace business_app
+namespace biz_ui
 
 test "every area has kinds, and every kind stands in one area" {
     let seen: Vec<str> = []

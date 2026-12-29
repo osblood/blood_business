@@ -1,5 +1,5 @@
 /// What the window shows and what can happen in it.
-namespace business_app
+namespace biz_ui
 
 pub enum Page {
     Home

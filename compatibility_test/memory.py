@@ -56,7 +56,7 @@ def main():
         file = WORK / f"memory_{service}.sqlite"
         for old in WORK.glob(file.name + "*"):
             old.unlink()
-        command = [str(REPO / "target/hbiz_server"), "--server", BLOOD, str(file)] if service == BLOOD else [judge, "--server"]
+        command = [str(REPO / "target/hbiz"), "--server", BLOOD, str(file)] if service == BLOOD else [judge, "--server"]
         p = compare.start(service, command, WORK / "memory.log", JUDGE_FILE=str(file))
         try:
             out[service] = work(service, p)

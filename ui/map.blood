@@ -1,5 +1,5 @@
 /// The map: one record in the middle, all it is linked with around it, and how those are linked with each other.
-namespace business_app
+namespace biz_ui
 
 priv const NODE_W: f32 = 196.0
 priv const NODE_H: f32 = 42.0

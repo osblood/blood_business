@@ -1,6 +1,6 @@
 /// Everything the service keeps, in memory: each record with its name, and each link from both its ends.
 /// So whatever is on the screen knows what it is part of, and a link can be made from either side.
-namespace business_app
+namespace biz_ui
 
 /// One link. `field` is the way to it: `owner_sid`, or `lines.account_sid`.
 pub struct Ref { pub field: str, pub to: str }

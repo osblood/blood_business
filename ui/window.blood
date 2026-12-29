@@ -1,5 +1,5 @@
 /// The window: the bar at the left, the page, and what lies over them.
-namespace business_app
+namespace biz_ui
 
 /// Below this the bar at the left shows only its icons.
 pub const NARROW: f32 = 960.0

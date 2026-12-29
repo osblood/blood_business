@@ -1,5 +1,5 @@
 /// How names, days and amounts are said.
-namespace business_app
+namespace biz_ui
 
 /// `expected_close` and `owner_sid` as people read them: `Expected close`, `Owner`.
 pub fn spoken(name: str) -> str {

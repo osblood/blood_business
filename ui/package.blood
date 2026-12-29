@@ -1,7 +1,7 @@
-/// The business tool as an app: a window over the service `blood_business`, made with BloodHeroUI.
+/// The business window as the program `hbiz_ui`: a window over the service `blood_business`, made with BloodHeroUI.
 Package {
-    name: "business_app"
-    entry: "business_app.main"
+    name: "biz_ui"
+    entry: "biz_ui.main"
     ffi: .Some { value: Ffi { symbols: [] } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

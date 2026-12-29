@@ -7,7 +7,7 @@ It has the same schemas, method ids, answers and stored file as the Rust one, an
 make            # shows all it can do
 make check      # what must be good before a push
 make run        # builds it, installs it as blood_business, and starts it under hero_proc
-make app-run    # the business in a window
+make ui-run    # the business in a window
 make test-all   # also under hero_proc with many writers, and beside the Rust one
 ```
 
@@ -17,7 +17,7 @@ It needs Blood 0.0.26, and `blood_lib` and `blood_oschema` beside this repo. `ma
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods, `<domain>_rules.blood` what a row must obey |
 | `services/hero_business` | the contract, copied from hero_business: schemas, screens and intents. `make contract` copies it again. Do not edit it here |
-| `desktop` | the business in a window: `business_app` |
+| `ui` | the business in a window, the program `hbiz_ui`: it only calls `hbiz` |
 | [compatibility_test](compatibility_test/README.md) | the same calls to Rust and to Blood, and the same file |
 | [integration_test](integration_test/README.md) | the server under hero_proc, with many writers and a `kill -9` |
 
@@ -25,7 +25,7 @@ It needs Blood 0.0.26, and `blood_lib` and `blood_oschema` beside this repo. `ma
 
 ## The window
 
-`make app-run` opens it on the service that runs here. It is made with BloodHeroUI.
+`make ui-run` opens it on the service that runs here. It is made with BloodHeroUI.
 
 - **Link** on any record finds anything else in the business in a few letters, and links the two, whichever of them holds the link. When there is more than one way it asks which.
 - **Links** shows every way in which a record is linked, and takes a link away or makes something new that is linked from the start. **Map** draws it, and pressing something puts that in the middle.
@@ -34,7 +34,7 @@ It needs Blood 0.0.26, and `blood_lib` and `blood_oschema` beside this repo. `ma
 
 `BUSINESS_SERVICE` and `PLANNER_SERVICE` name other services than `blood_business` and `blood_planner`; `BUSINESS_POLL` is how often, in seconds, it looks for what others changed (30; 0 is never). Times are in UTC.
 
-`make app-test` does the main work in windows off the screen, on test servers that it takes away again: it also puts every record through its form unchanged, and looks on every page in three sizes for text that lies over other text.
+`make ui-test` does the main work in windows off the screen, on test servers that it takes away again: it also puts every record through its form unchanged, and looks on every page in three sizes for text that lies over other text.
 
 ## The 13 domains
 

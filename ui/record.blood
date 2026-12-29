@@ -1,5 +1,5 @@
 /// One record: what it is, what belongs to it, and what can be done with it.
-namespace business_app
+namespace biz_ui
 
 pub fn record(s: State, key: str, mut v: ui.View<Msg>) {
     let t = s.theme

@@ -14,7 +14,7 @@ from blood_ui import Ui
 
 PROGRAM, FOLDER = os.path.abspath(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else ""
 BUSINESS, PLANNER = "test_business_work", "test_business_planner"
-PLANNER_PROGRAM = os.path.expanduser("~/hero/bin/hplanner_server")
+PLANNER_PROGRAM = os.path.expanduser("~/hero/bin/hplanner")
 PRESS = ("button", "tab", "row", "list item", "option", "switch", "checkbox")
 LINE = re.compile(r'^(\w+)\s+(\w[\w ]*?) "(.*)"((?: \[[^\]]*\])*)  at (-?\d+),(-?\d+) size (\d+)x(\d+)', re.M)
 

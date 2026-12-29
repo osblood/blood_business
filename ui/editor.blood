@@ -1,5 +1,5 @@
 /// The panel at the right, in which everything is made, changed and done.
-namespace business_app
+namespace biz_ui
 
 priv const WIDE: f32 = 460.0
 
