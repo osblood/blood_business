@@ -9,7 +9,7 @@ NAME = compare.BLOOD
 DATA = compare.VAR / NAME
 FILE = DATA / "integration.sqlite"
 SOCKET = compare.VAR / "sockets/local" / NAME / "rpc_bin.sock"
-SERVER = f"{REPO}/target/blood_business --server {NAME} {FILE}"
+SERVER = f"{REPO}/target/hbiz_server --server {NAME} {FILE}"
 WRITERS, ROWS, INVOICES = 16, 1600, 160
 since = time.time()
 

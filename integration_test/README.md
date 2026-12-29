@@ -1,6 +1,6 @@
 # Integration test
 
-`target/blood_business` as a real service: hero_proc runs it, and every call goes through hero_router.
+`target/hbiz_server` as a real service: hero_proc runs it, and every call goes through hero_router.
 
 ```bash
 make build              # in the root of the repo

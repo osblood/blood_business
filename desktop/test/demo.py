@@ -9,7 +9,7 @@ import pathlib, shutil, socket, subprocess, sys, time
 REPO = pathlib.Path(__file__).resolve().parents[2]
 VAR = pathlib.Path.home() / "hero/var"
 NAME = sys.argv[2] if len(sys.argv) > 2 else "test_business_app"
-PROGRAM = sys.argv[3] if len(sys.argv) > 3 else f"{REPO}/target/blood_business"
+PROGRAM = sys.argv[3] if len(sys.argv) > 3 else f"{REPO}/target/hbiz_server"
 assert NAME.startswith("test_"), "a test server is called test_..."
 DATA = VAR / NAME
 SOCKET = VAR / "sockets/local" / NAME / "rpc_bin.sock"

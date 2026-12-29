@@ -167,7 +167,7 @@ def main():
         return corpus(judge)
     wrong = calls = 0
     keep = WORK / ("demo_of_blood.sqlite" if back else "demo.sqlite")
-    ours = lambda file: [str(REPO / "target/blood_business"), "--server", BLOOD, str(file)]
+    ours = lambda file: [str(REPO / "target/hbiz_server"), "--server", BLOOD, str(file)]
     if back:
         keep.unlink(missing_ok=True)  # another build may write another file
     if demo and not keep.exists():
