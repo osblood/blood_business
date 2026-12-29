@@ -1,0 +1,97 @@
+# Tax codes of one book: each VAT or sales-tax rate, where its tax is booked and which return boxes it feeds.
+view tax_codes "Tax codes"
+
+import "widgets/frame"
+
+use blood_business.accounting
+
+state bookpick: string = ""
+state editing: bool = False
+state form_error: string = ""
+state draft: TaxCode = {book_sid="", code="", name="", kind="vat", scope="both", rate=0.0, price_included=False, account_sid="", reverse_charge=False, reverse_account_sid="", deductible_pct=100.0, base_grids=[], tax_grids=[], reverse_grids=[], active=True}
+
+query books = blood_business.accounting.book_list_full()
+query codes = blood_business.accounting.tax_code_list_full()
+query accounts = blood_business.accounting.account_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let acc_name = accounts.?value.orValue([]).filter(a, a.book_sid == book).map(a, {sid=a.?sid.orValue("0000"), label=a.code + " " + a.name})
+let accids = [""] + acc_name.map(a, a.sid)
+let acclabels = ["None"] + acc_name.map(a, a.label)
+let rows = codes.?value.orValue([]).filter(t, t.book_sid == book).map(t, {sid=t.?sid.orValue("0000"), code=t.code, name=t.name, kind=string(t.kind), scope=string(t.scope), rate=t.rate, account=acc_name.filter(a, a.sid == t.account_sid).map(a, a.label).join(""), boxes=(t.base_grids + t.tax_grids + t.reverse_grids).join(", "), active=t.active})
+
+action save() = call blood_business.accounting.tax_code_save(data=draft)
+    on ok
+        set editing = False
+        set form_error = ""
+        reload codes
+        toast success "Tax code saved"
+    on err: set form_error = err.message
+
+action remove(sid: string) = call blood_business.accounting.tax_code_remove(sid=sid)
+    confirm {title=("Delete tax code " + rows.filter(r, r.sid == sid).map(r, r.code).join("") + "?"), effect="Only possible while no entry line uses it. Otherwise stop offering it instead.", verb="Delete"}
+    on ok
+        reload codes
+        toast success "Tax code deleted"
+    on err: toast danger err.message
+
+BizFrame active="tax_codes" title="Tax codes"
+    PageHead "Tax codes" sub="Each VAT or sales-tax rate of the book: where its tax is booked and which return boxes it feeds."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "Add tax code" tone=primary icon="plus"
+            disabled = book == "0000"
+            on click
+                set draft = {book_sid=book, code="", name="", kind="vat", scope="both", rate=0.0, price_included=False, account_sid="", reverse_charge=False, reverse_account_sid="", deductible_pct=100.0, base_grids=[], tax_grids=[], reverse_grids=[], active=True}
+                set form_error = ""
+                set editing = True
+    LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=codes method="blood_business.accounting.tax_code_list_full" retry=true
+            on retry: reload codes
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet. Set one up under Ledger." icon="grid"
+    elif (books.loading && !books.?value.hasValue()) || (codes.loading && !codes.?value.hasValue())
+        Skeleton rows=6
+    elif book != "0000" && codes.?value.hasValue()
+        Table rows as t key=t.sid clamp=true
+            on select
+                set draft = codes.?value.orValue([]).filter(x, x.?sid.orValue("0000") == key).first().orValue(draft)
+                set form_error = ""
+                set editing = True
+            Col "Code" width="110px" by=t.code
+                El t.code tag="b"
+            Col "Tax" by=t.name
+                Text t.name
+            Col "Kind" width="110px" by=t.kind filter=true
+                Text t.kind tone=mut
+            Col "On" width="90px" by=t.scope filter=true
+                Text t.scope tone=mut
+            Col "Rate" width="90px" by=t.rate align=right
+                Text ("%.3f".format([t.rate]) + " %")
+            Col "Booked on" by=t.account
+                Text t.account tone=mut
+            Col "Return boxes" width="160px" by=t.boxes
+                Text t.boxes tone=mut
+            Col "Status" width="110px" by=(t.active ? "offered" : "not offered") filter=true
+                Badge (t.active ? "offered" : "not offered") tone=(t.active ? "success" : "neutral")
+            Col "" width="90px" sort=false
+                Button "Delete" size=sm tone=danger busy=remove.running
+                    on click: remove(sid=t.sid)
+            empty
+                EmptyState "No tax code in this book. A book set up from a starter chart comes with its country's codes." icon="grid"
+    Modal (!draft.?sid.hasValue() ? "New tax code" : "Edit tax code") open=editing width=720
+        on close: set editing = False
+        Field "Tax booked on"
+            Select accids labels=acclabels value<=>draft.account_sid width="100%"
+        Field "Due side of a reverse charge booked on"
+            Select accids labels=acclabels value<=>draft.reverse_account_sid width="100%"
+        AutoForm type=TaxCode value<=>draft mode=(!draft.?sid.hasValue() ? "create" : "edit") omit=["book_sid", "account_sid", "reverse_account_sid"] require=["code", "name"] submit_label="Save"
+            on submit: save()
+            on cancel: set editing = False
+        if form_error != ""
+            LoadError text=form_error title="Could not save the tax code" method="blood_business.accounting.tax_code_save"

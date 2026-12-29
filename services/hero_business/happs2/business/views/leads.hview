@@ -1,0 +1,150 @@
+# Prospects not yet qualified: first contact until they are qualified, dropped or
+# converted. A row opens the lead to edit or delete it.
+view leads "Leads"
+
+import "widgets/frame"
+
+use blood_business.crm
+
+# What may be saved as an e-mail address and as a phone number; empty is fine.
+fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
+fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
+
+query leads = blood_business.crm.lead_list_full()
+query campaigns = blood_business.crm.campaign_list_full()
+
+state open: bool = false
+state is_new: bool = true
+state tried: bool = false
+state f_name: string = ""
+state f_amount: string = ""
+state f_cur: string = "eur"
+state draft: Lead = {name="-", company_name="", email="", phone="", title="", country="", status="new", source="", campaign_sid="", owner_sid="", notes="", tags=[], converted_company_sid="", converted_person_sid="", converted_deal_sid=""}
+
+let statuses = ["new", "contacted", "qualified", "unqualified", "converted"]
+let ratings = ["", "hot", "warm", "cold"]
+let rating_labels = ["Not rated", "Hot", "Warm", "Cold"]
+let camps = campaigns.?value.orValue([])
+let camp_sids = [""] + camps.map(c, c.?sid.orValue("0000"))
+let camp_names = ["No campaign"] + camps.map(c, string(c.name))
+let rows = leads.?value.orValue([]).map(l, {sid=l.?sid.orValue("0000"), name=string(l.name), company=l.company_name, email=l.email, status=string(l.status), rating=(has(l.rating) ? string(l.rating) : ""), source=l.source, campaign=camps.filter(c, c.?sid.orValue("0000") == l.campaign_sid).map(c, string(c.name)).join(""), value=(has(l.estimated_value) ? double(l.estimated_value[1]) / 1000000.0 : 0.0), cur=(has(l.estimated_value) ? l.estimated_value[0].upperAscii() : "")})
+let n_open = rows.filter(r, !(r.status in ["converted", "unqualified"])).size()
+
+action save() = call blood_business.crm.lead_set(data=draft)
+    on ok
+        set open = false
+        toast success "Lead saved"
+        reload leads
+    on err: toast danger err.message
+
+action remove() = call blood_business.crm.lead_delete(sid=draft.?sid.orValue("0000"))
+    confirm {title=("Delete " + string(draft.name) + "?"), effect="The lead is removed.", object=[["Lead", string(draft.name)]], verb="Delete"}
+    on ok
+        set open = false
+        toast "Lead deleted"
+        reload leads
+    on err: toast danger err.message
+
+BizFrame active="leads" title="Leads"
+    PageHead "Leads" sub=(leads.?value.hasValue() ? string(size(rows)) + " leads · " + string(n_open) + " still open" : "")
+        Button "Add lead" tone=primary icon="plus"
+            on click
+                set draft = {name="-", company_name="", email="", phone="", title="", country="", status="new", source="", campaign_sid="", owner_sid="", notes="", tags=[], converted_company_sid="", converted_person_sid="", converted_deal_sid=""}
+                set f_name = ""
+                set f_amount = ""
+                set tried = false
+                set is_new = true
+                set open = true
+    LoadError of=leads method="blood_business.crm.lead_list_full" retry=true
+        on retry: reload leads
+    if leads.loading && !leads.?value.hasValue()
+        Skeleton rows=6
+    elif leads.?value.hasValue()
+        Table rows as l key=l.sid clamp=true
+            on select
+                set draft = leads.?value.orValue([]).filter(x, x.?sid.orValue("0000") == key).first().orValue(draft)
+                set f_name = string(draft.name)
+                set f_amount = ""
+                set f_cur = draft.?estimated_value.orValue(["eur", 0])[0]
+                set tried = false
+                set is_new = false
+                set open = true
+            Col "Name" by=l.name
+                El l.name tag="b"
+            Col "Company" by=l.company
+                Text l.company
+            Col "Email" by=l.email
+                Text l.email tone=mut
+            Col "Status" width="120px" by=l.status filter=true
+                Pill l.status tone=(l.status == "converted" || l.status == "qualified" ? "success" : "neutral")
+            Col "Rating" width="100px" by=l.rating filter=true
+                Pill l.rating tone=(l.rating == "hot" ? "danger" : l.rating == "warm" ? "warning" : "info")
+            Col "Source" width="120px" by=l.source filter=true
+                Text l.source tone=mut
+            Col "Campaign" width="140px" by=l.campaign
+                Text l.campaign tone=mut
+            Col "Deal size" width="130px" by=l.value align=right
+                Text (l.cur == "" ? "" : l.cur + " " + string(int(l.value)))
+            empty
+                EmptyState "No leads yet" icon="people"
+    Modal (is_new ? "New lead" : "Edit lead") open=open width=560
+        on close: set open = false
+        Form gap=3
+            on submit
+                set tried = true
+                if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
+                    set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
+                    save()
+            Row gap=3
+                Field "Name" error=(tried && f_name.trim() == "" ? "Give the lead a name." : "")
+                    TextInput value<=>f_name
+                Field "Company"
+                    TextInput value<=>draft.company_name
+            Row gap=3
+                Field "Email" error=(tried && !mail_ok(draft.email) ? "Check the e-mail address: it should look like name@example.com." : "")
+                    TextInput value<=>draft.email
+                Field "Phone" error=(tried && !phone_ok(draft.phone) ? "Check the phone number: digits, spaces and + only." : "")
+                    TextInput value<=>draft.phone
+            Row gap=3
+                Field "Job title"
+                    TextInput value<=>draft.title
+                Field "Country"
+                    TextInput value<=>draft.country
+            Row gap=3
+                Field "Status"
+                    Select statuses value=string(draft.status)
+                        on change: set draft.status = json.decode(json.encode(value), LeadStatus).orValue(draft.status)
+                Field "Rating"
+                    Select ratings labels=rating_labels value=(has(draft.rating) ? string(draft.rating) : "")
+                        on change
+                            if value != "": set draft.rating = json.decode(json.encode(value), LeadRating).orValue("hot")
+                Field "Source"
+                    TextInput value<=>draft.source placeholder="web form, event, referral"
+            Row gap=3
+                Field "Campaign"
+                    Select camp_sids labels=camp_names value<=>draft.campaign_sid
+                Field "Owner sid"
+                    TextInput value<=>draft.owner_sid
+            Row gap=3
+                Field "Rough deal size" hint=(is_new ? "" : "Leave empty to keep the current value")
+                    TextInput value<=>f_amount placeholder="0"
+                Field "Currency"
+                    Select ["eur", "usd", "gbp", "chf"] value=f_cur
+                        on change: set f_cur = value
+            Field "Notes"
+                TextArea value<=>draft.notes rows=3
+        slot actions
+            FormActions
+                Button "Cancel"
+                    on click: set open = false
+                Button "Save" tone=primary
+                    on click
+                        set tried = true
+                        if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone) && f_amount.trim() != "": set draft.estimated_value = [(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), int(math.round(double(f_amount) * 1000000.0))]
+                        if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
+                            set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
+                            save()
+                slot danger
+                    if !is_new
+                        Button "Delete" tone=danger busy=remove.running
+                            on click: remove()

@@ -1,0 +1,218 @@
+# Tax returns of one book: work out a period from the posted books, check the boxes, file, settle and pay.
+view tax_returns "Tax returns"
+
+import "widgets/frame"
+
+use blood_business.accounting
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
+state bookpick: string = ""
+state picked: string = ""
+state adding: bool = False
+state filing: bool = False
+state settling: bool = False
+state n_kind: string = "vat"
+state n_start: string = ""
+state n_end: string = ""
+state n_jur: string = ""
+state fl_date: string = ""
+state fl_ref: string = ""
+state s_date: string = ""
+state s_pay: bool = False
+state s_bank: string = ""
+state draft: TaxReturn = {book_sid="", kind="vat", jurisdiction="", period_start=0, period_end=0, grids={}, payable={amount=["eur", 0], negative=False}, status="draft", reference="", settlement_entry_sid=""}
+
+query books = blood_business.accounting.book_list_full()
+query returns = blood_business.accounting.tax_return_list_full()
+query banks = blood_business.accounting.bank_account_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let cur = blist.filter(b, b.?sid.orValue("0000") == book).map(b, b.currency).first().orValue("eur")
+let rlist = returns.?value.orValue([]).filter(r, r.book_sid == book)
+let bk = banks.?value.orValue([]).filter(b, b.book_sid == book && b.active)
+let bkids = bk.map(b, b.?sid.orValue("0000"))
+let bknames = bk.map(b, b.name)
+let rows = rlist.map(r, {sid=r.?sid.orValue("0000"), from=r.period_start, period=day_s(day(r.period_start)) + " to " + day_s(day(r.period_end)), kind=string(r.kind), jur=r.jurisdiction, amount=smoney(r.payable), status=string(r.status), filed=r.?filed_date.hasValue() ? day(r.?filed_date.orValue(0)) : "", ref=r.reference})
+let sel = rlist.filter(r, r.?sid.orValue("0000") == picked)
+let sel_status = sel.map(r, string(r.status)).first().orValue("")
+let boxes = sel.map(r, r.grids).first().orValue({})
+let box_rows = boxes.map(k, {box=k, amount=boxes[?k].hasValue() ? smoney(boxes[?k].orValue({amount=["eur", 0], negative=False})) : ""})
+let settle_entry = sel.map(r, r.settlement_entry_sid).first().orValue("")
+let pay_entry = sel.map(r, r.?payment_entry_sid.orValue("")).first().orValue("")
+
+action compute(sid: string) = call blood_business.accounting.tax_return_compute(sid=sid)
+    on ok
+        reload returns
+        toast success "Return worked out from the posted entries"
+    on err: toast danger err.message
+
+action create() = call blood_business.accounting.tax_return_set(data={book_sid=book, kind=json.decode(json.encode(n_kind), TaxKind).orValue("vat"), jurisdiction=n_jur, period_start=(n_start != "" ? int(timestamp(n_start + "T00:00:00Z")) : 0), period_end=(n_end != "" ? int(timestamp(n_end + "T00:00:00Z")) : 0), grids={}, payable={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], negative=False}, status="draft", reference="", settlement_entry_sid=""})
+    on ok
+        set adding = False
+        set picked = result.replace("\"", "")
+        compute(sid=result.replace("\"", ""))
+    on err: toast danger err.message
+
+action mark_filed() = call blood_business.accounting.tax_return_set(data=draft)
+    on ok
+        set filing = False
+        reload returns
+        toast success "Marked filed"
+    on err: toast danger err.message
+
+action settle() = call blood_business.accounting.tax_return_settle(req={sid=picked, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), pay=s_pay, bank_account_sid=s_bank})
+    on ok
+        set settling = False
+        reload returns
+        toast success "Return settled in the ledger"
+    on err: toast danger err.message
+
+action remove(sid: string) = call blood_business.accounting.tax_return_delete(sid=sid)
+    confirm {title=("Delete the " + rows.filter(r, r.sid == sid).map(r, r.kind + " return of " + r.period).join("") + "?"), effect="Only a draft should be deleted.", verb="Delete"}
+    on ok
+        set picked = ""
+        reload returns
+    on err: toast danger err.message
+
+BizFrame active="tax_returns" title="Tax returns"
+    PageHead "Tax returns" sub="Work out a period's return from the posted books, check the boxes and the amount due, then mark it filed and paid."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "New return" tone=primary icon="plus"
+            disabled = book == "0000"
+            on click
+                set n_kind = "vat"
+                set n_start = ""
+                set n_end = ""
+                set n_jur = ""
+                set adding = True
+    LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=returns method="blood_business.accounting.tax_return_list_full" retry=true
+            on retry: reload returns
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet. Set one up under Ledger." icon="grid"
+    elif (books.loading && !books.?value.hasValue()) || (returns.loading && !returns.?value.hasValue())
+        Skeleton rows=4
+    elif book != "0000" && returns.?value.hasValue()
+        Table rows as r key=r.sid selected=picked clamp=true
+            on select: set picked = key
+            Col "Period" by=r.from
+                El r.period tag="b"
+            Col "Tax" width="110px" by=r.kind filter=true
+                Text r.kind tone=mut
+            Col "Filed with" width="110px" by=r.jur
+                Text r.jur tone=mut
+            Col "Amount" width="150px" align=right
+                Text r.amount
+            Col "Status" width="110px" by=r.status filter=true
+                Badge r.status tone=(r.status == "paid" ? "success" : (r.status == "filed" ? "warning" : "neutral"))
+            Col "Filed on" width="110px" by=r.filed
+                Text day_s(r.filed) tone=mut
+            Col "Reference" width="140px" by=r.ref
+                Text r.ref tone=mut
+            empty
+                EmptyState "No return in this book yet. Start one for a period: its boxes are worked out from the posted entries." icon="file"
+        if size(sel) > 0
+            Card title="Return" padding=4
+                Row gap=2 wrap=true
+                    if sel_status == "draft"
+                        Button "Work it out again" busy=compute.running
+                            on click: compute(sid=picked)
+                        Button "Mark filed" tone=primary
+                            on click
+                                set fl_date = ""
+                                set fl_ref = ""
+                                set filing = True
+                        Button "Delete" tone=danger busy=remove.running
+                            on click: remove(sid=picked)
+                    if sel_status == "filed" && settle_entry == ""
+                        Button "Settle in the ledger" tone=primary
+                            on click
+                                set s_date = ""
+                                set s_pay = False
+                                set s_bank = bkids.first().orValue("0000")
+                                set settling = True
+                Table box_rows as b key=b.box search=false page_size=0 clamp=true
+                    Col "Box" width="120px" by=b.box
+                        El b.box tag="b"
+                    Col "Amount" align=right by=b.amount
+                        Text b.amount
+                    empty
+                        EmptyState "No box has an amount: nothing taxed was posted in this period." icon="check"
+                if settle_entry != ""
+                    KeyValue [["Settlement entry", settle_entry], ["Payment entry", pay_entry]]
+    Modal "New return" open=adding width=440
+        on close: set adding = False
+        Column gap=3
+            Field "Tax"
+                Select ["vat", "sales_tax", "use_tax", "withholding"] labels=["VAT", "Sales tax", "Use tax", "Withholding tax"] value<=>n_kind width="100%"
+            Field "First day of the period"
+                DateInput value<=>n_start
+            Field "Last day of the period"
+                DateInput value<=>n_end
+            Field "Filed with (empty = the book's country)"
+                TextInput value<=>n_jur placeholder="BE"
+            Text "The boxes are totalled from the entries posted in the period. Post everything first." tone=mut size=12
+        slot actions
+            Button "Cancel"
+                on click: set adding = False
+            Button "Work out the return" tone=primary
+                disabled = n_start == "" || n_end == "" || create.running
+                on click: create()
+    Modal "Mark the return filed" open=filing width=420
+        on close: set filing = False
+        Column gap=3
+            Field "Submitted on"
+                DateInput value<=>fl_date
+            Field "Filing or acknowledgement number"
+                TextInput value<=>fl_ref
+        slot actions
+            Button "Cancel"
+                on click: set filing = False
+            Button "Mark filed" tone=primary
+                disabled = fl_date == "" || mark_filed.running
+                on click
+                    set draft = rlist.filter(r, r.?sid.orValue("0000") == picked).first().orValue(draft)
+                    set draft.status = "filed"
+                    set draft.filed_date = (fl_date != "" ? int(timestamp(fl_date + "T00:00:00Z")) : 0)
+                    set draft.reference = fl_ref
+                    mark_filed()
+    Modal "Settle the return" open=settling width=440
+        on close: set settling = False
+        Column gap=3
+            Text "The period's tax accounts are cleared into the book's settlement account on the day below." tone=mut
+            Field "Booking date"
+                DateInput value<=>s_date
+            Checkbox "Also book the payment (or refund) through the bank and mark the return paid" value<=>s_pay
+            if s_pay
+                Field "Bank account"
+                    Select bkids labels=bknames value<=>s_bank width="100%"
+        slot actions
+            Button "Cancel"
+                on click: set settling = False
+            Button "Settle" tone=primary
+                disabled = s_date == "" || settle.running
+                on click: settle()

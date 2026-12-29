@@ -1,0 +1,130 @@
+# The deal pipeline as a board, one column per stage. A card shows
+# its value and probability; picking one shows its details beside the board.
+view pipeline "Pipeline"
+
+import "widgets/frame"
+
+use blood_business.deals
+use blood_business.crm
+
+fn micro_of(t: string) -> int = t.trim() == "" ? 0 : int(math.round(double(t) * 1000000.0))
+
+state selected: string = "" route
+state creating: bool = false
+state tried: bool = false
+state f_name: string = ""
+state f_amount: string = ""
+state draft: blood_business/deals/Deal = {name="-", kind="sale", stage="lead", value=["eur", 0], company_sid="", person_sids=[], owner_sid="", source="", next_step="", lost_reason="", lead_sid="", campaign_sid="", instrument_sid="", about="", tags=[], probability=10}
+
+query opps = blood_business.deals.deal_list_full()
+query companies = blood_business.crm.company_list_full()
+
+let cos = companies.?value.orValue([])
+let stages = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing", "won", "lost"]
+let labels = ["Lead", "Qualified", "Proposal", "Negotiation", "Due diligence", "Closing", "Won", "Lost"]
+let rows = opps.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii(), prob=o.?probability.orValue(0), next=o.next_step, desc=o.about, source=o.source, co_sid=o.company_sid, company=cos.filter(c, c.?sid.orValue("0000") == o.company_sid).map(c, string(c.name)).join("")})
+let co_sids = [""] + cos.map(c, c.?sid.orValue("0000"))
+let co_names = ["No company"] + cos.map(c, string(c.name))
+let picked = rows.filter(r, r.sid == selected)
+let open_rows = rows.filter(r, !(r.stage in ["won", "lost"]))
+let open_curs = open_rows.filter(r, size(open_rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
+let open_value_text = open_curs.map(c, c + " " + string(int(0.0 + math.sum(open_rows.filter(r, r.cur == c).map(r, r.value))))).join(" · ")
+
+# A dragged card: the whole record is written back with its new stage.
+action move(to: string) = call blood_business.deals.deal_set(data=draft)
+    on ok
+        toast success ("Moved to " + to)
+        reload opps
+    on err: toast danger err.message
+
+action create() = call blood_business.deals.deal_set(data=draft)
+    on ok
+        set creating = false
+        toast success ("Added " + string(draft.name))
+        reload opps
+    on err: toast danger err.message
+
+component OppCard(name: string, company: string, value: double, cur: string, prob: int)
+    Column gap=1
+        El name tag="b"
+        if company != ""
+            Text company tone=mut size=12
+        Row gap=2 align=center
+            Text (cur + " " + string(int(value))) size=12
+            Spacer
+            Text (string(prob) + "%") tone=mut size=12
+
+BizFrame active="pipeline" title="Pipeline"
+    PageHead "Pipeline" sub=(opps.?value.hasValue() ? string(size(open_rows)) + " open · " + open_value_text + " open value" : "")
+        Button "New opportunity" tone=primary icon="plus"
+            on click
+                set draft = {name="-", kind="sale", stage="lead", value=["eur", 0], company_sid="", person_sids=[], owner_sid="", source="", next_step="", lost_reason="", lead_sid="", campaign_sid="", instrument_sid="", about="", tags=[], probability=10}
+                set f_name = ""
+                set f_amount = ""
+                set tried = false
+                set creating = true
+    LoadError of=opps method="blood_business.deals.deal_list_full" retry=true
+        on retry: reload opps
+    if opps.loading && !opps.?value.hasValue()
+        Skeleton rows=6
+    elif opps.?value.hasValue()
+        Row gap=4 align=start
+            Column gap=2 grow=1
+                Text "Eight stages: scroll the board sideways (shift + wheel, or swipe) to see Closing, Won and Lost." tone=mut size=14
+                Board rows as o key=o.sid columns=stages labels=labels group="stage" selected=selected
+                    on select: set selected = key
+                    on move
+                        set draft = opps.?value.orValue([]).filter(x, x.?sid.orValue("0000") == key).first().orValue(draft)
+                        set draft.stage = json.decode(json.encode(column), DealStage).orValue(draft.?stage.orValue("lead"))
+                        move(to=column)
+                    item o
+                        OppCard o.name company=o.company value=o.value cur=o.cur prob=o.prob
+            for o in picked key o.sid max 1
+                Card title=o.name padding=4
+                    Column gap=3
+                        KeyValue [["Company", o.company], ["Stage", o.stage], ["Value", o.cur + " " + string(int(o.value))], ["Probability", string(o.prob) + "%"], ["Source", o.source], ["Next step", o.next]]
+                        Text o.desc tone=mut
+                        Row gap=2
+                            if o.co_sid != ""
+                                Button "Open company" size=sm
+                                    on click: go company(sid=o.co_sid)
+                            Button "Open" size=sm tone=primary
+                                on click: go opportunity(sid=o.sid)
+                            Button "Close" size=sm
+                                on click: set selected = ""
+    Modal "New opportunity" open=creating width=520
+        on close: set creating = false
+        Form gap=3
+            on submit
+                if f_name.trim() != "":
+                    set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
+                    set draft.value = [draft.value[0], micro_of(f_amount)]
+                    create()
+            Field "Name" error=(tried && f_name.trim() == "" ? "Give the opportunity a name." : "")
+                TextInput value<=>f_name
+            Field "Customer"
+                Select co_sids labels=co_names value<=>draft.company_sid placeholder="No company"
+            Row gap=3
+                Field "Value"
+                    TextInput value<=>f_amount placeholder="0"
+                Field "Currency"
+                    Select ["eur", "usd", "gbp", "chf"] value=draft.value[0]
+                        on change: set draft.value = [(value == "usd" ? "usd" : value == "gbp" ? "gbp" : value == "chf" ? "chf" : "eur"), 0]
+            Row gap=3
+                Field "Stage"
+                    Select stages value=string(draft.?stage.orValue("lead"))
+                        on change: set draft.stage = json.decode(json.encode(value), DealStage).orValue(draft.?stage.orValue("lead"))
+                Field "Source"
+                    TextInput value<=>draft.source
+            Field "Description"
+                TextArea value<=>draft.about rows=3
+        slot actions
+            Button "Cancel"
+                on click: set creating = false
+            Button "Add opportunity" tone=primary
+                on click
+                    set tried = true
+                    if f_name.trim() != "":
+                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
+                        set draft.value = [draft.value[0], micro_of(f_amount)]
+                        create()

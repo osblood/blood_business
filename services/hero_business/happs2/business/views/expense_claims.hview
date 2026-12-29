@@ -1,0 +1,170 @@
+# Money spent for the company, to be paid back. Submitted claims first.
+view expense_claims "Expense claims"
+
+import "widgets/frame"
+
+use blood_business.hr
+use blood_business.crm
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+query claims = blood_business.hr.expense_claim_list_full()
+query people = blood_business.crm.person_list_full()
+
+state editing: bool = false
+state f_date: string = ""
+state f_cur: string = "eur"
+state f_amount: int = 0
+state f_cat: string = ""
+state f_desc: string = ""
+state tried: bool = false
+state form_error: string = ""
+
+state deciding: bool = false
+state d_sid: string = ""
+state d_approve: bool = true
+state d_who: string = ""
+state d_note: string = ""
+state d_error: string = ""
+
+fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
+
+let ps = people.?value.orValue([])
+let rows = claims.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), by=c.claimed_by, who=ps.filter(p, p.?sid.orValue("0000") == c.person_sid).map(p, p.name).join(""), date=c.date, cur=c.amount[0], amount=double(c.amount[1]) / 1000000.0, cat=c.category, desc=c.description, status=string(c.status), note=c.?decision_note.orValue(""), payroll=c.employee_sid != "", paid_in=c.pay_run_sid}).sortBy(c, (c.status == "submitted" ? 0 : 1) * 100000000000 - c.date)
+let waiting = rows.filter(r, r.status == "submitted")
+let curs = waiting.map(r, r.cur).sortBy(x, x)
+let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first().orValue("eur") in curs.slice(0, i))).map(i, curs.slice(i, i + 1).first().orValue("eur"))
+let waiting_line = cur_names.map(c, money_u(c, double(math.sum(waiting.filter(r, r.cur == c).map(r, r.amount))))).join(" · ")
+# The service files a claim for the person whose key is the caller's.
+let unlinked = form_error.contains("which person you are")
+let form_err = f_date == "" ? "Pick the date of the expense" : f_amount <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
+
+action submit = call blood_business.hr.expense_claim_submit(req={date=at(f_date), amount=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), f_amount * 1000000], category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""})
+    on ok
+        set editing = false
+        toast success "Claim submitted"
+        reload claims
+    on err
+        set form_error = err.message.contains("not linked to a person") ? "The company records do not say yet which person you are, so no claim can be filed for you." : err.message
+
+action decide_raw = rpc(service="blood_business", domain="hr", method="expense_claim_decide", params="{\"req\":{\"sid\":" + json.encode(d_sid) + ",\"approve\":" + (d_approve ? "true" : "false") + ",\"note\":" + json.encode(d_note) + "}}")
+    on ok
+        set deciding = false
+        toast success (d_approve ? "Claim approved" : "Claim refused")
+        reload claims
+    on err: set d_error = err.message
+
+BizFrame active="expense_claims" title="Expense claims"
+    PageHead "Expense claims" sub=(claims.?value.hasValue() ? string(size(waiting)) + " waiting for a decision" + (waiting_line != "" ? " · " + waiting_line : "") : "")
+        Button "Claim an expense" tone=primary icon="plus"
+            on click
+                set f_date = ui.today
+                set f_cur = "eur"
+                set f_amount = 0
+                set f_cat = ""
+                set f_desc = ""
+                set tried = false
+                set form_error = ""
+                set editing = true
+    LoadError of=claims method="blood_business.hr.expense_claim_list_full" retry=true
+        on retry: reload claims
+    if claims.loading && !claims.?value.hasValue()
+        Skeleton rows=4
+    elif claims.?value.hasValue()
+        Table rows as c key=c.sid clamp=true
+            Col "Claimed by" width="140px" by=c.who
+                El (c.who == "" ? c.by : c.who) tag="b"
+            Col "Date" width="110px" by=c.date
+                Text day_s(day_of(c.date))
+            Col "Category" width="100px" by=c.cat
+                Text c.cat
+            Col "What for" by=c.desc
+                Text c.desc
+                if c.note != ""
+                    Text ("Note: " + c.note) tone=mut size=12
+            Col "Amount" width="130px" by=c.amount align="right"
+                Text (money_u(c.cur, double(c.amount)))
+            Col "Status" width="110px" by=c.status filter=true
+                Pill c.status tone=(c.status == "approved" ? "success" : c.status == "refused" ? "danger" : c.status == "submitted" ? "warning" : "neutral")
+            Col "Paid" width="130px" by=c.payroll sort=false
+                Text (c.status == "reimbursed" ? "paid back" : c.payroll ? "next pay run" : "outside payroll") tone=mut
+            Col "" width="190px" sort=false
+                if c.status == "submitted"
+                    Row gap=1
+                        Button "Approve" size=sm
+                            on click
+                                set d_sid = c.sid
+                                set d_approve = true
+                                set d_who = c.who
+                                set d_note = ""
+                                set d_error = ""
+                                set deciding = true
+                        Button "Refuse" size=sm
+                            on click
+                                set d_sid = c.sid
+                                set d_approve = false
+                                set d_who = c.who
+                                set d_note = ""
+                                set d_error = ""
+                                set deciding = true
+            empty
+                EmptyState "Nobody has claimed an expense yet." icon="file"
+    Modal "Claim an expense" open=editing width=520
+        on close: set editing = false
+        Form gap=3
+            Field "Date"
+                DateInput value<=>f_date
+            Row gap=3
+                Field "Currency"
+                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>f_cur
+                Field "Amount (whole units)"
+                    NumberInput value<=>f_amount min=0 max=1000000000
+            Field "Category"
+                TextInput value<=>f_cat label="Category" placeholder="travel, meals, equipment"
+            Field "What it was for" error=(tried ? form_err : "")
+                TextArea value<=>f_desc rows=3
+            Text "A receipt can not be attached from here yet." tone=mut size=12
+            if form_error != ""
+                LoadError text=form_error title="Could not submit the claim" method="blood_business.hr.expense_claim_submit" hint=(unlinked && ui.person != "" ? "Send your Hero key to whoever manages these records. They put it on your entry under People, in Business on the web. If that is you, do it there yourself." : unlinked ? "Ask whoever manages these records to link you to your entry under People." : "")
+        slot actions
+            if unlinked && ui.person != ""
+                CopyButton ui.person label="Copy my Hero key" what="your Hero key"
+                Spacer
+            Button "Cancel"
+                on click: set editing = false
+            Button "Submit" tone=primary disabled=submit.running
+                on click
+                    set tried = true
+                    set form_error = ""
+                    if form_err == "": submit()
+    Modal (d_approve ? "Approve the claim" : "Refuse the claim") open=deciding width=480
+        on close: set deciding = false
+        Form gap=3
+            Text ((d_approve ? "Approving the claim of " : "Refusing the claim of ") + (d_who == "" ? "this person" : d_who) + ".")
+            Field "Note to the person"
+                TextArea value<=>d_note rows=3
+            if d_error != ""
+                LoadError text=d_error title="Could not record the decision" method="blood_business.hr.expense_claim_decide"
+        slot actions
+            Button "Cancel"
+                on click: set deciding = false
+            Button (d_approve ? "Approve" : "Refuse") tone=(d_approve ? "primary" : "danger") disabled=decide_raw.running
+                on click
+                    set d_error = ""
+                    decide_raw()

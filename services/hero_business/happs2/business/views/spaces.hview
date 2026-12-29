@@ -1,0 +1,11 @@
+# Spaces were retired from hero_business in favour of Notebooks.
+view spaces "Spaces"
+
+import "widgets/frame"
+
+BizFrame active="spaces" title="Spaces"
+    PageHead "Spaces" sub="Workspaces have moved to Notebooks"
+        Button "Open Notes" tone=primary icon="rows"
+            on click: go notes()
+    Card padding=5
+        EmptyState "Spaces are no longer part of blood_business. Use Notebooks under Notes to organise shared work." icon="grid"

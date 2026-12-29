@@ -1,0 +1,20 @@
+O:
+format = "hero.happ/1"
+name   = "business"
+id     = "hero.business"
+title  = "Business"
+line   = "CRM, investments, accounting, HR and finance."
+stage  = "test"
+entry  = "views/main.hview"
+icon   = "chart"
+group  = "Work"
+
+[needs]
+services = ["blood_business"]
+rpc      = ["blood_business.accounting.*", "blood_business.business.*", "blood_business.capital.*", "blood_business.calendar.*", "blood_business.contacts.*", "blood_business.crm.*", "blood_business.deals.*", "blood_business.finance.*", "blood_business.hr.*", "blood_business.notes.*"]
+streams  = []
+mutating = true
+
+[limits]
+memory_mb      = 128
+fuel_per_event = 6000000000

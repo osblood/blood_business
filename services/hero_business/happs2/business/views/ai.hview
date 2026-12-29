@@ -1,0 +1,10 @@
+# Ask AI. Questions are asked in the Ask Hero app: this app has no contract
+# and no permission for hero_agent, so it has no chat of its own.
+view ai "Ask AI"
+
+import "widgets/frame"
+
+BizFrame active="ai" title="Ask AI"
+    PageHead "Ask AI"
+    EmptyState "You ask your Hero questions in Ask Hero." icon="hero" action="Open Ask Hero"
+        on action: launch "hero.hero"

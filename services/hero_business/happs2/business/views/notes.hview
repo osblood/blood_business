@@ -1,0 +1,187 @@
+# The company's shared notebooks and markdown notes (notes domain). Pick a
+# notebook, open a note to read it, create, edit, pin, archive or delete.
+view notes "Notes"
+
+import "widgets/frame"
+
+use blood_business.notes
+
+query notebooks = blood_business.notes.notebook_list_full()
+query notes = blood_business.notes.note_list_full()
+
+state nb_filter: string = "all"
+state show_archived: bool = false
+state selected: string = ""
+state editing: bool = false
+state tried: bool = false
+state draft: blood_business/notes/Note = {title="", body="-", notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]}
+state f_body: string = ""
+state f_tags: string = ""
+state nb_open: bool = false
+state nb_tried: bool = false
+state nb_draft: blood_business/notes/Notebook = {name="-", description="", color="", owner_sid=""}
+state f_nb_name: string = ""
+state del: string = ""
+state del_nb: string = ""
+
+let nbs = notebooks.?value.orValue([])
+let nb_sids = nbs.map(b, b.?sid.orValue("0000"))
+let nb_names = nbs.map(b, string(b.name))
+let all = notes.?value.orValue([])
+let rows = all.filter(n, (show_archived || !n.archived) && (nb_filter == "all" || (nb_filter == "none" ? n.notebook_sid == "" : n.notebook_sid == nb_filter))).map(n, {sid=n.?sid.orValue("0000"), title=n.title, notebook=nbs.filter(b, b.?sid.orValue("0000") == n.notebook_sid).map(b, string(b.name)).join(""), tags=n.tags.join(", "), pinned=n.pinned, archived=n.archived, at=int(n.?updated_at.orValue("0"))})
+let picked = all.filter(n, n.?sid.orValue("0000") == selected)
+let sel_sids = [""] + nb_sids
+let sel_names = ["No notebook"] + nb_names
+let filter_opts = ["all", "none"] + nb_sids
+let filter_labels = ["All notes", "No notebook"] + nb_names
+
+action save() = call blood_business.notes.note_set(data=draft)
+    on ok
+        set editing = false
+        toast success "Note saved"
+        reload notes
+    on err: toast danger err.message
+
+action save_nb() = call blood_business.notes.notebook_set(data=nb_draft)
+    on ok
+        set nb_open = false
+        toast success "Notebook saved"
+        reload notebooks
+    on err: toast danger err.message
+
+action put(n: blood_business/notes/Note) = call blood_business.notes.note_set(data=n)
+    on ok: reload notes
+    on err: toast danger err.message
+
+action remove() = call blood_business.notes.note_delete(sid=del)
+    on ok
+        set del = ""
+        set selected = ""
+        toast success "Note deleted"
+        reload notes
+    on err: toast danger err.message
+
+action remove_nb() = call blood_business.notes.notebook_delete(sid=del_nb)
+    on ok
+        set del_nb = ""
+        set nb_filter = "all"
+        toast success "Notebook deleted"
+        reload notebooks
+    on err: toast danger err.message
+
+BizFrame active="notes" title="Notes"
+    PageHead "Notes" sub=(notes.?value.hasValue() ? string(all.size()) + " notes in " + string(nbs.size()) + " notebooks" : "")
+        Button "New notebook" icon="plus"
+            on click
+                set nb_draft = {name="-", description="", color="", owner_sid=""}
+                set f_nb_name = ""
+                set nb_tried = false
+                set nb_open = true
+        Button "New note" tone=primary icon="plus"
+            on click
+                set draft = {title="", body="-", notebook_sid=(nb_filter == "all" || nb_filter == "none" ? "" : nb_filter), author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]}
+                set f_body = ""
+                set f_tags = ""
+                set tried = false
+                set editing = true
+    LoadError of=notes method="blood_business.notes.note_list_full" retry=true
+        on retry
+            reload notes
+            reload notebooks
+    Row gap=3 align=center wrap=true
+        Segmented filter_opts labels=filter_labels value<=>nb_filter
+        Checkbox "Show archived" value<=>show_archived
+        if nb_filter != "all" && nb_filter != "none"
+            Button "Delete notebook" size=sm tone=danger
+                on click: set del_nb = nb_filter
+    if notes.loading && !notes.?value.hasValue()
+        Skeleton rows=5
+    elif notes.?value.hasValue()
+        Row gap=4 align=start
+            Column gap=0 grow=1
+                Table rows as n key=n.sid selected=selected clamp=true
+                    on select: set selected = key
+                    Col "Title" by=n.title
+                        Row gap=2 align=center
+                            if n.pinned
+                                Pill "pinned" tone=info
+                            El n.title tag="b"
+                    Col "Notebook" width="150px" by=n.notebook filter=true
+                        Text n.notebook tone=mut
+                    Col "Tags" width="160px" by=n.tags
+                        Text n.tags tone=mut
+                    Col "Updated" width="120px" by=n.at align=right
+                        Time at=n.at
+                    empty
+                        EmptyState "No notes here yet: write one." icon="note"
+            for n in picked key n.?sid.orValue("0000") max 1
+                Card title=n.title padding=4
+                    Column gap=3
+                        Row gap=2 wrap=true
+                            Button "Edit" size=sm
+                                on click
+                                    set draft = n
+                                    set f_body = string(n.body)
+                                    set f_tags = n.tags.join(", ")
+                                    set tried = false
+                                    set editing = true
+                            Button (n.pinned ? "Unpin" : "Pin") size=sm
+                                on click
+                                    set draft = n
+                                    set draft.pinned = !n.pinned
+                                    put(n=draft)
+                            Button (n.archived ? "Unarchive" : "Archive") size=sm
+                                on click
+                                    set draft = n
+                                    set draft.archived = !n.archived
+                                    put(n=draft)
+                            Button "Delete" size=sm tone=danger
+                                on click: set del = n.?sid.orValue("0000")
+                            Button "Close" size=sm
+                                on click: set selected = ""
+                        Markdown string(n.body)
+                        if n.tags.size() > 0
+                            TagList n.tags
+    Modal (!has(draft.sid) ? "New note" : "Edit note") open=editing width=620
+        on close: set editing = false
+        Form gap=3
+            Field "Title" error=(tried && draft.title.trim() == "" ? "Give the note a title." : "")
+                TextInput value<=>draft.title
+            Row gap=3
+                Field "Notebook"
+                    Select sel_sids labels=sel_names value<=>draft.notebook_sid placeholder="No notebook"
+                Field "Tags" hint="Separated by commas"
+                    TextInput value<=>f_tags
+            Field "Text" hint="Markdown" error=(tried && f_body.trim() == "" ? "Write something in the note." : "")
+                TextArea value<=>f_body rows=10 mono=true
+            Checkbox "Pinned to the top" value<=>draft.pinned
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary
+                on click
+                    set tried = true
+                    set draft.body = f_body.trim() != "" ? f_body : "-"
+                    set draft.tags = f_tags.split(",").map(t, t.trim()).filter(t, t != "")
+                    if draft.title.trim() != "" && f_body.trim() != "": save()
+    Modal "New notebook" open=nb_open width=440
+        on close: set nb_open = false
+        Form gap=3
+            Field "Name" error=(nb_tried && f_nb_name.trim() == "" ? "Give the notebook a name." : "")
+                TextInput value<=>f_nb_name placeholder="Board meetings"
+            Field "What is it for?"
+                TextArea value<=>nb_draft.description rows=3
+        slot actions
+            Button "Cancel"
+                on click: set nb_open = false
+            Button "Create" tone=primary
+                on click
+                    set nb_tried = true
+                    set nb_draft.name = f_nb_name.trim() != "" ? f_nb_name.trim() : "-"
+                    if f_nb_name.trim() != "": save_nb()
+    Confirm ("Delete " + rows.filter(r, r.sid == del).map(r, r.title == "" ? "this untitled note" : "“" + r.title + "”").join("") + "?") open=(del != "") effect="The note is removed for good." verb="Delete"
+        on confirm: remove()
+        on cancel: set del = ""
+    Confirm ("Delete the notebook " + nbs.filter(b, b.?sid.orValue("0000") == del_nb).map(b, b.name).join("") + "?") open=(del_nb != "") effect="The notebook is removed. Its notes stay, without a notebook." verb="Delete"
+        on confirm: remove_nb()
+        on cancel: set del_nb = ""

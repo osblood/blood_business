@@ -1,0 +1,315 @@
+# The ledger of one book: journal entries (draft, post, reverse) and the statutory reports for any period.
+view ledger "Ledger"
+
+import "widgets/frame"
+
+use blood_business.accounting
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
+fn money(c: string, m: int) -> string = money_c(c, m)
+fn units(m: int, cur: string) -> string = money_c(cur, m)
+fn amt_ok(t: string) -> bool = t == "" || t.matches("^[0-9]+([.][0-9]{1,6})?$")
+fn amt_micro(t: string) -> int = (t != "" && amt_ok(t)) ? int(double(t) * 1000000.0 + 0.5) : 0
+state bookpick: string = ""
+state tab: string = "entries"
+state ran: int = 0
+state adding: bool = False
+state reversing: bool = False
+state rv_sid: string = ""
+state rv_date: string = ""
+state rv_reason: string = ""
+state new_book: bool = False
+state b_name: string = ""
+state b_legal: string = ""
+state b_country: string = ""
+state b_framework: string = "be_gaap"
+state b_currency: string = "eur"
+state e_journal: string = ""
+state e_date: string = ""
+state e_desc: string = ""
+state e_lines: [{account: string, debit: string, credit: string}] = [{account="", debit="", credit=""}, {account="", debit="", credit=""}]
+state r_kind: string = "trial"
+state r_from: string = ""
+state r_to: string = ""
+
+query books = blood_business.accounting.book_list_full()
+query entries = blood_business.accounting.journal_entry_list_full()
+query journals = blood_business.accounting.journal_list_full()
+query accounts = blood_business.accounting.account_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let cur = blist.filter(b, b.?sid.orValue("0000") == book).map(b, b.currency).first().orValue("eur")
+let jlist = journals.?value.orValue([]).filter(j, j.book_sid == book && j.active)
+let jids = [""] + jlist.map(j, j.?sid.orValue("0000"))
+let jlabels = ["Choose a journal"] + jlist.map(j, j.code + " " + j.name)
+let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book && a.postable && a.active)
+let aids = [""] + alist.map(a, a.?sid.orValue("0000"))
+let alabels = ["Choose an account"] + alist.map(a, a.code + " " + a.name)
+let elist = entries.?value.orValue([]).filter(e, e.book_sid == book)
+let rows = elist.map(e, {sid=e.?sid.orValue("0000"), date=day(e.date), journal=jlist.filter(j, j.?sid.orValue("0000") == e.journal_sid).map(j, j.code).join(""), number=e.number, desc=e.description, lines=size(e.lines), total=units(math.sum(e.lines.map(l, int(l.debit[1]))), cur), status=string(e.status)})
+let e_debit = math.sum(e_lines.map(l, amt_micro(l.debit)))
+let e_credit = math.sum(e_lines.map(l, amt_micro(l.credit)))
+let e_valid = e_journal != "" && e_date != "" && e_desc != "" && e_debit > 0 && e_debit == e_credit && e_lines.filter(l, l.account == "" && (l.debit != "" || l.credit != "")).size() == 0 && e_lines.filter(l, !amt_ok(l.debit) || !amt_ok(l.credit)).size() == 0
+let r_from_ts = r_from != "" ? int(timestamp(r_from + "T00:00:00Z")) : 0
+let r_to_ts = r_to != "" ? int(timestamp(r_to + "T00:00:00Z")) : int(ui.now)
+
+action save_entry() = call blood_business.accounting.entry_save(entry={book_sid=book, journal_sid=e_journal, number="", date=(e_date != "" ? int(timestamp(e_date + "T00:00:00Z")) : 0), period="", status="draft", source="manual", source_sid="", reference="", description=e_desc, partner_sid="", lines=e_lines.filter(l, l.account != "").map(l, {account_sid=l.account, debit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(l.debit)], credit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(l.credit)]}), reversal_of="", reversed_by="", posted_by=""})
+    on ok
+        set adding = False
+        reload entries
+        toast success "Draft saved. Post it from the list."
+    on err: toast danger err.message
+
+action post_entry(sid: string) = call blood_business.accounting.entry_post(sid=sid)
+    confirm {title=("Post entry " + rows.filter(r, r.sid == sid).map(r, (r.number != "" ? r.number : r.desc != "" ? "“" + r.desc + "”" : "of " + day_s(r.date))).join("") + "?"), effect="It is numbered, checked for balance and period, and frozen. A posted entry can only be reversed.", verb="Post"}
+    on ok
+        reload entries
+        toast success "Entry posted"
+    on err: toast danger err.message
+
+action discard_entry(sid: string) = call blood_business.accounting.entry_discard(sid=sid)
+    confirm {title=("Discard draft " + rows.filter(r, r.sid == sid).map(r, (r.number != "" ? r.number : r.desc != "" ? "“" + r.desc + "”" : "of " + day_s(r.date))).join("") + "?"), effect="Deletes the draft. Posted entries cannot be discarded.", verb="Discard"}
+    on ok
+        reload entries
+    on err: toast danger err.message
+
+action reverse() = call blood_business.accounting.entry_reverse(req={entry_sid=rv_sid, date=(rv_date != "" ? int(timestamp(rv_date + "T00:00:00Z")) : 0), reason=rv_reason})
+    on ok
+        set reversing = False
+        reload entries
+        toast success "Entry reversed"
+    on err: toast danger err.message
+
+action setup_book(sid: string) = call blood_business.accounting.book_setup(req={book_sid=sid, template=(b_framework == "us_gaap" ? "us_gaap" : "be_pcmn")})
+    on ok
+        reload accounts
+        reload journals
+        toast success "Book created with its starter chart"
+    on err: toast danger err.message
+
+action create_book() = call blood_business.accounting.book_set(data={name=b_name, legal_name=(b_legal != "" ? b_legal : b_name), company_sid="", country=b_country.upperAscii(), framework=(b_framework == "us_gaap" ? "us_gaap" : (b_framework == "ifrs" ? "ifrs" : "be_gaap")), currency=b_currency.lowerAscii(), tax_filing="quarterly", fy_start_month=1, accounts={}, status="active"})
+    on ok
+        set new_book = False
+        reload books
+        setup_book(sid=result.replace("\"", ""))
+    on err: toast danger err.message
+
+# Reports are writes to the checker, so they run as actions. Every figure comes from the server, debit-positive in the rows.
+action trial() = call blood_business.accounting.report_trial_balance(req={book_sid=book, from=r_from_ts, to=r_to_ts})
+    on err: toast danger err.message
+action sheet() = call blood_business.accounting.report_balance_sheet(req={book_sid=book, to=r_to_ts})
+    on err: toast danger err.message
+action pnl() = call blood_business.accounting.report_profit_loss(req={book_sid=book, from=r_from_ts, to=r_to_ts})
+    on err: toast danger err.message
+
+let trial_rows = trial.?result.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
+let sheet_rows = sheet.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
+let pnl_rows = pnl.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
+
+BizFrame active="ledger" title="Ledger"
+    PageHead "Ledger" sub="The statutory books: journal entries posted and reversed, never edited once posted, and the reports for any period."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "New book" icon="plus"
+            on click
+                set b_name = ""
+                set b_legal = ""
+                set b_country = ""
+                set new_book = True
+        Button "New entry" tone=primary icon="plus"
+            disabled = book == "0000"
+            on click
+                set e_journal = ""
+                set e_date = ""
+                set e_desc = ""
+                set e_lines = [{account="", debit="", credit=""}, {account="", debit="", credit=""}]
+                set adding = True
+    LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=entries method="blood_business.accounting.journal_entry_list_full" retry=true
+            on retry: reload entries
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet: add one for each legal entity." icon="grid"
+    elif book != "0000"
+        Segmented ["entries", "reports"] labels=["Journal entries", "Reports"] value<=>tab
+        if tab == "entries"
+            if entries.?value.hasValue()
+                Table rows as e key=e.sid clamp=true
+                    Col "Date" width="110px" by=e.date
+                        Text day_s(e.date)
+                    Col "Journal" width="90px" by=e.journal filter=true
+                        Text e.journal tone=mut
+                    Col "Number" width="150px" by=e.number
+                        El e.number tag="b"
+                    Col "Description" by=e.desc
+                        Text e.desc
+                    Col "Lines" width="70px" by=e.lines align=right
+                        Text string(e.lines) tone=mut
+                    Col "Total" width="140px" align=right
+                        Text e.total
+                    Col "Status" width="100px" by=e.status filter=true
+                        Badge e.status tone=(e.status == "posted" ? "success" : (e.status == "draft" ? "warning" : "neutral"))
+                    Col "" width="180px" sort=false
+                        Row gap=1
+                            if e.status == "draft"
+                                Button "Post" size=sm tone=primary busy=post_entry.running
+                                    on click: post_entry(sid=e.sid)
+                                Button "Discard" size=sm tone=danger busy=discard_entry.running
+                                    on click: discard_entry(sid=e.sid)
+                            if e.status == "posted"
+                                Button "Reverse" size=sm
+                                    on click
+                                        set rv_sid = e.sid
+                                        set rv_date = ""
+                                        set rv_reason = ""
+                                        set reversing = True
+                    empty
+                        EmptyState "No entry in this book yet." icon="book"
+        else
+            Row gap=3 align=end wrap=true
+                Field "Report"
+                    Segmented ["trial", "sheet", "pnl"] labels=["Trial balance", "Balance sheet", "Profit and loss"] value<=>r_kind
+                Field "From (empty = from the start)"
+                    DateInput value<=>r_from
+                Field "To (empty = today)"
+                    DateInput value<=>r_to
+                Button "Run" tone=primary
+                    on click
+                        if r_kind == "trial": trial()
+                        if r_kind == "sheet": sheet()
+                        if r_kind == "pnl": pnl()
+            Text "Balances are debit-positive: a credit balance shows as negative. Totals below are the server's, in natural sign." tone=mut size=12
+            if r_kind == "trial"
+                Table trial_rows as r key=r.key page_size=100 clamp=true
+                    Col "Account" by=r.account
+                        Text r.account
+                    Col "Opening" width="140px" align=right
+                        Text r.opening
+                    Col "Debit" width="140px" align=right
+                        Text r.debit
+                    Col "Credit" width="140px" align=right
+                        Text r.credit
+                    Col "Closing" width="140px" align=right
+                        Text r.closing
+                    empty
+                        EmptyState "Run the report to see every account with movement or a balance." icon="book"
+            if r_kind == "sheet"
+                Grid columns=4 gap=3
+                    StatCard "Assets" value=smoney(sheet.?result.?total_assets.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Liabilities" value=smoney(sheet.?result.?total_liabilities.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Equity" value=smoney(sheet.?result.?total_equity.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Result to date" value=smoney(sheet.?result.?net_result.orValue({amount=["eur", 0], negative=False}))
+                Table sheet_rows as r key=r.key page_size=100 clamp=true
+                    Col "Account" by=r.account
+                        Text r.account
+                    Col "Kind" width="110px" by=r.kind filter=true
+                        Text r.kind tone=mut
+                    Col "Closing" width="150px" align=right
+                        Text r.closing
+                    empty
+                        EmptyState "Run the report to see the balance sheet." icon="book"
+            if r_kind == "pnl"
+                Grid columns=3 gap=3
+                    StatCard "Revenue" value=smoney(pnl.?result.?total_revenue.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Expense" value=smoney(pnl.?result.?total_expense.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Net result" value=smoney(pnl.?result.?net_result.orValue({amount=["eur", 0], negative=False}))
+                Table pnl_rows as r key=r.key page_size=100 clamp=true
+                    Col "Account" by=r.account
+                        Text r.account
+                    Col "Kind" width="110px" by=r.kind filter=true
+                        Text r.kind tone=mut
+                    Col "Debit" width="140px" align=right
+                        Text r.debit
+                    Col "Credit" width="140px" align=right
+                        Text r.credit
+                    Col "Movement" width="150px" align=right
+                        Text r.closing
+                    empty
+                        EmptyState "Run the report to see revenue and expense." icon="book"
+    Modal "New journal entry" open=adding width=760
+        on close: set adding = False
+        Column gap=3
+            Row gap=3
+                Field "Journal"
+                    Select jids labels=jlabels value<=>e_journal width="240px"
+                Field "Booking date"
+                    DateInput value<=>e_date
+            Field "Description"
+                TextInput value<=>e_desc placeholder="Salaries March"
+            for i, l in e_lines key i max 30
+                Row gap=2 align=end
+                    Field "Account"
+                        Select aids labels=alabels value=l.account width="300px"
+                            on change: set e_lines = e_lines.slice(0, i) + [{account=value, debit=l.debit, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
+                    Field "Debit"
+                        TextInput value=l.debit
+                            on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=value, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
+                    Field "Credit"
+                        TextInput value=l.credit
+                            on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=l.debit, credit=value}] + e_lines.slice(i + 1, size(e_lines))
+                    Button "Remove" size=sm
+                        disabled = size(e_lines) <= 2
+                        on click: set e_lines = e_lines.slice(0, i) + e_lines.slice(i + 1, size(e_lines))
+            Button "Add a line" size=sm
+                on click: set e_lines = e_lines + [{account="", debit="", credit=""}]
+            Text ("Debits " + units(e_debit, cur) + " · credits " + units(e_credit, cur) + (e_debit == e_credit ? "" : " · not balanced")) tone=(e_debit == e_credit && e_debit > 0 ? "ok" : "warn")
+        slot actions
+            Button "Cancel"
+                on click: set adding = False
+            Button "Save as draft" tone=primary
+                disabled = !e_valid || save_entry.running
+                on click: save_entry()
+    Modal "Reverse the entry" open=reversing width=440
+        on close: set reversing = False
+        Column gap=3
+            Field "Date of the reversal (an open month)"
+                DateInput value<=>rv_date
+            Field "Why"
+                TextInput value<=>rv_reason placeholder="Booked on the wrong account"
+        slot actions
+            Button "Cancel"
+                on click: set reversing = False
+            Button "Reverse it" tone=danger
+                disabled = rv_date == "" || rv_reason == "" || reverse.running
+                on click: reverse()
+    Modal "New book" open=new_book width=480
+        on close: set new_book = False
+        Column gap=3
+            Field "Name"
+                TextInput value<=>b_name placeholder="Acme NV"
+            Field "Legal name"
+                TextInput value<=>b_legal
+            Field "Country code (two letters, e.g. BE or US)"
+                TextInput value<=>b_country
+            Field "Accounting rules (decide the starter accounts)"
+                Select ["be_gaap", "us_gaap", "ifrs"] labels=["Belgian (standard chart)", "US GAAP", "IFRS (Belgian starter accounts)"] value<=>b_framework width="100%"
+            Field "Currency"
+                TextInput value<=>b_currency placeholder="eur"
+        slot actions
+            Button "Cancel"
+                on click: set new_book = False
+            Button "Create and set up" tone=primary
+                disabled = b_name == "" || b_country.size() != 2 || b_currency == "" || create_book.running
+                on click: create_book()

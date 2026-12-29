@@ -1,0 +1,178 @@
+# One company: its details, its people and its deals.
+view company "Company"
+
+import "widgets/frame"
+
+use blood_business.crm
+use blood_business.deals
+
+# What may be saved as an e-mail address and as a phone number; empty is fine.
+fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
+fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
+
+state sid: string = "" route
+
+query company = blood_business.crm.company_get(sid=sid)
+    when sid != ""
+query people = blood_business.crm.person_list_full()
+query links = blood_business.crm.affiliation_list_full()
+query opps = blood_business.deals.deal_list_full()
+query ints = blood_business.crm.interaction_list_full()
+
+state editing: bool = false
+state draft: Company = {name="-", legal_name="", about="", industry="", website="", emails=[], phone="", country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]}
+state f_name: string = ""
+state f_email: string = ""
+state f_stage: string = ""
+state f_types: [string] = ["prospect"]
+state tried: bool = false
+
+let name = company.?value.hasValue() ? string(company.?value.?name.orValue("Company")) : "Company"
+let co_stage = company.?value.?stage.hasValue() ? string(company.?value.?stage.orValue("seed")) : ""
+let co_types = company.?value.?types.hasValue() ? company.?value.?types.orValue(["prospect"]).map(k, string(k)).join(", ") : ""
+let facts = [["Industry", company.?value.?industry.orValue("")], ["Country", company.?value.?country.orValue("")], ["Stage", co_stage], ["Website", company.?value.?website.orValue("")], ["Type", co_types], ["Phone", company.?value.?phone.orValue("")], ["Email", company.?value.?emails.orValue([]).first().orValue("")], ["VAT", company.?value.?vat_number.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let ppl = people.?value.orValue([])
+let staff = links.?value.orValue([]).filter(l, l.company_sid == sid).map(l, {sid=l.person_sid, name=ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, string(p.name)).join(""), role=string(l.role), title=(l.title != "" ? l.title : ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, p.title).join("")), email=ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, p.email).join("")})
+let deals = opps.?value.orValue([]).filter(o, o.company_sid == sid).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii()})
+
+let history = ints.?value.orValue([]).filter(i, i.company_sid == sid).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), dir=string(i.direction), at=i.at})
+let em_rest = draft.emails.filter(e, e != draft.emails.first().orValue(""))
+let kinds = ["ours", "fund", "holding", "portfolio", "prospect", "partner", "investor", "customer", "supplier", "service_provider"]
+let stages = ["", "idea", "pre_seed", "seed", "series_a", "series_b", "growth", "public", "mature"]
+let stage_labels = ["Not set", "Idea", "Pre-seed", "Seed", "Series A", "Series B", "Growth", "Public", "Mature"]
+
+action save() = call blood_business.crm.company_set(data=draft)
+    on ok
+        set editing = false
+        toast success "Saved"
+        reload company
+    on err: toast danger err.message
+
+action remove() = call blood_business.crm.company_delete(sid=sid)
+    confirm {title=("Delete " + name + "?"), effect="The company is removed. Its people and deals stay, unlinked.", object=[["Company", name]], verb="Delete", type=name}
+    on ok
+        toast "Company deleted"
+        go companies()
+    on err: toast danger err.message
+
+# What went wrong with the lists beside it, when the company itself is there.
+let lists_err = [people.?error.orValue({message="", code=0}), links.?error.orValue({message="", code=0}), opps.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+BizFrame active="company" title=name
+    PageHead name sub=company.?value.?about.orValue("")
+        if company.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click
+                    set draft = company.?value.orValue(draft)
+                    set f_name = name
+                    set f_email = draft.emails.first().orValue("")
+                    set f_stage = co_stage
+                    set f_types = draft.types.map(k, string(k))
+                    set tried = false
+                    set editing = true
+            Button "Delete" tone=danger busy=remove.running
+                on click: remove()
+        Button "All companies" icon="chevron"
+            on click: go companies()
+    LoadError of=company method="blood_business.crm.company_get" retry=true
+        on retry: reload company
+    if !company.?error.hasValue()
+        LoadError error=lists_err title="Part of this page could not be loaded" hint="A list that looks empty here may not be." retry=true
+            on retry
+                reload people
+                reload links
+                reload opps
+                reload ints
+    if company.loading && !company.?value.hasValue()
+        Skeleton rows=4
+    elif sid == ""
+        EmptyState "No company is open." icon="file" action="All companies"
+            on action: go companies()
+    elif company.?value.hasValue()
+        Card title="Details" padding=4
+            if size(facts) > 0
+                KeyValue facts
+            else
+                Text "No details recorded." tone=mut
+        Card title=("People · " + string(size(staff))) padding=4
+            Table staff as p key=p.sid search=false clamp=true
+                on select: go person(sid=key)
+                Col "Name" by=p.name
+                    El p.name tag="b"
+                Col "Role" width="120px" by=p.role
+                    Pill p.role
+                Col "Title" by=p.title
+                    Text p.title tone=mut
+                Col "Email" by=p.email
+                    Text p.email tone=mut
+                empty
+                    EmptyState "No people linked to this company"
+        Card title=("Deals · " + string(size(deals))) padding=4
+            Table deals as o key=o.sid search=false clamp=true
+                on select: go opportunity(sid=key)
+                Col "Deal" by=o.name
+                    El o.name tag="b"
+                Col "Stage" width="120px" by=o.stage
+                    Pill o.stage tone=info
+                Col "Value" width="140px" by=o.value align=right
+                    Text (o.cur + " " + string(int(o.value)))
+                empty
+                    EmptyState "No deals with this company"
+        Card title=("Interactions · " + string(size(history))) padding=4
+            Table history as i key=i.sid search=false clamp=true
+                Col "Subject" by=i.subject
+                    El i.subject tag="b"
+                Col "Channel" width="110px" by=i.type
+                    Pill i.type
+                Col "Direction" width="110px" by=i.dir
+                    Text i.dir tone=mut
+                Col "When" width="140px" by=i.at align=right
+                    Time i.at
+                empty
+                    EmptyState "No interactions logged"
+    Modal "Edit company" open=editing width=520
+        on close: set editing = false
+        Form gap=3
+            on submit
+                set tried = true
+                if f_name.trim() != "" && mail_ok(f_email) && phone_ok(draft.phone):
+                    set draft = json.decode(json.encode({sid=draft.?sid.orValue(sid), name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name=draft.legal_name, about=draft.about, industry=draft.industry, website=draft.website, emails=(f_email.trim() == "" ? em_rest : [f_email.trim()] + em_rest), phone=draft.phone, country=draft.country, vat_number=draft.vat_number, registration_number=draft.registration_number, parent_sid=draft.parent_sid, owner_sid=draft.owner_sid, address_sids=draft.address_sids, tags=draft.tags, active=draft.active, types=f_types}), Company).orValue(draft)
+                    if f_stage != "": set draft.stage = json.decode(json.encode(f_stage), CompanyStage).orValue("seed")
+                    save()
+            Field "Name" error=(tried && f_name.trim() == "" ? "Give the company a name." : "")
+                TextInput value<=>f_name
+            Row gap=3
+                Field "Industry"
+                    TextInput value<=>draft.industry
+                Field "Country"
+                    TextInput value<=>draft.country
+            Row gap=3
+                Field "Email" error=(tried && !mail_ok(f_email) ? "Check the e-mail address: it should look like name@example.com." : "")
+                    TextInput value<=>f_email
+                Field "Phone" error=(tried && !phone_ok(draft.phone) ? "Check the phone number: digits, spaces and + only." : "")
+                    TextInput value<=>draft.phone
+            Field "Website"
+                TextInput value<=>draft.website
+            Row gap=3
+                Field "Stage"
+                    Select stages labels=stage_labels value<=>f_stage
+                Field "VAT number"
+                    TextInput value<=>draft.vat_number
+            Field "Type"
+                Row gap=2 wrap=true
+                    for k in kinds key k max 12
+                        Chip k on=(k in f_types)
+                            on click: set f_types = (k in f_types ? (size(f_types) > 1 ? f_types.filter(x, x != k) : f_types) : f_types + [k])
+            Switch "Active" value<=>draft.active
+            Field "Description"
+                TextArea value<=>draft.about rows=3
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary
+                on click
+                    set tried = true
+                    if f_name.trim() != "" && mail_ok(f_email) && phone_ok(draft.phone):
+                        set draft = json.decode(json.encode({sid=draft.?sid.orValue(sid), name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name=draft.legal_name, about=draft.about, industry=draft.industry, website=draft.website, emails=(f_email.trim() == "" ? em_rest : [f_email.trim()] + em_rest), phone=draft.phone, country=draft.country, vat_number=draft.vat_number, registration_number=draft.registration_number, parent_sid=draft.parent_sid, owner_sid=draft.owner_sid, address_sids=draft.address_sids, tags=draft.tags, active=draft.active, types=f_types}), Company).orValue(draft)
+                        if f_stage != "": set draft.stage = json.decode(json.encode(f_stage), CompanyStage).orValue("seed")
+                        save()

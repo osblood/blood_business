@@ -1,0 +1,210 @@
+# The company calendars (calendar domain): a week, day or month view of the
+# events of every calendar. Click an event, click an empty slot to add one,
+# drag to move. Times are shown in UTC.
+view calendar "Calendar"
+
+import "widgets/frame"
+
+use blood_business.calendar
+
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+
+query calendars = blood_business.calendar.calendar_list_full()
+query events = blood_business.calendar.event_list_full()
+
+state anchor: string = ""
+state mode: string = ""
+state cal_filter: string = "all"
+state selected: string = ""
+state editing: bool = false
+state tried: bool = false
+state draft: blood_business/calendar/Event = {title="", start_time=0, end_time=0, is_all_day=false, tags=[], exdates=[], recurrence_parent_sid="", calendar_sid="", status="published", priority="normal", transparency="busy", public=false, attendees=[], docs=[], locations=[], resource_sids=[], reminders=[], organizer_sid="", company_sid="", deal_sid=""}
+state d_date: string = ""
+state d_from: string = "09:00"
+state d_to: string = "10:00"
+state del: string = ""
+state cal_open: bool = false
+state cal_tried: bool = false
+state cal_draft: blood_business/calendar/Calendar = {name="", tags=[], is_public=true, owner_person_sid="", owner_department_sid=""}
+
+let today = string(ui.now).substring(0, 10)
+let day = anchor != "" ? anchor : today
+let at = timestamp(day + "T00:00:00Z")
+let monday = string(at - duration(string(((at.getDayOfWeek() + 6) % 7) * 24) + "h")).substring(0, 10)
+let friday = string(timestamp(monday + "T00:00:00Z") + duration("96h")).substring(0, 10)
+let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+let month_name = months[?(int(day.substring(5, 7)) - 1)].orValue("")
+let cur_mode = mode != "" ? mode : (ui.form == "phone" ? "day" : "week")
+let title = cur_mode == "day" ? weekdays[?(at.getDayOfWeek())].orValue("") + " " + string(int(day.substring(8, 10))) + " " + month_name + " " + day.substring(0, 4) : cur_mode == "month" ? month_name + " " + day.substring(0, 4) : string(int(monday.substring(8, 10))) + " to " + string(int(friday.substring(8, 10))) + " " + months[?(int(friday.substring(5, 7)) - 1)].orValue("") + " " + friday.substring(0, 4)
+let first = day.substring(0, 8) + "01"
+let prev = cur_mode == "day" ? string(at - duration("24h")).substring(0, 10) : cur_mode == "week" ? string(at - duration("168h")).substring(0, 10) : string(timestamp(first + "T00:00:00Z") - duration("24h")).substring(0, 8) + "01"
+let next = cur_mode == "day" ? string(at + duration("24h")).substring(0, 10) : cur_mode == "week" ? string(at + duration("168h")).substring(0, 10) : string(timestamp(first + "T00:00:00Z") + duration("744h")).substring(0, 8) + "01"
+
+let cals = calendars.?value.orValue([])
+let cal_sids = cals.map(c, c.?sid.orValue("0000"))
+let cal_names = cals.map(c, c.name)
+let cal_opts = ["all"] + cal_sids
+let cal_opt_names = ["All calendars"] + cal_names
+let all = events.?value.orValue([])
+let shown = all.filter(e, cal_filter == "all" || e.calendar_sid == cal_filter).map(e, {id=e.?sid.orValue("0000"), title=e.title, calendar=e.calendar_sid, start=string(timestamp(e.start_time)), end=string(timestamp(e.end_time)), place=e.locations.map(l, l.name).join(", "), notes=e.?description.orValue(""), status=string(e.status), cal_name=cals.filter(c, c.?sid.orValue("0000") == e.calendar_sid).map(c, c.name).join("")})
+let picked = shown.filter(e, e.id == selected)
+let valid = draft.title.trim() != "" && draft.calendar_sid != "" && d_date.size() == 10 && d_to > d_from
+
+action open_new(d: string, hour: int) = local
+    do
+        set draft = {title="", start_time=0, end_time=0, is_all_day=false, tags=[], exdates=[], recurrence_parent_sid="", calendar_sid=(cal_filter == "all" ? cal_sids.first().orValue("0000") : cal_filter), status="published", priority="normal", transparency="busy", public=false, attendees=[], docs=[], locations=[], resource_sids=[], reminders=[], organizer_sid="", company_sid="", deal_sid=""}
+        set d_date = d
+        set d_from = (hour < 10 ? "0" : "") + string(hour) + ":00"
+        set d_to = (hour < 9 ? "0" : "") + string(hour + 1) + ":00"
+        set tried = false
+        set editing = true
+
+action open_edit(id: string) = local
+    do
+        set draft = all.filter(e, e.?sid.orValue("0000") == id).first().orValue(draft)
+        set d_date = string(timestamp(draft.start_time)).substring(0, 10)
+        set d_from = string(timestamp(draft.start_time)).substring(11, 16)
+        set d_to = string(timestamp(draft.end_time)).substring(11, 16)
+        set selected = id
+        set tried = false
+        set editing = true
+
+action save() = call blood_business.calendar.event_set(data=draft)
+    on ok
+        set editing = false
+        toast success "Event saved"
+        reload events
+    on err: toast danger err.message
+
+action move_event() = call blood_business.calendar.event_set(data=draft)
+    on ok
+        toast success "Event moved"
+        reload events
+    on err
+        toast danger err.message
+        reload events
+
+action remove() = call blood_business.calendar.event_delete(sid=del)
+    on ok
+        set del = ""
+        set editing = false
+        set selected = ""
+        toast success "Event deleted"
+        reload events
+    on err: toast danger err.message
+
+action save_cal() = call blood_business.calendar.calendar_set(data=cal_draft)
+    on ok
+        set cal_open = false
+        toast success "Calendar created"
+        reload calendars
+    on err: toast danger err.message
+
+BizFrame active="calendar" title="Calendar"
+    PageHead "Calendar" sub=(events.?value.hasValue() ? string(all.size()) + " events on " + string(cals.size()) + " calendars" : "")
+        Button "New calendar" icon="plus"
+            on click
+                set cal_draft = {name="", tags=[], is_public=true, owner_person_sid="", owner_department_sid=""}
+                set cal_tried = false
+                set cal_open = true
+        Button "New event" tone=primary icon="plus" disabled=(cals.size() == 0)
+            on click: open_new(d=today, hour=9)
+    LoadError of=events method="blood_business.calendar.event_list_full" retry=true
+        on retry
+            reload events
+            reload calendars
+    Row gap=2 align=center wrap=true
+        Button "Today" size=sm
+            on click: set anchor = today
+        IconButton "chevron-left" label="Previous"
+            on click: set anchor = prev
+        IconButton "chevron" label="Next"
+            on click: set anchor = next
+        Text title weight=bold size=15
+        Spacer
+        Select cal_opts labels=cal_opt_names value<=>cal_filter
+        Segmented ["day", "week", "month"] labels=["Day", "Week", "Month"] value=cur_mode
+            on change: set mode = value
+    Row gap=4 align=start
+        Column gap=0 grow=1
+            if events.loading && !events.?value.hasValue()
+                Skeleton rows=8
+            elif events.?value.hasValue()
+                Calendar shown as ev key=ev.id week=(cur_mode == "day" ? day : monday) days=(cur_mode == "day" ? 1 : 5) month=(cur_mode == "month") today=today selected=selected
+                    on select: open_edit(id=id)
+                    on slot: open_new(d=day, hour=hour)
+                    on move
+                        set draft = all.filter(e, e.?sid.orValue("0000") == id).first().orValue(draft)
+                        set draft.start_time = int(timestamp(start))
+                        set draft.end_time = int(timestamp(end))
+                        move_event()
+                    menu ev
+                        MenuItem "Edit" icon="edit"
+                            on click: open_edit(id=ev.id)
+                        MenuSeparator
+                        MenuItem "Delete" icon="trash" tone=danger
+                            on click: set del = ev.id
+        for p in picked key p.id max 1
+            Card title=p.title padding=4
+                Column gap=2
+                    Text (day_s(p.start.substring(0, 10)) + " " + p.start.substring(11, 16) + " to " + p.end.substring(11, 16)) tone=mut
+                    Row gap=2
+                        Pill p.cal_name tone=info
+                        Pill p.status
+                    if p.place != ""
+                        Text p.place
+                    if p.notes != ""
+                        Text p.notes tone=mut
+                    Button "Edit" size=sm
+                        on click: open_edit(id=p.id)
+    Modal (!has(draft.sid) ? "New event" : "Edit event") open=editing width=520
+        on close: set editing = false
+        Form gap=3
+            Field "Title" error=(tried && draft.title.trim() == "" ? "Give the event a title." : "")
+                TextInput value<=>draft.title placeholder="What is it?"
+            Field "Calendar" error=(tried && draft.calendar_sid == "" ? "Pick a calendar." : "")
+                Select cal_sids labels=cal_names value<=>draft.calendar_sid
+            Row gap=3
+                Field "Date"
+                    DateInput value<=>d_date
+                Field "Start"
+                    TimeInput value<=>d_from step=15
+                Field "End"
+                    TimeInput value<=>d_to step=15
+            if d_to <= d_from
+                Text "The end must be after the start." tone=danger size=12
+            Field "Description"
+                TextArea value<=>draft.description rows=3
+        slot actions
+            FormActions
+                Button "Cancel"
+                    on click: set editing = false
+                Button "Save" tone=primary
+                    on click
+                        set tried = true
+                        set draft.start_time = int(timestamp(d_date + "T" + d_from + ":00Z"))
+                        set draft.end_time = int(timestamp(d_date + "T" + d_to + ":00Z"))
+                        if valid: save()
+                slot danger
+                    if has(draft.sid)
+                        Button "Delete" tone=danger
+                            on click: set del = draft.?sid.orValue("0000")
+    Modal "New calendar" open=cal_open width=440
+        on close: set cal_open = false
+        Form gap=3
+            Field "Name" error=(cal_tried && cal_draft.name.trim() == "" ? "Give the calendar a name." : "")
+                TextInput value<=>cal_draft.name placeholder="Board"
+            Field "Description"
+                TextArea value<=>cal_draft.description rows=2
+        slot actions
+            Button "Cancel"
+                on click: set cal_open = false
+            Button "Create" tone=primary
+                on click
+                    set cal_tried = true
+                    if cal_draft.name.trim() != "": save_cal()
+    Confirm ("Delete " + shown.filter(r, r.id == del).map(r, r.title).join("") + "?") open=(del != "") effect="The event is removed for good." verb="Delete"
+        on confirm: remove()
+        on cancel: set del = ""

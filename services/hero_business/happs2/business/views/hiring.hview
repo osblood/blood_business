@@ -1,0 +1,294 @@
+# Open roles and their candidate pipelines. Pick an opening to see its candidates.
+view hiring "Hiring"
+
+import "widgets/frame"
+
+use blood_business.hr
+
+# What may be saved as an e-mail address; empty is fine.
+fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+query openings = blood_business.hr.opening_list_full()
+query candidates = blood_business.hr.candidate_list_full()
+query depts = blood_business.hr.department_list_full()
+
+state selected: string = "" route
+
+state o_open: bool = false
+state o_draft: Opening = {title="", department_sid="", status="open", fte=1.0, salary_min=["eur", 0], salary_max=["eur", 0], location="", opened_date=0, description=""}
+state o_sid: string = ""
+state o_title: string = ""
+state o_dept: string = ""
+state o_status: string = "open"
+state o_cur: string = "eur"
+state o_min: int = 0
+state o_max: int = 0
+state o_loc: string = ""
+state o_fte: int = 100
+state o_date: string = ""
+state o_desc: string = ""
+state o_tried: bool = false
+state o_error: string = ""
+
+state c_open: bool = false
+state c_draft: Candidate = {name="", email="", opening_sid="", stage="applied", source="", expected_salary=["eur", 0], notes=""}
+state c_sid: string = ""
+state c_name: string = ""
+state c_email: string = ""
+state c_stage: string = "applied"
+state c_source: string = ""
+state c_cur: string = "eur"
+state c_salary: int = 0
+state c_notes: string = ""
+state c_tried: bool = false
+state c_error: string = ""
+
+fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
+
+let ds = depts.?value.orValue([])
+let cands = candidates.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=c.name, email=c.email, opening=c.opening_sid, stage=string(c.stage), source=c.source, cur=c.expected_salary[0], micro=int(c.expected_salary[1]), notes=c.notes})
+let rows = openings.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), title=o.title, dept_sid=o.department_sid, dept=ds.filter(d, d.?sid.orValue("0000") == o.department_sid).map(d, d.name).join(""), status=string(o.status), fte=o.fte, cur=o.salary_min[0], min=int(double(o.salary_min[1]) / 1000000.0), max=int(double(o.salary_max[1]) / 1000000.0), loc=o.location, date=o.opened_date, desc=o.description, pool=cands.filter(c, c.opening == o.?sid.orValue("0000") && !(c.stage in ["hired", "rejected"])).size()})
+let picked = rows.filter(r, r.sid == selected)
+let mine = cands.filter(c, c.opening == selected)
+let stages = ["applied", "screening", "interview", "offer", "hired", "rejected"]
+let o_error_now = o_title.trim() == "" ? "Title is required" : o_max > 0 && o_min > o_max ? "The band's minimum is above its maximum" : ""
+let c_error_now = c_name.trim() == "" ? "Name is required" : ""
+
+action save_opening = call blood_business.hr.opening_set(data={sid=o_draft.sid, title=o_title.trim(), department_sid=o_dept, status=json.decode(json.encode(o_status), OpeningStatus).orValue("open"), fte=double(o_fte) / 100.0, salary_min=[(o_cur.matches("^[a-z0-9]{1,5}$") ? o_cur : "eur"), o_min * 1000000], salary_max=[(o_cur.matches("^[a-z0-9]{1,5}$") ? o_cur : "eur"), o_max * 1000000], location=o_loc, opened_date=at(o_date), description=o_desc})
+    on ok
+        set o_open = false
+        toast success "Opening saved"
+        reload openings
+    on err: set o_error = err.message
+
+action drop_opening(s: string, n: string) = call blood_business.hr.opening_delete(sid=s)
+    confirm {title="Delete the opening " + n + "?", effect="Its candidates stay but point at a missing opening. This cannot be undone.", object=[["Opening", n]], verb="Delete"}
+    on ok
+        set selected = ""
+        toast success ("Deleted " + n)
+        reload openings
+    on err: toast danger err.message
+
+action save_cand = call blood_business.hr.candidate_set(data={sid=c_draft.sid, name=c_name.trim(), email=c_email.trim(), opening_sid=selected, stage=json.decode(json.encode(c_stage), CandidateStage).orValue("applied"), source=c_source.trim(), notes=c_notes, expected_salary=[(c_cur.matches("^[a-z0-9]{1,5}$") ? c_cur : "eur"), c_salary * 1000000]})
+    on ok
+        set c_open = false
+        toast success "Candidate saved"
+        reload candidates
+    on err: set c_error = err.message
+
+action move_cand() = call blood_business.hr.candidate_set(data=c_draft)
+    on ok
+        toast success (c_draft.name + " moved to " + string(c_draft.stage))
+        reload candidates
+    on err: toast danger err.message
+
+action drop_cand(s: string, n: string) = call blood_business.hr.candidate_delete(sid=s)
+    confirm {title="Delete the candidate " + n + "?", effect="Their notes and stage are removed. This cannot be undone.", object=[["Candidate", n]], verb="Delete"}
+    on ok
+        toast success ("Deleted " + n)
+        reload candidates
+    on err: toast danger err.message
+
+BizFrame active="hiring" title="Hiring"
+    PageHead "Hiring" sub=(openings.?value.hasValue() ? string(rows.filter(r, r.status == "open").size()) + " open roles · " + string(cands.filter(c, !(c.stage in ["hired", "rejected"])).size()) + " candidates in play" : "")
+        Button "New opening" tone=primary icon="plus"
+            on click
+                set o_draft = {title="", department_sid="", status="open", fte=1.0, salary_min=["eur", 0], salary_max=["eur", 0], location="", opened_date=0, description=""}
+                set o_sid = ""
+                set o_title = ""
+                set o_dept = ""
+                set o_status = "open"
+                set o_cur = "eur"
+                set o_min = 0
+                set o_max = 0
+                set o_loc = ""
+                set o_fte = 100
+                set o_date = ui.today
+                set o_desc = ""
+                set o_tried = false
+                set o_error = ""
+                set o_open = true
+    LoadError of=openings method="blood_business.hr.opening_list_full" retry=true
+        on retry: reload openings
+    if openings.loading && !openings.?value.hasValue()
+        Skeleton rows=4
+    elif openings.?value.hasValue()
+        Table rows as o key=o.sid selected=selected clamp=true
+            on select: set selected = key
+            Col "Role" by=o.title
+                El o.title tag="b"
+            Col "Department" width="160px" by=o.dept filter=true
+                Text o.dept
+            Col "Status" width="100px" by=o.status filter=true
+                Pill o.status tone=(o.status == "open" ? "success" : o.status == "filled" ? "info" : "neutral")
+            Col "Band (yearly)" width="170px" by=o.min
+                Text (money_u(o.cur, double(o.min)) + " to " + string(o.max))
+            Col "Location" width="150px" by=o.loc
+                Text o.loc tone=mut
+            Col "In play" width="80px" by=o.pool
+                Text string(o.pool)
+            Col "Opened" width="100px" by=o.date
+                Text day_s(day_of(o.date)) tone=mut
+            Col "" width="48px" sort=false
+                MenuButton icon="menu" size=sm title=("Actions for " + o.title)
+                    menu
+                        MenuItem "Edit"
+                            on click
+                                set o_draft = openings.?value.orValue([]).filter(x, x.?sid.orValue("0000") == o.sid).first().orValue(o_draft)
+                                set o_sid = o.sid
+                                set o_title = o.title
+                                set o_dept = o.dept_sid
+                                set o_status = o.status
+                                set o_cur = o.cur
+                                set o_min = o.min
+                                set o_max = o.max
+                                set o_loc = o.loc
+                                set o_fte = int(o.fte * 100.0)
+                                set o_date = day_of(o.date)
+                                set o_desc = o.desc
+                                set o_tried = false
+                                set o_error = ""
+                                set o_open = true
+                        MenuSeparator
+                        MenuItem "Delete…" tone=danger
+                            on click: drop_opening(s=o.sid, n=o.title)
+            empty
+                EmptyState "No openings yet: create one to start a pipeline." icon="people"
+        for o in picked key o.sid max 1
+            Card title=("Candidates for " + o.title + " · " + string(size(mine))) padding=4
+                Row gap=2
+                    Text o.desc tone=mut
+                    Spacer
+                    Button "Add candidate" size=sm icon="plus"
+                        on click
+                            set c_draft = {name="", email="", opening_sid="", stage="applied", source="", expected_salary=["eur", 0], notes=""}
+                            set c_sid = ""
+                            set c_name = ""
+                            set c_email = ""
+                            set c_stage = "applied"
+                            set c_source = ""
+                            set c_cur = o.cur
+                            set c_salary = 0
+                            set c_notes = ""
+                            set c_tried = false
+                            set c_error = ""
+                            set c_open = true
+                Table mine as c key=c.sid search=false clamp=true
+                    Col "Name" by=c.name
+                        El c.name tag="b"
+                    Col "Stage" width="120px" by=c.stage filter=true
+                        Pill c.stage tone=(c.stage == "hired" ? "success" : c.stage == "rejected" ? "danger" : "info")
+                    Col "Email" by=c.email
+                        Text c.email tone=mut
+                    Col "Source" width="110px" by=c.source
+                        Text c.source tone=mut
+                    Col "Expected" width="130px" by=c.micro
+                        Text (c.micro > 0 ? money_u(c.cur, double(c.micro / 1000000)) : "")
+                    Col "" width="48px" sort=false
+                        MenuButton icon="menu" size=sm title=("Actions for " + c.name)
+                            menu
+                                for st in stages key st max 6
+                                    MenuItem ("Move to " + st) disabled=(st == c.stage)
+                                        on click
+                                            set c_draft = candidates.?value.orValue([]).filter(x, x.?sid.orValue("0000") == c.sid).first().orValue(c_draft)
+                                            set c_draft.stage = json.decode(json.encode(st), CandidateStage).orValue(c_draft.stage)
+                                            move_cand()
+                                MenuSeparator
+                                MenuItem "Edit"
+                                    on click
+                                        set c_draft = candidates.?value.orValue([]).filter(x, x.?sid.orValue("0000") == c.sid).first().orValue(c_draft)
+                                        set c_sid = c.sid
+                                        set c_name = c.name
+                                        set c_email = c.email
+                                        set c_stage = c.stage
+                                        set c_source = c.source
+                                        set c_cur = c.cur
+                                        set c_salary = int(c.micro / 1000000)
+                                        set c_notes = c.notes
+                                        set c_tried = false
+                                        set c_error = ""
+                                        set c_open = true
+                                MenuItem "Delete…" tone=danger
+                                    on click: drop_cand(s=c.sid, n=c.name)
+                    empty
+                        EmptyState "No candidates yet." icon="people"
+    Modal (o_sid == "" ? "New opening" : "Edit opening") open=o_open width=600
+        on close: set o_open = false
+        Form gap=3
+            Field "Title" error=(o_tried ? o_error_now : "")
+                TextInput value<=>o_title label="Title"
+            Row gap=3
+                Field "Department"
+                    Select ([""] + ds.map(d, d.?sid.orValue("0000"))) labels=(["Company-wide"] + ds.map(d, d.name)) value<=>o_dept
+                Field "Status"
+                    Select ["open", "paused", "filled", "cancelled"] labels=["Open", "Paused", "Filled", "Cancelled"] value<=>o_status
+            Row gap=3
+                Field "Currency"
+                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>o_cur
+                Field "Band minimum (yearly)"
+                    NumberInput value<=>o_min min=0 max=1000000000 step=5000
+                Field "Band maximum (yearly)"
+                    NumberInput value<=>o_max min=0 max=1000000000 step=5000
+            Row gap=3
+                Field "Location"
+                    TextInput value<=>o_loc label="Location"
+                Field "FTE (%)"
+                    NumberInput value<=>o_fte min=0 max=100 step=10
+                Field "Opened"
+                    DateInput value<=>o_date
+            Field "Description"
+                TextArea value<=>o_desc rows=3
+            if o_error != ""
+                LoadError text=o_error title="Could not save the opening" method="blood_business.hr.opening_set"
+        slot actions
+            Button "Cancel"
+                on click: set o_open = false
+            Button "Save" tone=primary disabled=save_opening.running
+                on click
+                    set o_tried = true
+                    set o_error = ""
+                    if o_error_now == "": save_opening()
+    Modal (c_sid == "" ? "Add candidate" : "Edit candidate") open=c_open width=560
+        on close: set c_open = false
+        Form gap=3
+            Field "Name" error=(c_tried ? c_error_now : "")
+                TextInput value<=>c_name label="Name"
+            Row gap=3
+                Field "Email" error=(c_tried && !mail_ok(c_email) ? "Check the e-mail address: it should look like name@example.com." : "")
+                    TextInput value<=>c_email label="Email"
+                Field "Source"
+                    TextInput value<=>c_source label="Source" placeholder="referral"
+            Row gap=3
+                Field "Stage"
+                    Select stages labels=["Applied", "Screening", "Interview", "Offer", "Hired", "Rejected"] value<=>c_stage
+                Field ("Expected salary, yearly (" + c_cur.upperAscii() + ")")
+                    NumberInput value<=>c_salary min=0 max=1000000000 step=5000
+            Field "Interview notes"
+                TextArea value<=>c_notes rows=3
+            if c_error != ""
+                LoadError text=c_error title="Could not save the candidate" method="blood_business.hr.candidate_set"
+        slot actions
+            Button "Cancel"
+                on click: set c_open = false
+            Button "Save" tone=primary disabled=save_cand.running
+                on click
+                    set c_tried = true
+                    set c_error = ""
+                    if c_error_now == "" && mail_ok(c_email): save_cand()

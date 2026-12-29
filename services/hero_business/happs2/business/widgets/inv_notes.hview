@@ -1,0 +1,84 @@
+# Notes and files that hang off a record (deal, instrument, contract).
+# kind is the record kind ("deal", "instrument", "contract"), sid its key.
+
+use blood_business.business
+use blood_business.notes
+
+component InvNotes(kind: string, sid: string)
+    query notes_q = blood_business.notes.note_list_full()
+    query files = blood_business.business.attachment_list_full()
+    state draft: string = ""
+    state f_name: string = ""
+    state f_url: string = ""
+
+    let notes = notes_q.?value.orValue([]).filter(n, (kind == "deal" && sid in n.deal_sids) || (kind == "instrument" && sid in n.instrument_sids) || (kind == "contract" && sid in n.contract_sids)).map(n, {sid=n.?sid.orValue("0000"), text=string(n.body), author=n.author_sid, at=int(n.?created_at.orValue("0"))})
+    let mine = files.?value.orValue([]).filter(a, (kind == "deal" && sid in a.deal_sids) || (kind == "instrument" && sid in a.instrument_sids) || (kind == "contract" && sid in a.contract_sids)).map(a, {sid=a.?sid.orValue("0000"), name=string(a.name), url=a.url, size=a.size, note=a.note})
+
+    action add_note() = call blood_business.notes.note_set(data={title="", body=(draft.trim() != "" ? draft.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=(kind == "contract" ? [sid] : []), deal_sids=(kind == "deal" ? [sid] : []), employee_sids=[], event_sids=[], instrument_sids=(kind == "instrument" ? [sid] : []), interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]})
+        on ok
+            set draft = ""
+            reload notes_q
+        on err: toast danger err.message
+
+    action drop_note(s: string) = call blood_business.notes.note_delete(sid=s)
+        confirm {title="Delete this note?", effect="The note is removed for good.", object=[["Note", notes.filter(n, n.sid == s).map(n, n.text.size() > 80 ? n.text.substring(0, 80) + "…" : n.text).join("")]], verb="Delete"}
+        on ok: reload notes_q
+        on err: toast danger err.message
+
+    action add_link() = call blood_business.business.attachment_set(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), url=f_url.trim(), mime="", size=0, uploaded_by="me", note="link", company_sids=[], contract_sids=(kind == "contract" ? [sid] : []), contract_version_sids=[], deal_sids=(kind == "deal" ? [sid] : []), expense_claim_sids=[], instrument_sids=(kind == "instrument" ? [sid] : []), payslip_sids=[], person_sids=[], product_sids=[]})
+        on ok
+            set f_name = ""
+            set f_url = ""
+            reload files
+        on err: toast danger err.message
+
+    action put(name: string, mime: string, data: string) = call blood_business.business.attachment_upload(req={kind=json.decode(json.encode(kind), AttachKind).orValue("contract"), record_sid=sid, name=name, mime=mime, content_base64=data, note=""})
+        on ok: reload files
+        on err: toast danger err.message
+
+    action drop_file(s: string, n: string) = call blood_business.business.attachment_delete(sid=s)
+        confirm {title=("Delete " + n + "?"), effect="The file record is removed.", object=[["File", n]], verb="Delete"}
+        on ok: reload files
+        on err: toast danger err.message
+
+    Column gap=4
+        Card title=("Files · " + string(size(mine))) padding=4
+            Column gap=3
+                Table mine as a key=a.sid search=false
+                    Col "Name" by=a.name
+                        El a.name tag="b"
+                    Col "Link" by=a.url
+                        Text a.url tone=mut
+                    Col "" width="90px" sort=false align=right
+                        Button "Delete" size=sm tone=danger
+                            on click: drop_file(s=a.sid, n=a.name)
+                    empty
+                        EmptyState "No files yet" icon="grid"
+                Upload text="Upload a file" max=1000000
+                    on file: put(name=file.name, mime=file.mime, data=file.data)
+                Row gap=2 align=end
+                    Field "Or link a file"
+                        TextInput value<=>f_name placeholder="Name"
+                    Field " "
+                        TextInput value<=>f_url placeholder="https://"
+                    Button "Add link" disabled=(f_name.trim() == "" || f_url.trim() == "")
+                        on click: add_link()
+        Card title=("Notes · " + string(size(notes))) padding=4
+            Column gap=3
+                for n in notes key n.sid max 200
+                    Row gap=2 align=start
+                        Column gap=1 grow=1
+                            Text n.text
+                            Row gap=2
+                                if n.author != ""
+                                    Text n.author tone=mut size=12
+                                Time n.at
+                        Button "Delete" size=sm
+                            on click: drop_note(s=n.sid)
+                if size(notes) == 0
+                    Text "No notes yet." tone=mut
+                TextArea value<=>draft rows=2 placeholder="Write a note"
+                Row gap=2
+                    Spacer
+                    Button "Add note" tone=primary disabled=(draft.trim() == "")
+                        on click: add_note()

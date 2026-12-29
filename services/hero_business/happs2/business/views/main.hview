@@ -1,0 +1,151 @@
+# Today: open deals, quotes waiting and unpaid invoices, what needs you, the
+# pipeline by step and what happened lately, plus the CRM counts and the open
+# opportunities. Money is shown per currency: it is never added across currencies.
+view main "Business"
+
+import "widgets/frame"
+
+use blood_business.crm
+use blood_business.deals
+use blood_business.finance
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+query companies = blood_business.crm.company_list_full()
+query people = blood_business.crm.person_list_full()
+query opps = blood_business.deals.deal_list_full()
+query quotes = blood_business.crm.quote_list_full()
+query invoices = blood_business.finance.invoice_list_full()
+query touches = blood_business.crm.interaction_list_full()
+
+let now = int(ui.now)
+let cos = companies.?value.orValue([])
+let ppl = people.?value.orValue([])
+let all_opps = opps.?value.orValue([])
+let open_opps = all_opps.filter(o, !(string(o.?stage.orValue("lead")) in ["won", "lost"]))
+let won_opps = all_opps.filter(o, string(o.?stage.orValue("lead")) == "won")
+let open_curs = open_opps.map(o, o.value[0]).distinct()
+let open_txt = open_curs.size() == 0 ? "0" : open_curs.map(c, money_u(c, double(math.sum(open_opps.filter(o, o.value[0] == c).map(o, double(o.value[1]) / 1000000.0))))).join(" · ")
+let weighted_txt = open_curs.size() == 0 ? "0" : open_curs.map(c, money_u(c, double(math.sum(open_opps.filter(o, o.value[0] == c).map(o, double(o.value[1]) / 1000000.0 * double(o.?probability.orValue(50)) / 100.0))))).join(" · ")
+
+let waiting = quotes.?value.orValue([]).filter(q, q.status == "sent")
+let live = ["sent", "partially_paid", "overdue"]
+let sales = invoices.?value.orValue([]).filter(i, i.kind == "sales" && string(i.status) in live)
+let bills = invoices.?value.orValue([]).filter(i, i.kind == "purchase" && string(i.status) in live)
+let overdue = sales.filter(i, i.status == "overdue" || i.?due_date.orValue(0) < now)
+let owed_curs = sales.map(i, i.total[0]).distinct()
+let owed_txt = owed_curs.size() == 0 ? "0" : owed_curs.map(c, money_u(c, double(math.sum(sales.filter(i, i.total[0] == c).map(i, math.greatest(0.0, double(i.total[1]) / 1000000.0 - double(i.paid[1]) / 1000000.0)))))).join(" · ")
+let bill_curs = bills.map(i, i.total[0]).distinct()
+let bill_txt = bill_curs.size() == 0 ? "" : bill_curs.map(c, money_u(c, double(math.sum(bills.filter(i, i.total[0] == c).map(i, math.greatest(0.0, double(i.total[1]) / 1000000.0 - double(i.paid[1]) / 1000000.0)))))).join(" · ")
+
+let steps = [{s="New", st=["lead", "qualified"]}, {s="Talking", st=["proposal", "negotiation"]}, {s="Offer sent", st=["diligence", "closing"]}, {s="Won", st=["won"]}]
+let funnel = steps.map(x, {step=x.s, deals=all_opps.filter(o, string(o.?stage.orValue("lead")) in x.st).size(), worth=all_opps.filter(o, string(o.?stage.orValue("lead")) in x.st).map(o, o.value[0]).distinct().map(c, money_u(c, double(math.sum(all_opps.filter(o, string(o.?stage.orValue("lead")) in x.st && o.value[0] == c).map(o, double(o.value[1]) / 1000000.0))))).join(" · ")})
+let funnel_max = math.greatest(funnel.map(f, f.deals) + [1])
+
+let att_inv = overdue.map(i, {k="i" + i.?sid.orValue("0000"), label="Overdue", title="Invoice " + i.number + " to " + cos.filter(c, c.?sid.orValue("0000") == i.?company_sid.orValue("")).map(c, string(c.name)).join("") + ppl.filter(p, i.?company_sid.orValue("") == "" && p.?sid.orValue("0000") == i.?person_sid.orValue("")).map(p, string(p.name)).join(""), sub=money_w(i.total[0], int(i.total[1])) + " · was due " + day_s(string(timestamp(i.?due_date.orValue(0))).substring(0, 10)), kind="invoice", sid=i.?sid.orValue("0000")})
+let att_quo = waiting.map(q, {k="q" + q.?sid.orValue("0000"), label="Quote", title=q.name + " for " + cos.filter(c, c.?sid.orValue("0000") == q.?company_sid.orValue("")).map(c, string(c.name)).join(""), sub="Sent " + day_s(string(timestamp(q.?issue_date.orValue(0))).substring(0, 10)) + " · no answer yet", kind="quote", sid=q.?sid.orValue("0000")})
+let att_fu = touches.?value.orValue([]).filter(t, !t.follow_up_done && t.?follow_up_at.orValue(now + 1) <= now).map(t, {k="t" + t.?sid.orValue("0000"), label="Follow up", title="Get back to " + cos.filter(c, c.?sid.orValue("0000") == t.company_sid).map(c, string(c.name)).join("") + ppl.filter(p, t.company_sid == "" && p.?sid.orValue("0000") == t.person_sids.first().orValue("")).map(p, string(p.name)).join(""), sub=string(t.subject) + " · planned " + day_s(string(timestamp(t.?follow_up_at.orValue(0))).substring(0, 10)), kind=(t.person_sids.size() > 0 ? "person" : "company"), sid=(t.person_sids.size() > 0 ? t.person_sids.first().orValue("0000") : t.company_sid)})
+let attention = att_inv + att_quo + att_fu
+let recent = (cos.map(c, {t=int(c.?created_at.orValue("0")), text=string(c.name) + " was added as a customer", kind="company", sid=c.?sid.orValue("0000")}) + ppl.map(p, {t=int(p.?created_at.orValue("0")), text=string(p.name) + " was added as a customer", kind="person", sid=p.?sid.orValue("0000")}) + all_opps.map(o, {t=int(o.?created_at.orValue("0")), text="Deal " + string(o.name) + " was added", kind="opportunity", sid=o.?sid.orValue("0000")}) + quotes.?value.orValue([]).map(q, {t=int(q.?created_at.orValue("0")), text="Quote " + q.name + " was made", kind="quote", sid=q.?sid.orValue("0000")})).sortBy(r, -r.t)
+
+let rows = open_opps.map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii(), prob=o.?probability.orValue(0), next=o.next_step})
+let loading = opps.loading && !opps.?value.hasValue()
+
+# The first of the reads that failed: its number is a dash, never a zero.
+let lists_err = [opps.?error.orValue({message="", code=0}), companies.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), quotes.?error.orValue({message="", code=0}), invoices.?error.orValue({message="", code=0}), touches.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+action open_item(kind: string, sid: string) = local
+    do
+        if kind == "quote": go quote(sid=sid)
+        if kind == "company": go company(sid=sid)
+        if kind == "person": go person(sid=sid)
+        if kind == "opportunity": go pipeline(selected=sid)
+        if kind == "invoice": browse "invoices"
+
+BizFrame active="main" title="Overview"
+    PageHead "Today" sub="What needs your attention, across the CRM and the books of this Hero"
+        Button "Pipeline" icon="rows" tone=primary
+            on click: go pipeline()
+    LoadError error=lists_err title="Part of this page could not be loaded" hint="What it shows as a dash or leaves out was not read." retry=true
+        on retry
+            reload companies
+            reload people
+            reload opps
+            reload quotes
+            reload invoices
+            reload touches
+    Dashboard min=210
+        StatCard "Open deals" value=(opps.?error.hasValue() ? "–" : open_txt) hint=(opps.?error.hasValue() ? "" : string(open_opps.size()) + " in progress, " + string(won_opps.size()) + " won · weighted " + weighted_txt) href="pipeline" loading=loading
+        StatCard "Quotes waiting" value=(quotes.?error.hasValue() ? "–" : string(waiting.size())) hint=(quotes.?error.hasValue() ? "" : waiting.size() == 0 ? "Nothing waiting" : "Sent, no answer yet") loading=(quotes.loading && !quotes.?value.hasValue())
+        StatCard "Unpaid invoices" value=(invoices.?error.hasValue() ? "–" : owed_txt) hint=(invoices.?error.hasValue() ? "" : string(overdue.size()) + " past due" + (bill_txt == "" ? "" : " · you owe " + bill_txt)) tone=(overdue.size() > 0 ? "danger" : "") word=(overdue.size() > 0 ? "overdue" : "") loading=(invoices.loading && !invoices.?value.hasValue())
+        StatCard "Companies" value=(companies.?error.hasValue() ? "–" : string(cos.size())) href="companies" loading=(companies.loading && !companies.?value.hasValue())
+        StatCard "People" value=(people.?error.hasValue() ? "–" : string(ppl.size())) href="people" loading=(people.loading && !people.?value.hasValue())
+    Card title="Needs your attention" padding=4
+        Column gap=3
+            for a in attention key a.k max 5
+                Row gap=3 align=center
+                    Pill a.label tone=(a.kind == "invoice" ? "danger" : (a.kind == "quote" ? "info" : "warning"))
+                    Column gap=0 grow=1
+                        El a.title tag="b"
+                        Text a.sub tone=mut size=12
+                    Button "Open" size=sm
+                        on click: open_item(kind=a.kind, sid=a.sid)
+            if attention.size() == 0 && lists_err.message == ""
+                Text "Nothing to do right now." tone=mut
+    if !opps.?error.hasValue()
+        Card title="Pipeline by step" padding=4
+            Column gap=3
+                for f in funnel key f.step max 4
+                    Row gap=3 align=center
+                        Column gap=0 width="100px"
+                            Text f.step
+                        Column gap=0 grow=1
+                            Progress value=double(f.deals) max=double(funnel_max) tone="info"
+                        Column gap=0 width="320px"
+                            Text (string(f.deals) + (f.deals == 1 ? " deal" : " deals") + (f.worth == "" ? "" : " · " + f.worth)) tone=mut size=12
+    Card title="Recently" padding=4
+        Column gap=2
+            for r in recent key (r.kind + r.sid) max 5
+                Row gap=3 align=center
+                    Column gap=0 grow=1
+                        Text r.text
+                    if r.t > 0
+                        Time at=r.t
+                    Button "Open" size=sm
+                        on click: open_item(kind=r.kind, sid=r.sid)
+            if recent.size() == 0 && lists_err.message == ""
+                Text "Nothing yet. Add your first customer." tone=mut
+    if !opps.?error.hasValue()
+        Card title="Open opportunities" padding=4
+            if loading
+                Skeleton rows=5
+            else
+                Table rows as o key=o.sid search=false clamp=true
+                    on select: go pipeline(selected=key)
+                    Col "Opportunity" by=o.name
+                        El o.name tag="b"
+                    Col "Stage" width="120px" by=o.stage filter=true
+                        Pill o.stage tone=info
+                    Col "Value" width="120px" by=o.value align=right
+                        Text (o.cur + " " + string(int(o.value)))
+                    Col "Probability" width="110px" by=o.prob align=right
+                        Text (string(o.prob) + "%")
+                    Col "Next step"
+                        Text o.next tone=mut
+                    empty
+                        EmptyState "No open opportunities"

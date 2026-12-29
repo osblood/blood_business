@@ -1,0 +1,216 @@
+# Fixed assets of one book: cost, depreciation so far and the value left in the books.
+view fixed_assets "Fixed assets"
+
+import "widgets/frame"
+
+use blood_business.accounting
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn money(c: string, m: int) -> string = money_c(c, m)
+fn units(m: int, cur: string) -> string = money_c(cur, m)
+fn amt_ok(t: string) -> bool = t.matches("^[0-9]+([.][0-9]{1,6})?$")
+fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t) * 1000000.0 + 0.5) : 0
+state bookpick: string = ""
+state adding: bool = False
+state running: bool = False
+state r_until: string = ""
+state f_code: string = ""
+state f_name: string = ""
+state f_category: string = ""
+state f_bought: string = ""
+state f_service: string = ""
+state f_cost: string = ""
+state f_salvage: string = "0"
+state f_method: string = "straight_line"
+state f_life: int = 36
+state f_rate: string = "0"
+state f_asset: string = ""
+state f_accum: string = ""
+state f_expense: string = ""
+state f_journal: string = ""
+state f_partner: string = ""
+
+query books = blood_business.accounting.book_list_full()
+query assets = blood_business.accounting.fixed_asset_list_full()
+query accounts = blood_business.accounting.account_list_full()
+query journals = blood_business.accounting.journal_list_full()
+query partners = blood_business.accounting.partner_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let cur = blist.filter(b, b.?sid.orValue("0000") == book).map(b, b.currency).first().orValue("eur")
+let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book && a.postable && a.active)
+let asset_acc = alist.filter(a, string(a.kind) == "asset")
+let asset_ids = [""] + asset_acc.map(a, a.?sid.orValue("0000"))
+let asset_labels = ["Choose an account"] + asset_acc.map(a, a.code + " " + a.name)
+let exp_acc = alist.filter(a, string(a.kind) == "expense")
+let exp_ids = [""] + exp_acc.map(a, a.?sid.orValue("0000"))
+let exp_labels = ["Choose an account"] + exp_acc.map(a, a.code + " " + a.name)
+let jlist = journals.?value.orValue([]).filter(j, j.book_sid == book && j.active)
+let jids = [""] + jlist.map(j, j.?sid.orValue("0000"))
+let jlabels = ["Choose a journal"] + jlist.map(j, j.code + " " + j.name)
+let plist = partners.?value.orValue([]).filter(p, p.book_sid == book && p.active)
+let pids = [""] + plist.map(p, p.?sid.orValue("0000"))
+let plabels = ["Unknown supplier"] + plist.map(p, p.name)
+let held = assets.?value.orValue([]).filter(a, a.book_sid == book)
+# Every asset is booked in the book's currency, so these sums are single-currency.
+let cost_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.cost[1])))
+let dep_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.depreciated[1])))
+let rows = held.map(a, {sid=a.?sid.orValue("0000"), code=a.code, name=a.name, since=day(a.in_service_date), method=string(a.method), cost=money(a.cost[0], a.cost[1]), dep=money(a.depreciated[0], a.depreciated[1]), left=units(int(a.cost[1]) - int(a.depreciated[1]), a.cost[0]), upto=a.?depreciated_until.hasValue() ? day(a.?depreciated_until.orValue(0)) : "", status=string(a.status)})
+let valid = f_code != "" && f_name != "" && f_bought != "" && amt_ok(f_cost) && amt_ok(f_salvage) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
+
+action create() = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=(amt_ok(f_rate) ? double(f_rate) : 0.0), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
+    on ok
+        set adding = False
+        reload assets
+        toast success "Asset added"
+    on err: toast danger err.message
+
+action remove(sid: string) = call blood_business.accounting.fixed_asset_delete(sid=sid)
+    confirm {title=("Delete " + rows.filter(r, r.sid == sid).map(r, r.code + " " + r.name).join("") + "?"), effect="Removes it from the register. Depreciation entries already booked stay in the ledger.", verb="Delete"}
+    on ok
+        reload assets
+        toast success "Asset deleted"
+    on err: toast danger err.message
+
+action depreciate() = call blood_business.accounting.asset_depreciate(req={book_sid=book, until=(r_until != "" ? int(timestamp(r_until + "T00:00:00Z")) : 0)})
+    on ok
+        set running = False
+        reload assets
+        toast success ("Depreciation booked: " + string(size(result)) + " entries")
+    on err: toast danger err.message
+
+BizFrame active="fixed_assets" title="Fixed assets"
+    PageHead "Fixed assets" sub="What the company owns and writes off over several years: cost, depreciation so far and the value left in the books."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "Run depreciation" icon="refresh"
+            disabled = book == "0000" || size(held) == 0
+            on click
+                set r_until = ""
+                set running = True
+        Button "Add asset" tone=primary icon="plus"
+            disabled = book == "0000"
+            on click
+                set f_code = ""
+                set f_name = ""
+                set f_category = ""
+                set f_bought = ""
+                set f_service = ""
+                set f_cost = ""
+                set f_salvage = "0"
+                set f_method = "straight_line"
+                set f_life = 36
+                set f_rate = "0"
+                set adding = True
+    LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=assets method="blood_business.accounting.fixed_asset_list_full" retry=true
+            on retry: reload assets
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet. Set one up under Ledger." icon="grid"
+    elif (books.loading && !books.?value.hasValue()) || (assets.loading && !assets.?value.hasValue())
+        Skeleton rows=5
+    elif book != "0000" && assets.?value.hasValue()
+        Grid columns=3 gap=3
+            StatCard "Assets held" value=string(held.filter(a, string(a.status) != "disposed").size())
+            StatCard "Depreciated so far" value=units(dep_sum, cur)
+            StatCard "Book value" value=units(cost_sum - dep_sum, cur)
+        Table rows as a key=a.sid clamp=true
+            Col "Code" width="120px" by=a.code
+                El a.code tag="b"
+            Col "Asset" by=a.name
+                Text a.name
+            Col "In service" width="110px" by=a.since
+                Text day_s(a.since)
+            Col "Method" width="140px" by=a.method filter=true
+                Text a.method tone=mut
+            Col "Cost" width="130px" align=right
+                Text a.cost
+            Col "Depreciated" width="130px" align=right
+                Text a.dep
+            Col "Book value" width="130px" align=right
+                Text a.left
+            Col "Up to" width="110px" by=a.upto
+                Text day_s(a.upto) tone=mut
+            Col "Status" width="120px" by=a.status filter=true
+                Badge a.status tone=(a.status == "active" ? "success" : "neutral")
+            Col "" width="90px" sort=false
+                Button "Delete" size=sm tone=danger busy=remove.running
+                    on click: remove(sid=a.sid)
+            empty
+                EmptyState "No fixed asset in this book yet. Add what the company bought to use for more than a year." icon="grid"
+    Modal "New fixed asset" open=adding width=640
+        on close: set adding = False
+        Column gap=3
+            Row gap=3
+                Field "Register number"
+                    TextInput value<=>f_code placeholder="FA-2026-007"
+                Field "What it is"
+                    TextInput value<=>f_name placeholder="Laptop for the design team"
+                Field "Category"
+                    TextInput value<=>f_category placeholder="IT hardware"
+            Row gap=3
+                Field "Bought on"
+                    DateInput value<=>f_bought
+                Field "In use from (empty = bought on)"
+                    DateInput value<=>f_service
+            Row gap=3
+                Field ("Cost (" + cur.upperAscii() + ")")
+                    TextInput value<=>f_cost placeholder="1499.00"
+                Field "Value left at the end"
+                    TextInput value<=>f_salvage
+            Row gap=3
+                Field "Depreciation"
+                    Select ["straight_line", "declining_balance", "none"] labels=["Straight line", "Declining balance", "Not depreciated"] value<=>f_method width="200px"
+                Field "Useful life (months)"
+                    NumberInput value<=>f_life min=1 max=600
+                Field "Yearly rate % (declining)"
+                    TextInput value<=>f_rate
+            Field "Account holding the cost"
+                Select asset_ids labels=asset_labels value<=>f_asset width="100%"
+            Field "Accumulated depreciation account"
+                Select asset_ids labels=asset_labels value<=>f_accum width="100%"
+            Field "Depreciation charge account"
+                Select exp_ids labels=exp_labels value<=>f_expense width="100%"
+            Field "Journal the depreciation goes to"
+                Select jids labels=jlabels value<=>f_journal width="100%"
+            Field "Supplier"
+                Select pids labels=plabels value<=>f_partner width="100%"
+        slot actions
+            Button "Cancel"
+                on click: set adding = False
+            Button "Add the asset" tone=primary
+                disabled = !valid || create.running
+                on click: create()
+    Modal "Run depreciation" open=running width=420
+        on close: set running = False
+        Column gap=3
+            Field "Depreciate up to (a month end)" hint="The month must be in an open fiscal year. Entries are posted in the ledger."
+                DateInput value<=>r_until
+        slot actions
+            Button "Cancel"
+                on click: set running = False
+            Button "Book depreciation" tone=primary
+                disabled = r_until == "" || depreciate.running
+                on click: depreciate()

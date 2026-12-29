@@ -1,0 +1,192 @@
+# Bank accounts of one book and their statements. A statement row opens it.
+view bank "Bank"
+
+import "widgets/frame"
+
+use blood_business.accounting
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
+fn amt_ok(t: string) -> bool = t.matches("^-?[0-9]+([.][0-9]{1,6})?$")
+fn amt_neg(t: string) -> bool = t.startsWith("-") && t.replace("-", "").replace("0", "").replace(".", "") != ""
+fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t.replace("-", "")) * 1000000.0 + 0.5) : 0
+
+state bookpick: string = ""
+state editing: bool = False
+state form_error: string = ""
+state draft: BankAccount = {book_sid="", name="", bank_name="", currency="eur", account_sid="", journal_sid="", active=True}
+state adding: bool = False
+state s_bank: string = ""
+state s_number: string = ""
+state s_date: string = ""
+state s_start: string = "0"
+state s_end: string = "0"
+
+query books = blood_business.accounting.book_list_full()
+query banks = blood_business.accounting.bank_account_list_full()
+query statements = blood_business.accounting.bank_statement_list_full()
+query accounts = blood_business.accounting.account_list_full()
+query journals = blood_business.accounting.journal_list_full()
+
+let blist = books.?value.orValue([])
+let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
+let bookids = blist.map(b, b.?sid.orValue("0000"))
+let booknames = blist.map(b, b.name)
+let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book && a.postable)
+let accids = [""] + alist.filter(a, string(a.role) == "bank" || string(a.role) == "cash").map(a, a.?sid.orValue("0000"))
+let acclabels = ["Choose the ledger account"] + alist.filter(a, string(a.role) == "bank" || string(a.role) == "cash").map(a, a.code + " " + a.name)
+let jlist = journals.?value.orValue([]).filter(j, j.book_sid == book && (string(j.kind) == "bank" || string(j.kind) == "cash"))
+let jids = [""] + jlist.map(j, j.?sid.orValue("0000"))
+let jlabels = ["Choose the journal"] + jlist.map(j, j.code + " " + j.name)
+let blk = banks.?value.orValue([]).filter(x, x.book_sid == book)
+let bankids = blk.map(x, x.?sid.orValue("0000"))
+let banknames = blk.map(x, x.name)
+let bank_rows = blk.map(x, {sid=x.?sid.orValue("0000"), name=x.name, bank=x.bank_name, number=x.?iban.orValue(x.?account_number.orValue("")), cur=x.currency.upperAscii(), account=alist.filter(a, a.?sid.orValue("0000") == x.account_sid).map(a, a.code + " " + a.name).join(""), journal=jlist.filter(j, j.?sid.orValue("0000") == x.journal_sid).map(j, j.code).join(""), active=x.active})
+let st_rows = statements.?value.orValue([]).filter(s, s.book_sid == book).map(s, {sid=s.?sid.orValue("0000"), date=day(s.date), bank=blk.filter(x, x.?sid.orValue("0000") == s.bank_account_sid).map(x, x.name).join(""), number=s.number, opening=smoney(s.start_balance), closing=smoney(s.end_balance), booked=string(s.lines.filter(l, l.?entry_sid.hasValue()).size()) + " of " + string(size(s.lines)), status=string(s.status)})
+let s_cur = blk.filter(x, x.?sid.orValue("0000") == s_bank).map(x, x.currency).first().orValue("eur")
+let s_valid = s_bank != "0000" && s_bank != "" && s_number != "" && s_date != "" && amt_ok(s_start) && amt_ok(s_end)
+
+action save() = call blood_business.accounting.bank_account_set(data=draft)
+    on ok
+        set editing = False
+        set form_error = ""
+        reload banks
+        toast success "Bank account saved"
+    on err: set form_error = err.message
+
+action remove(sid: string) = call blood_business.accounting.bank_account_delete(sid=sid)
+    confirm {title=("Delete " + bank_rows.filter(r, r.sid == sid).map(r, r.name).join("") + "?"), effect="Its statements keep their link, so a bank account that has statements cannot be deleted.", verb="Delete"}
+    on ok
+        reload banks
+        toast success "Bank account deleted"
+    on err: toast danger err.message
+
+action create_statement() = call blood_business.accounting.bank_statement_set(data={book_sid=book, bank_account_sid=s_bank, number=s_number, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), start_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), amt_micro(s_start)], negative=amt_neg(s_start)}, end_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), amt_micro(s_end)], negative=amt_neg(s_end)}, lines=[], source="manual", status="open"})
+    on ok
+        set adding = False
+        reload statements
+        go bank_statement(sid=result.replace("\"", ""))
+    on err: toast danger err.message
+
+BizFrame active="bank" title="Bank"
+    PageHead "Bank" sub="Bank accounts and their statements: add the lines, match each payment to what it settles, then post."
+        if size(blist) > 1
+            Select bookids labels=booknames value<=>bookpick width="200px"
+        Button "Add bank account" icon="plus"
+            disabled = book == "0000"
+            on click
+                set draft = {book_sid=book, name="", bank_name="", currency="eur", account_sid="", journal_sid="", active=True}
+                set form_error = ""
+                set editing = True
+        Button "New statement" tone=primary icon="plus"
+            disabled = size(bank_rows) == 0
+            on click
+                set s_bank = bankids.first().orValue("0000")
+                set s_number = ""
+                set s_date = ""
+                set s_start = "0"
+                set s_end = "0"
+                set adding = True
+    LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
+        on retry: reload books
+    if !books.?error.hasValue()
+        LoadError of=banks method="blood_business.accounting.bank_account_list_full" retry=true
+            on retry: reload banks
+        LoadError of=statements method="blood_business.accounting.bank_statement_list_full" retry=true
+            on retry: reload statements
+    if book == "0000" && books.?value.hasValue()
+        EmptyState "No book yet. Set one up under Ledger." icon="grid"
+    elif book != "0000"
+        if banks.?value.hasValue()
+            Card title=("Bank accounts · " + string(size(bank_rows))) padding=4
+                Table bank_rows as x key=x.sid search=false clamp=true
+                    on select
+                        set draft = banks.?value.orValue([]).filter(b, b.?sid.orValue("0000") == key).first().orValue(draft)
+                        set form_error = ""
+                        set editing = True
+                    Col "Name" by=x.name
+                        El x.name tag="b"
+                    Col "Bank" width="160px" by=x.bank
+                        Text x.bank tone=mut
+                    Col "Account number" width="220px" by=x.number
+                        Text x.number tone=mut
+                    Col "Currency" width="90px" by=x.cur
+                        Text x.cur
+                    Col "Ledger account" by=x.account
+                        Text x.account
+                    Col "Journal" width="90px" by=x.journal
+                        Text x.journal tone=mut
+                    Col "Status" width="90px" by=(x.active ? "active" : "closed")
+                        Badge (x.active ? "active" : "closed") tone=(x.active ? "success" : "neutral")
+                    Col "" width="90px" sort=false
+                        Button "Delete" size=sm tone=danger busy=remove.running
+                            on click: remove(sid=x.sid)
+                    empty
+                        EmptyState "No bank account in this book yet. Add one, tied to its ledger account and its bank journal." icon="grid"
+        if statements.?value.hasValue()
+            Card title=("Statements · " + string(size(st_rows))) padding=4
+                Table st_rows as s key=s.sid clamp=true
+                    on select: go bank_statement(sid=key)
+                    Col "Date" width="110px" by=s.date
+                        Text day_s(s.date)
+                    Col "Bank account" by=s.bank filter=true
+                        Text s.bank
+                    Col "Number" width="130px" by=s.number
+                        El s.number tag="b"
+                    Col "Opening" width="150px" align=right
+                        Text s.opening
+                    Col "Closing" width="150px" align=right
+                        Text s.closing
+                    Col "Lines booked" width="120px" align=right
+                        Text s.booked tone=mut
+                    Col "Status" width="120px" by=s.status filter=true
+                        Badge (s.status == "reconciled" ? "reconciled" : "to reconcile") tone=(s.status == "reconciled" ? "success" : "warning")
+                    empty
+                        EmptyState "No statement yet. Start one for a bank account, then add its lines." icon="file"
+    Modal (!draft.?sid.hasValue() ? "New bank account" : "Edit bank account") open=editing width=640
+        on close: set editing = False
+        Field "Ledger account it is booked on"
+            Select accids labels=acclabels value<=>draft.account_sid width="100%"
+        Field "Bank journal its statements go to"
+            Select jids labels=jlabels value<=>draft.journal_sid width="100%"
+        AutoForm type=BankAccount value<=>draft mode=(!draft.?sid.hasValue() ? "create" : "edit") omit=["book_sid", "account_sid", "journal_sid"] require=["name", "bank_name", "currency"] submit_label="Save"
+            on submit: save()
+            on cancel: set editing = False
+        if form_error != ""
+            LoadError text=form_error title="Could not save the bank account" method="blood_business.accounting.bank_account_set"
+    Modal "New statement" open=adding width=480
+        on close: set adding = False
+        Column gap=3
+            Field "Bank account"
+                Select bankids labels=banknames value<=>s_bank width="100%"
+            Field "Statement number"
+                TextInput value<=>s_number placeholder="2026/042"
+            Field "Statement date"
+                DateInput value<=>s_date
+            Field "Opening balance per the bank" hint="Negative if overdrawn, e.g. -120.50"
+                TextInput value<=>s_start
+            Field "Closing balance per the bank" hint="Must equal opening plus the movements"
+                TextInput value<=>s_end
+        slot actions
+            Button "Cancel"
+                on click: set adding = False
+            Button "Create statement" tone=primary
+                disabled = !s_valid || create_statement.running
+                on click: create_statement()

@@ -1,0 +1,151 @@
+# Invoices: what you have billed, the bills you owe suppliers, and what is still unpaid. A row opens the invoice.
+view invoices "Invoices"
+
+import "widgets/frame"
+
+use blood_business.finance
+use blood_business.crm
+
+# Money as people read it: the currency's sign (€, £, $; else its code) and
+# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
+
+fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
+fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
+# A whole number with its thousands grouped by commas (up to 999 trillion).
+fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# Micro-units with cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
+# Micro-units, whole: "€657,500".
+fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
+# A figure already in currency units (a double), whole: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
+
+fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
+# A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
+fn money(c: string, m: int) -> string = money_c(c, m)
+fn units(m: int, cur: string) -> string = money_c(cur, m)
+fn amt_ok(t: string) -> bool = t.matches("^[0-9]+([.][0-9]{1,6})?$")
+fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t) * 1000000.0 + 0.5) : 0
+# A line's amount and its tax are whole cents (micro-units, multiples of 10000), worked out from the typed figures in floating point and rounded once.
+fn line_amt(q: string, p: string) -> int = (amt_ok(q) && amt_ok(p)) ? int(double(q) * double(amt_micro(p)) / 10000.0 + 0.5) * 10000 : 0
+fn line_tax(amt: int, pct: string) -> int = amt_ok(pct) ? int(double(amt) * double(pct) / 100.0 / 10000.0 + 0.5) * 10000 : 0
+state adding: bool = False
+state f_number: string = ""
+state f_kind: string = "sales"
+state f_company: string = ""
+state f_issue: string = ""
+state f_due: string = ""
+state f_cur: string = "eur"
+state f_lines: [{desc: string, qty: string, price: string, tax: string}] = [{desc="", qty="1", price="", tax="21"}]
+
+query invoices = blood_business.finance.invoice_list_full()
+query companies = blood_business.crm.company_list_full()
+
+let clist = companies.?value.orValue([])
+let cids = [""] + clist.map(c, c.?sid.orValue("0000"))
+let clabels = ["Choose a company"] + clist.map(c, c.name)
+let rows = invoices.?value.orValue([]).map(i, {sid=i.?sid.orValue("0000"), number=i.number, kind=string(i.kind), company=clist.filter(c, c.?sid.orValue("0000") == i.company_sid).map(c, c.name).join(""), issue=day(i.issue_date), due=day(i.due_date), status=(string(i.status) != "paid" && string(i.status) != "cancelled" && string(i.status) != "draft" && i.due_date < int(ui.now) && int(i.paid[1]) < int(i.total[1])) ? "overdue" : string(i.status), total=money(i.total[0], i.total[1]), paid=money(i.paid[0], i.paid[1]), open=units(int(i.total[1]) - int(i.paid[1]), i.total[0])})
+# Unpaid per currency: amounts in different currencies are never added together.
+let unpaid_inv = invoices.?value.orValue([]).filter(i, (string(i.status) == "sent" || string(i.status) == "partially_paid" || string(i.status) == "overdue"))
+let currencies = unpaid_inv.map(i, i.total[0]).distinct()
+let owed = currencies.map(c, {cur=c, ours=units(math.sum(unpaid_inv.filter(i, i.total[0] == c && string(i.kind) == "sales").map(i, int(i.total[1]) - int(i.paid[1]))), c), theirs=units(math.sum(unpaid_inv.filter(i, i.total[0] == c && string(i.kind) == "purchase").map(i, int(i.total[1]) - int(i.paid[1]))), c)})
+let l_amt = f_lines.map(l, line_amt(l.qty, l.price))
+let sub = math.sum(l_amt)
+let tax = math.sum(f_lines.map(l, line_tax(line_amt(l.qty, l.price), l.tax)))
+let cc = f_cur.lowerAscii()
+let cur_ok = cc.matches("^[a-z0-9]{1,5}$")
+let valid = f_number != "" && f_company != "" && f_issue != "" && f_due != "" && cur_ok && sub > 0 && f_lines.filter(l, l.desc == "").size() == 0 && f_lines.filter(l, !amt_ok(l.qty) || !amt_ok(l.price) || !amt_ok(l.tax)).size() == 0
+
+action create() = call blood_business.finance.invoice_save(invoice={number=f_number, kind=json.decode(json.encode(f_kind), InvoiceKind).orValue("sales"), status="draft", company_sid=f_company, person_sid="", quote_sid="", contract_sid="", cost_center_sid="", issue_date=(f_issue != "" ? int(timestamp(f_issue + "T00:00:00Z")) : 0), due_date=(f_due != "" ? int(timestamp(f_due + "T00:00:00Z")) : 0), lines=f_lines.map(l, {description=l.desc, quantity=(amt_ok(l.qty) ? double(l.qty) : 0.0), unit_price=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), amt_micro(l.price)], tax_pct=(amt_ok(l.tax) ? double(l.tax) : 0.0), amount=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), line_amt(l.qty, l.price)]}), subtotal=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub], tax=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), tax], total=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub + tax], paid=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), 0]})
+    on ok
+        set adding = False
+        reload invoices
+        toast success "Invoice saved as a draft"
+    on err: toast danger err.message
+
+BizFrame active="invoices" title="Invoices"
+    PageHead "Invoices" sub="What you have billed, the bills you owe suppliers, and what is still unpaid."
+        Button "New invoice" tone=primary icon="plus"
+            on click
+                set f_number = ""
+                set f_kind = "sales"
+                set f_company = ""
+                set f_issue = ""
+                set f_due = ""
+                set f_lines = [{desc="", qty="1", price="", tax="21"}]
+                set adding = True
+    LoadError of=invoices method="blood_business.finance.invoice_list_full" retry=true
+        on retry: reload invoices
+    if invoices.loading && !invoices.?value.hasValue()
+        Skeleton rows=6
+    elif invoices.?value.hasValue()
+        if size(owed) > 0
+            Grid columns=3 gap=3
+                for o in owed key o.cur max 6
+                    StatCard ("Customers owe us · " + o.cur.upperAscii()) value=o.ours hint=("We owe suppliers " + o.theirs)
+        Table rows as i key=i.sid clamp=true
+            on select: go invoice(sid=key)
+            Col "Number" width="150px" by=i.number
+                El i.number tag="b"
+            Col "Kind" width="100px" by=i.kind filter=true
+                Text i.kind tone=mut
+            Col "Company" by=i.company
+                Text i.company
+            Col "Issued" width="110px" by=i.issue
+                Text day_s(i.issue)
+            Col "Due" width="110px" by=i.due
+                Text day_s(i.due)
+            Col "Total" width="140px" align=right
+                Text i.total
+            Col "Still open" width="140px" align=right
+                Text i.open tone=mut
+            Col "Status" width="130px" by=i.status filter=true
+                Badge i.status tone=(i.status == "paid" ? "success" : (i.status == "overdue" ? "danger" : (i.status == "draft" || i.status == "cancelled" ? "neutral" : "warning")))
+            empty
+                EmptyState "No invoice yet. Accept a quote and turn it into an invoice, or start a new one." icon="file"
+    Modal "New invoice" open=adding width=820
+        on close: set adding = False
+        Column gap=3
+            Row gap=3
+                Field "Number"
+                    TextInput value<=>f_number placeholder="INV-2026-0042"
+                Field "Kind"
+                    Select ["sales", "purchase"] labels=["Sales (to a customer)", "Purchase (from a supplier)"] value<=>f_kind width="240px"
+                Field "Currency"
+                    TextInput value<=>f_cur placeholder="eur"
+            Field "Company"
+                Select cids labels=clabels value<=>f_company width="100%"
+            Row gap=3
+                Field "Issued"
+                    DateInput value<=>f_issue
+                Field "Due"
+                    DateInput value<=>f_due
+            for i, l in f_lines key i max 30
+                Row gap=2 align=end
+                    Field "Description"
+                        TextInput value=l.desc
+                            on input: set f_lines = f_lines.slice(0, i) + [{desc=value, qty=l.qty, price=l.price, tax=l.tax}] + f_lines.slice(i + 1, size(f_lines))
+                    Field "Quantity"
+                        TextInput value=l.qty
+                            on input: set f_lines = f_lines.slice(0, i) + [{desc=l.desc, qty=value, price=l.price, tax=l.tax}] + f_lines.slice(i + 1, size(f_lines))
+                    Field "Unit price"
+                        TextInput value=l.price
+                            on input: set f_lines = f_lines.slice(0, i) + [{desc=l.desc, qty=l.qty, price=value, tax=l.tax}] + f_lines.slice(i + 1, size(f_lines))
+                    Field "Tax %"
+                        TextInput value=l.tax
+                            on input: set f_lines = f_lines.slice(0, i) + [{desc=l.desc, qty=l.qty, price=l.price, tax=value}] + f_lines.slice(i + 1, size(f_lines))
+                    Button "Remove" size=sm
+                        disabled = size(f_lines) <= 1
+                        on click: set f_lines = f_lines.slice(0, i) + f_lines.slice(i + 1, size(f_lines))
+            Button "Add a line" size=sm
+                on click: set f_lines = f_lines + [{desc="", qty="1", price="", tax="21"}]
+            Text ("Subtotal " + units(sub, f_cur) + " · tax " + units(tax, f_cur) + " · total " + units(sub + tax, f_cur)) tone=mut
+            Text "Each line's amount and tax are rounded to the cent, as the ledger books them." tone=faint size=12
+        slot actions
+            Button "Cancel"
+                on click: set adding = False
+            Button "Save as draft" tone=primary
+                disabled = !valid || create.running
+                on click: create()
