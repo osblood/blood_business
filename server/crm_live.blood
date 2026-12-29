@@ -148,7 +148,7 @@ priv fn Swap.each(mut s: Swap, mut sids: Vec<str>) {
 
 /// Writes the rows of one type that `change` changes. The rules of the type do not look at them, and
 /// `updated_at` stays: nobody edited the row.
-priv fn swap_in<T: store.Row + store.Obin + std.Clone>(old: str, new: str, change: |mut T, mut Swap| -> ()) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+priv fn swap_in<T: store.Row + store.Obin + std.Clone + std.Storable>(old: str, new: str, change: |mut T, mut Swap| -> ()) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
     for row in store.all<T>()? {
         let x = row.clone()
         let s = Swap { old: old.clone(), new: new.clone() }

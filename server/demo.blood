@@ -38,7 +38,7 @@ priv fn part(all: Vec<u8>, mut at: u64) -> Vec<u8> {
 }
 
 /// The rows of one type, made now.
-priv fn seed<T: store.Row + store.Obin>(all: Vec<Seed>, now: str) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+priv fn seed<T: store.Row + store.Obin + std.Storable>(all: Vec<Seed>, now: str) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
     let kind = store.Row.kind<T>()
     let n: u64 = 0
     for s in all {
