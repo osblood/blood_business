@@ -14,5 +14,7 @@ service SystemService {
   system_demo_load()            -> DemoLoadResult  error: Refused | Forbidden | NotFound # empty vault only; seeds data/ and books the ledger
   system_reset()                -> u32             error: Refused | Forbidden | NotFound # DESTRUCTIVE: every row of this vault, no backup; returns rows deleted
   system_reindex()              -> u32             error: Refused | Forbidden | NotFound # rebuild this vault's search index; returns rows indexed (trusted)
+  system_export_flow()          -> str             error: Refused | Forbidden | NotFound @readonly # export every row of this vault as a self-contained .hflow flow (admin)
+  system_import_flow(req: FlowImportReq) -> FlowImportResult error: Refused | Forbidden | NotFound # restore a vault from a system_export_flow .hflow document (admin)
   system_migrate_from_objects() -> MigrationResult error: Refused | Forbidden | NotFound # idempotently copy legacy hero_objects rows per X-VID (trusted)
 }

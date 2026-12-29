@@ -62,3 +62,28 @@ test "another vault gets no answer, for its rows would come among those of vault
     assert !may("crm", "person_list", true, other)
     assert may("crm", "crm_ping", true, other)
 }
+
+test "system_export_flow and system_import_flow round-trip a business vault losslessly" {
+    let box = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(box), biz.system.Corpus, biz.system.SystemApi.Live } {
+        store.make_tables()?
+        let c_sid = store.set(biz.crm.Company { name: "Acme BV", types: [.Ours], country: "BE" })?
+        let n_sid = store.set(biz.notes.Notebook { name: "Ops Notes" })?
+        let flow = biz.system.SystemApi.system_export_flow()?
+        assert flow.contains("flow business_vault \"Hero Business Vault\"")
+        assert flow.contains("folder hero_business")
+        assert flow.contains("hero_business.system.system_import_flow(req={hflow=snapshot, wipe=wipe})")
+        assert flow.contains("crm.Company=1") && flow.contains("notes.Notebook=1")
+        // Refuses overwrite when vault is non-empty and wipe=false.
+        let refused = try { let _ = biz.system.SystemApi.system_import_flow(biz.system.FlowImportReq { hflow: flow.clone(), wipe: false })?; false } catch { rpcbin.Fault { .. } => true }
+        assert refused
+        // Reset and restore losslessly preserving exact sids and fields.
+        let _ = biz.system.SystemApi.system_reset()?
+        assert store.all<biz.crm.Company>()?.len() == 0
+        let res = biz.system.SystemApi.system_import_flow(biz.system.FlowImportReq { hflow: flow, wipe: false })?
+        assert res.restored == 2
+        let restored_co = store.get<biz.crm.Company>(c_sid)?
+        let restored_nb = store.get<biz.notes.Notebook>(n_sid)?
+        assert restored_co.name == "Acme BV" && restored_nb.name == "Ops Notes"
+    }
+}

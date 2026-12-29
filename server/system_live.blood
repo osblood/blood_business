@@ -25,6 +25,14 @@ pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, 
         if !rpcbin.Caller.who().box { fail biz.bad("system_reindex is operator-only (trusted local transport)") }
         reindex()?.to_u32()
     }
+    fn system_export_flow() -> str fails { rpcbin.Fault } {
+        biz.admin_only("system_export_flow")?
+        export_flow()?
+    }
+    fn system_import_flow(req: FlowImportReq) -> FlowImportResult fails { rpcbin.Fault } {
+        biz.admin_only("system_import_flow")?
+        import_flow(req)?
+    }
     /// The copy out of hero_objects, which is gone, stays with the Rust service.
     fn system_migrate_from_objects() -> MigrationResult fails { rpcbin.Fault } { rpcbin.not_made("system_migrate_from_objects")? }
 }
@@ -267,4 +275,243 @@ priv fn reindex() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
     n += index_kind<biz.notes.Notebook>()?
     n += index_kind<biz.notes.Note>()?
     n
+}
+
+@derive(std.Json)
+priv struct FlowRow {
+    domain: str,
+    kind: str,
+    sid: str,
+    obin: str,
+}
+
+@derive(std.Json)
+priv struct FlowSnapshot {
+    version: u32 = 1,
+    rows: Vec<FlowRow> = [],
+}
+
+priv fn export_kind<T: store.Row + store.Obin>(mut out: Vec<FlowRow>) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for x in store.all<T>()? {
+        out.push(FlowRow { domain: store.Row.domain<T>(), kind: store.Row.kind<T>(), sid: store.Row.sid(x), obin: std.text.to_hex(store.row_bytes(x)) })
+    }
+}
+
+priv fn import_kind<T: store.Row + store.Obin>(rows: Vec<FlowRow>) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let dom = store.Row.domain<T>()
+    let knd = store.Row.kind<T>()
+    let n: u64 = 0
+    for r in rows {
+        if r.domain != dom || r.kind != knd { continue }
+        store.need_sid(r.sid)?
+        let bytes: Vec<u8> = []
+        let _ = bytes.push_hex_decoded(r.obin) catch { _ => fail store.refused("hflow: invalid hex for $dom.$knd `${r.sid}`") }
+        let x = store.row_of<T>(bytes) catch { rpcbin.Malformed { what } => fail store.refused("hflow: invalid $dom.$knd `${r.sid}`: $what") }
+        store.put_row(dom, store.Row.index_fields<T>(), knd, r.sid, store.row_bytes(x), store.Row.cells(x)) catch { e => fail store.broken(e) }
+        n += 1
+    }
+    n
+}
+
+priv fn safe_fence(text: str) -> str {
+    let f = "```"
+    while text.contains(f) { f.push("`") }
+    f
+}
+
+priv fn extract_flow_json(hflow: str) -> str fails { rpcbin.Fault } {
+    let trimmed = std.text.trim(hflow)
+    if trimmed.starts_with("{") { return trimmed.clone() }
+    let lines = hflow.split("\n")
+    let has_flow = false
+    let fence = ""
+    let body: Vec<str> = []
+    let in_block = false
+    for raw in lines {
+        let line = if raw.ends_with("\r") { raw[0..raw.len() - 1].clone() } else { raw.clone() }
+        if !in_block {
+            if line.starts_with("flow ") { has_flow = true }
+            if line.starts_with("snapshot = ") {
+                let rest = std.text.trim(line[11..line.len()])
+                if rest.starts_with("```") && rest.ends_with("json") {
+                    fence = rest[0..rest.len() - 4].clone()
+                    in_block = true
+                }
+            }
+        } else if line == fence {
+            if !has_flow { fail store.refused("hflow: missing flow header") }
+            return std.text.join(body, "\n")
+        } else {
+            body.push(line)
+        }
+    }
+    fail store.refused("hflow: missing fenced snapshot json block")
+}
+
+priv fn export_flow() -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let rows: Vec<FlowRow> = []
+    export_kind<biz.accounting.Book>(mut rows)?
+    export_kind<biz.accounting.Account>(mut rows)?
+    export_kind<biz.accounting.TaxCode>(mut rows)?
+    export_kind<biz.accounting.FiscalYear>(mut rows)?
+    export_kind<biz.accounting.Journal>(mut rows)?
+    export_kind<biz.accounting.JournalEntry>(mut rows)?
+    export_kind<biz.accounting.Partner>(mut rows)?
+    export_kind<biz.accounting.Reconciliation>(mut rows)?
+    export_kind<biz.accounting.BankAccount>(mut rows)?
+    export_kind<biz.accounting.BankStatement>(mut rows)?
+    export_kind<biz.accounting.FixedAsset>(mut rows)?
+    export_kind<biz.accounting.TaxReturn>(mut rows)?
+    export_kind<biz.business.Attachment>(mut rows)?
+    export_kind<biz.business.ChangeRequest>(mut rows)?
+    export_kind<biz.business.ProfService>(mut rows)?
+    export_kind<biz.business.ServiceRequest>(mut rows)?
+    export_kind<biz.business.ServiceBooking>(mut rows)?
+    export_kind<biz.business.Sla>(mut rows)?
+    export_kind<biz.business.ServiceAvailability>(mut rows)?
+    export_kind<biz.calendar.Calendar>(mut rows)?
+    export_kind<biz.calendar.Event>(mut rows)?
+    export_kind<biz.calendar.Resource>(mut rows)?
+    export_kind<biz.capital.Instrument>(mut rows)?
+    export_kind<biz.capital.Contract>(mut rows)?
+    export_kind<biz.capital.ContractVersion>(mut rows)?
+    export_kind<biz.capital.Transaction>(mut rows)?
+    export_kind<biz.capital.Currency>(mut rows)?
+    export_kind<biz.capital.ExchangeRate>(mut rows)?
+    export_kind<biz.commerce.CommerceProduct>(mut rows)?
+    export_kind<biz.commerce.CommerceOrder>(mut rows)?
+    export_kind<biz.contacts.Contact>(mut rows)?
+    export_kind<biz.contacts.Group>(mut rows)?
+    export_kind<biz.hub.ExternalLink>(mut rows)?
+    export_kind<biz.hub.Segment>(mut rows)?
+    export_kind<biz.crm.Company>(mut rows)?
+    export_kind<biz.crm.Address>(mut rows)?
+    export_kind<biz.crm.Person>(mut rows)?
+    export_kind<biz.crm.Affiliation>(mut rows)?
+    export_kind<biz.crm.Interaction>(mut rows)?
+    export_kind<biz.crm.Lead>(mut rows)?
+    export_kind<biz.crm.Activity>(mut rows)?
+    export_kind<biz.crm.Quote>(mut rows)?
+    export_kind<biz.crm.Campaign>(mut rows)?
+    export_kind<biz.crm.SupportCase>(mut rows)?
+    export_kind<biz.deals.Deal>(mut rows)?
+    export_kind<biz.finance.Product>(mut rows)?
+    export_kind<biz.finance.PnlEntry>(mut rows)?
+    export_kind<biz.finance.RevenueProjection>(mut rows)?
+    export_kind<biz.finance.Budget>(mut rows)?
+    export_kind<biz.finance.Shareholder>(mut rows)?
+    export_kind<biz.finance.ShareIssuance>(mut rows)?
+    export_kind<biz.finance.Round>(mut rows)?
+    export_kind<biz.finance.Valuation>(mut rows)?
+    export_kind<biz.finance.Invoice>(mut rows)?
+    export_kind<biz.hr.Employee>(mut rows)?
+    export_kind<biz.hr.CompensationChange>(mut rows)?
+    export_kind<biz.hr.Department>(mut rows)?
+    export_kind<biz.hr.CostCenter>(mut rows)?
+    export_kind<biz.hr.Opening>(mut rows)?
+    export_kind<biz.hr.Candidate>(mut rows)?
+    export_kind<biz.hr.TimeOff>(mut rows)?
+    export_kind<biz.hr.ShareGrant>(mut rows)?
+    export_kind<biz.hr.Office>(mut rows)?
+    export_kind<biz.hr.PayRun>(mut rows)?
+    export_kind<biz.hr.Payslip>(mut rows)?
+    export_kind<biz.hr.ExpenseClaim>(mut rows)?
+    export_kind<biz.notes.Notebook>(mut rows)?
+    export_kind<biz.notes.Note>(mut rows)?
+    let raw = std.json.encode(FlowSnapshot { version: 1, rows })
+    let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+    let fence = safe_fence(pretty)
+    let summary_parts: Vec<str> = []
+    for c in counts()? { if c.count > 0 { summary_parts.push("${c.domain}.${c.kind}=${c.count}") } }
+    let summary = if summary_parts.len() > 0 { std.text.join(summary_parts, ", ") } else { "empty" }
+    let out = std.bytes.Bytes.new()
+    out.push_str("# Rebuilds this hero_business vault. Written by hero_business with system_export_flow.\n")
+    out.push_str("# Contents: $summary\n")
+    out.push_str("flow business_vault \"Hero Business Vault\"\nfolder hero_business\non_failure fail_fast\nlimits parallel 1\n\n")
+    out.push_str("# Set true to wipe existing rows before importing\ninput wipe: bool = false\n\n")
+    out.push_str("snapshot = ${fence}json\n$pretty\n$fence\n\n")
+    out.push_str("restored = hero_business.system.system_import_flow(req={hflow=snapshot, wipe=wipe})\n\noutput restored\n")
+    out.to_str() ?? ""
+}
+
+priv fn import_flow(req: FlowImportReq) -> FlowImportResult needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let json = extract_flow_json(req.hflow)?
+    let snap = std.json.decode<FlowSnapshot>(json) catch { e => fail store.refused("hflow: invalid snapshot json: $e") }
+    if snap.version != 1 { fail store.refused("hflow: unsupported snapshot version ${snap.version}") }
+    let existing: u32 = 0
+    for c in counts()? { existing += c.count }
+    if existing > 0 {
+        if !req.wipe { fail store.refused("vault is not empty ($existing rows); pass wipe=true to replace") }
+        let _ = wipe()?
+    }
+    let n: u64 = 0
+    n += import_kind<biz.accounting.Book>(snap.rows)?
+    n += import_kind<biz.accounting.Account>(snap.rows)?
+    n += import_kind<biz.accounting.TaxCode>(snap.rows)?
+    n += import_kind<biz.accounting.FiscalYear>(snap.rows)?
+    n += import_kind<biz.accounting.Journal>(snap.rows)?
+    n += import_kind<biz.accounting.JournalEntry>(snap.rows)?
+    n += import_kind<biz.accounting.Partner>(snap.rows)?
+    n += import_kind<biz.accounting.Reconciliation>(snap.rows)?
+    n += import_kind<biz.accounting.BankAccount>(snap.rows)?
+    n += import_kind<biz.accounting.BankStatement>(snap.rows)?
+    n += import_kind<biz.accounting.FixedAsset>(snap.rows)?
+    n += import_kind<biz.accounting.TaxReturn>(snap.rows)?
+    n += import_kind<biz.business.Attachment>(snap.rows)?
+    n += import_kind<biz.business.ChangeRequest>(snap.rows)?
+    n += import_kind<biz.business.ProfService>(snap.rows)?
+    n += import_kind<biz.business.ServiceRequest>(snap.rows)?
+    n += import_kind<biz.business.ServiceBooking>(snap.rows)?
+    n += import_kind<biz.business.Sla>(snap.rows)?
+    n += import_kind<biz.business.ServiceAvailability>(snap.rows)?
+    n += import_kind<biz.calendar.Calendar>(snap.rows)?
+    n += import_kind<biz.calendar.Event>(snap.rows)?
+    n += import_kind<biz.calendar.Resource>(snap.rows)?
+    n += import_kind<biz.capital.Instrument>(snap.rows)?
+    n += import_kind<biz.capital.Contract>(snap.rows)?
+    n += import_kind<biz.capital.ContractVersion>(snap.rows)?
+    n += import_kind<biz.capital.Transaction>(snap.rows)?
+    n += import_kind<biz.capital.Currency>(snap.rows)?
+    n += import_kind<biz.capital.ExchangeRate>(snap.rows)?
+    n += import_kind<biz.commerce.CommerceProduct>(snap.rows)?
+    n += import_kind<biz.commerce.CommerceOrder>(snap.rows)?
+    n += import_kind<biz.contacts.Contact>(snap.rows)?
+    n += import_kind<biz.contacts.Group>(snap.rows)?
+    n += import_kind<biz.hub.ExternalLink>(snap.rows)?
+    n += import_kind<biz.hub.Segment>(snap.rows)?
+    n += import_kind<biz.crm.Company>(snap.rows)?
+    n += import_kind<biz.crm.Address>(snap.rows)?
+    n += import_kind<biz.crm.Person>(snap.rows)?
+    n += import_kind<biz.crm.Affiliation>(snap.rows)?
+    n += import_kind<biz.crm.Interaction>(snap.rows)?
+    n += import_kind<biz.crm.Lead>(snap.rows)?
+    n += import_kind<biz.crm.Activity>(snap.rows)?
+    n += import_kind<biz.crm.Quote>(snap.rows)?
+    n += import_kind<biz.crm.Campaign>(snap.rows)?
+    n += import_kind<biz.crm.SupportCase>(snap.rows)?
+    n += import_kind<biz.deals.Deal>(snap.rows)?
+    n += import_kind<biz.finance.Product>(snap.rows)?
+    n += import_kind<biz.finance.PnlEntry>(snap.rows)?
+    n += import_kind<biz.finance.RevenueProjection>(snap.rows)?
+    n += import_kind<biz.finance.Budget>(snap.rows)?
+    n += import_kind<biz.finance.Shareholder>(snap.rows)?
+    n += import_kind<biz.finance.ShareIssuance>(snap.rows)?
+    n += import_kind<biz.finance.Round>(snap.rows)?
+    n += import_kind<biz.finance.Valuation>(snap.rows)?
+    n += import_kind<biz.finance.Invoice>(snap.rows)?
+    n += import_kind<biz.hr.Employee>(snap.rows)?
+    n += import_kind<biz.hr.CompensationChange>(snap.rows)?
+    n += import_kind<biz.hr.Department>(snap.rows)?
+    n += import_kind<biz.hr.CostCenter>(snap.rows)?
+    n += import_kind<biz.hr.Opening>(snap.rows)?
+    n += import_kind<biz.hr.Candidate>(snap.rows)?
+    n += import_kind<biz.hr.TimeOff>(snap.rows)?
+    n += import_kind<biz.hr.ShareGrant>(snap.rows)?
+    n += import_kind<biz.hr.Office>(snap.rows)?
+    n += import_kind<biz.hr.PayRun>(snap.rows)?
+    n += import_kind<biz.hr.Payslip>(snap.rows)?
+    n += import_kind<biz.hr.ExpenseClaim>(snap.rows)?
+    n += import_kind<biz.notes.Notebook>(snap.rows)?
+    n += import_kind<biz.notes.Note>(snap.rows)?
+    FlowImportResult { restored: n.to_u32(), counts: counts()? }
 }

@@ -40,3 +40,15 @@ MigrationResult = {
   lines:   [MigrationLine]
   total:   i64
 }
+
+# Request to restore a vault from a system_export_flow .hflow document or JSON snapshot.
+FlowImportReq = {
+  hflow: str  # from system_export_flow
+  wipe:  bool # true=wipe existing vault rows before importing; false=refuse non-empty vault
+}
+
+# Summary of rows restored by system_import_flow.
+FlowImportResult = {
+  restored: u32
+  counts:   [KindCount]
+}
