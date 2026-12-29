@@ -14,7 +14,7 @@ contract: ## Copy the contract again from ../hero_business. Commit it by itself
 .PHONY: ui ui-run ui-test install-ui
 ui: libs ## The window, in target/biz_ui
 	@mkdir -p target
-	@$(BLOOD) build biz_ui.main -o target/biz_ui.new && mv -f target/biz_ui.new target/biz_ui
+	@$(BLOOD_LIB)/scripts/build_window.py biz_ui.main target/biz_ui.new && mv -f target/biz_ui.new target/biz_ui
 
 install-ui: ui ## Build the window and put it in ~/hero/bin, as hbiz_ui
 	@mkdir -p $(BIN) && cp target/biz_ui $(BIN)/hbiz_ui.new && mv -f $(BIN)/hbiz_ui.new $(BIN)/hbiz_ui
