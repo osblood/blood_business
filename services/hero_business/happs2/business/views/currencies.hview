@@ -21,7 +21,7 @@ fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 
 let cur_rows = currencies.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), code=string(c.code).upperAscii(), name=c.name, symbol=c.symbol})
 let cur_keys = [""] + cur_rows.map(c, c.sid)
-let cur_labels = ["Choose currency"] + cur_rows.map(c, c.code)
+let cur_labels = ["Choose"] + cur_rows.map(c, c.code)
 let rate_rows = rates.?value.orValue([]).map(r, {sid=r.?sid.orValue("0000"), cur=cur_rows.filter(c, c.sid == r.currency_sid).map(c, c.code).join(""), day=day_of(int(r.date)), at=int(r.date), rate=double(r.rate_micro) / 1000000.0})
 let rate_ok = f_rate.matches("^[0-9]+([.][0-9]+)?$") && double(f_rate) > 0.0
 
