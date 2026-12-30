@@ -28,7 +28,7 @@ pub fn main() -> u8 {
             ) { o => biz_scene(o) }
         }
         if command_line.standard(command_line.About { name: "hbiz_ui", version: "0.1.0", line: "The companies of this Hero, and all that belongs to them", serves: false, window: true }, args) is .Some(code) { return code }
-        let s = State.new(std.sys.Env.var("BUSINESS_SERVICE") ?? "blood_business", std.sys.Env.var("PLANNER_SERVICE") ?? "blood_planner", true)
+        let s = State.new(std.sys.Env.var("BUSINESS_SERVICE") ?? "blood_business", std.sys.Env.var("PLANNER_SERVICE") ?? "hero_planner", true)
         if std.sys.Env.var("BUSINESS_POLL") is .Some(text) && whole_of(text) is .Some(n) { s.every = n }
         s.link.socket = rpcbin.socket_of(s.link.service)
         s.link.router = rpcbin.router()

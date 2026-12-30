@@ -32,7 +32,7 @@ It needs Blood 0.0.28, and `blood_lib` and `blood_oschema` beside this repo. `ma
 - **Work** links a company, a person, a deal, an instrument or a contract with projects of the planner, and shows and adds their tasks.
 - **Every command** has a form for each method of the service. The window reads the contract from the service, so a new method or field is there without a change here.
 
-`BUSINESS_SERVICE` and `PLANNER_SERVICE` name other services than `blood_business` and `blood_planner`; `BUSINESS_POLL` is how often, in seconds, it looks for what others changed (30; 0 is never). Times are in UTC.
+`BUSINESS_SERVICE` and `PLANNER_SERVICE` name other services than `blood_business` and `hero_planner`; `BUSINESS_POLL` is how often, in seconds, it looks for what others changed (30; 0 is never). Times are in UTC.
 
 `make ui-test` does the main work in windows off the screen, on test servers that it takes away again: it also puts every record through its form unchanged, and looks on every page in three sizes for text that lies over other text.
 

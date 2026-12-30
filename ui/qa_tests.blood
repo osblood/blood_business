@@ -2,7 +2,7 @@
 namespace biz_ui
 
 test "BizIo typed effect preview and fault layers run deterministically with zero network io" {
-    let s = State.new("blood_business", "blood_planner", true)
+    let s = State.new("blood_business", "hero_planner", true)
     s.now = 20815 * DAY + 43200
 
     provide { BizIo.Preview(.Empty) } {
