@@ -9,8 +9,6 @@ component BizFrame(active: string, title: string = "Business")
             Side "Business" icon="chart"
                 NavItem "Overview" icon="sun" on=(active == "main")
                     on click: browse "main"
-                NavItem "Ask AI" icon="hero" on=(active == "ai")
-                    on click: browse "ai"
                 Section "Sales"
                 NavItem "Customers" icon="contacts" on=(active == "customers")
                     on click: browse "customers"
