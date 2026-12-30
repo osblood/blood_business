@@ -31,7 +31,7 @@ ui-run: ui ## Build it and open it. The server must run: make run
 	@target/hbiz_ui
 
 test-ui-harness: ui ## Run hostless UI harness & effect tests in staged window workspace
-	@cd target/window-0.0.26 && BLOOD_CC="$(BLOOD_CC)" $(BLOOD) test --guard ui
+	@cd target/window-$$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood) && BLOOD_CC="$(BLOOD_CC)" $(BLOOD) test --guard ui
 
 ui-qa: ui ## Capture light and dark Business QA PNGs and loading strip and validate each PNG
 	@mkdir -p target/snaps
