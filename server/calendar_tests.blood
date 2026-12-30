@@ -62,7 +62,7 @@ test "what goes out as text comes in the same" {
 }
 
 test "an event that is wrong is not written" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         open_rows()?
         let sid = store.set(Calendar { name: "Team" })?

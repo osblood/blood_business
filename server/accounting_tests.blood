@@ -26,7 +26,7 @@ priv fn refusal(e: JournalEntry) -> Option<str> needs { sql.Db, store.Place, std
 }
 
 test "an entry is only booked in balance, in an open month, and gets the next number" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
         let (b, codes, journal) = new_book()?
         let (bank, capital) = (of(codes, "550000"), of(codes, "100000"))
         let good: Vec<EntryLine> = [line("eur", bank, 100), line("eur", capital, -100)]
@@ -45,7 +45,7 @@ test "an entry is only booked in balance, in an open month, and gets the next nu
 }
 
 test "a reversal takes an entry back once, and the books are at zero again" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
         let (b, codes, journal) = new_book()?
         let e = post(entry_with(b, journal, 3, [line("eur", of(codes, "550000"), 100), line("eur", of(codes, "100000"), -100)]), false)?
         let back = reverse(e.sid ?? "", JANUARY + 9 * 86400, "wrong")?
@@ -56,7 +56,7 @@ test "a reversal takes an entry back once, and the books are at zero again" {
 }
 
 test "lines are matched to zero, or in part, and an undone match leaves them open" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
         let (b, codes, journal) = new_book()?
         let (owed, wait) = (of(codes, "440000"), of(codes, "499000"))
         let a = post(entry_with(b, journal, 3, [line("eur", owed, 100), line("eur", wait, -100)]), false)?
@@ -83,7 +83,7 @@ test "the depreciation of all months together is the cost less what stays" {
 }
 
 test "the demo rows fit their types" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()), biz.system.Corpus } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()), biz.system.Corpus } {
         assert biz.system.seeds().len() == 407
     }
 }

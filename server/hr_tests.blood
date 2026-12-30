@@ -32,7 +32,7 @@ priv fn raise(e: Employee, from: i64, units: u64) -> CompensationRecordReq {
 priv fn text_of<T>(r: std.Result<T, rpcbin.Fault>) -> str { match r { .Ok(_) => "", .Err(f) => f.text.clone() } }
 
 test "a raise to come counts from its date, and only its owner sees it" {
-    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
         open_store()?
         let ann = hire("ann", .Fulltime)?
         let _ = hire("bob", .Fulltime)?
@@ -52,7 +52,7 @@ test "a raise to come counts from its date, and only its owner sees it" {
 }
 
 test "a claim is filed by its claimant, decided by an admin, and paid back with the wages" {
-    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
         open_store()?
         let ann = hire("ann", .Fulltime)?
         let _ = hire("bob", .Fulltime)?
@@ -100,7 +100,7 @@ test "a claim is filed by its claimant, decided by an admin, and paid back with 
 }
 
 test "a member sees what of their grant has vested" {
-    provide { std.sys.Clock.Test } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live } { provide { sql.sqlite.Memory, store.Place.Is("hero_business", 0) } {
         open_store()?
         let ann = hire("ann", .Fulltime)?
         let bob = hire("bob", .Fulltime)?

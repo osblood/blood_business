@@ -11,7 +11,7 @@ priv fn holder(name: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fa
 priv fn issue(sid: str, kind: IssuanceKind, shares: i64) -> ShareIssueReq { ShareIssueReq { shareholder_sid: sid.clone(), kind, shares, price_per_share: ("eur", 0), date: biz.at(0) } }
 
 test "a member sees only their own holding and its movements, and moves nothing" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         biz.crm.open_rows()?
         open_rows()?

@@ -44,7 +44,7 @@ test "an entry of CAMT.053 is read, with its prefix" {
 }
 
 test "a version takes force when its last signer signs, and only signers see it" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         biz.crm.open_rows()?
         open_rows()?
@@ -80,7 +80,7 @@ test "a version takes force when its last signer signs, and only signers see it"
 }
 
 test "a loan accrues simple interest on what is still open, less what was paid" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         open_rows()?
         let loan = store.set(Instrument { name: "Loan", kind: .Loan, interest_pct: .Some(10.0) })?

@@ -4,7 +4,7 @@ priv fn member(key: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_sessio
 priv fn box() -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: biz.at(0) } }
 
 test "a member sees the own person, and nothing that is for admins" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         open_rows()?
         let alice = store.set(Person { name: "Alice", pubkey: " AA11" })?
@@ -31,7 +31,7 @@ test "a member sees the own person, and nothing that is for admins" {
 }
 
 test "somebody who works somewhere, signs and is invited is merged into another" {
-    provide { std.sys.Clock.Test, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
         store.make_tables()?
         open_rows()?
         biz.capital.open_rows()?
