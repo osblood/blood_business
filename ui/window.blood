@@ -14,14 +14,18 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.row("layout", ui.Box { h: .Fill }) { mut v =>
                 sidebar(s, narrow, mut v)
                 v.scroll(page_key(s), ui.Box { h: .Fill, gap: 18.0, pad: all(if narrow { 16.0 } else { 28.0 }) }) { mut v =>
-                    match s.page {
-                        .Home => home(s, mut v)
-                        .Area { area } => area_page(s, area, mut v)
-                        .Record { key } => record(s, key, mut v)
-                        .Map => map_page(s, mut v)
-                        .Work => work_page(s, mut v)
-                        .Commands => commands(s, mut v)
-                        .Settings => settings(s, mut v)
+                    if s.loading {
+                        loading_page(s, mut v)
+                    } else {
+                        match s.page {
+                            .Home => home(s, mut v)
+                            .Area { area } => area_page(s, area, mut v)
+                            .Record { key } => record(s, key, mut v)
+                            .Map => map_page(s, mut v)
+                            .Work => work_page(s, mut v)
+                            .Commands => commands(s, mut v)
+                            .Settings => settings(s, mut v)
+                        }
                     }
                 }
             }
@@ -43,6 +47,24 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 if s.page is .Record { key } { v.key(.Char(108), mods, .Link { key: key.clone() }); v.key(.Char(101), mods, .Edit { key: key.clone() }) }
             }
         }
+    }
+}
+
+priv fn loading_page(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    top(s, mut v, .LayoutDashboard, .Accent, "Overview", "Syncing workspace") { _ => () }
+    hero.card(mut v, "loading", t, hero.Card { padding: 24.0, gap: 14.0 }) { mut v =>
+        v.row("hdr", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            hero.spinner(mut v, "spin", "Loading business workspace", t, .Accent, 22.0)
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                strong(mut v, "title", "Loading business data...", t)
+                quiet(mut v, "note", if s.loading_note != "" { s.loading_note.clone() } else { "Fetching companies, deals, and accounts from blood_business." }, t)
+            }
+        }
+        let wide = std.f32.max(180.0, hero.available_width(mut v) - 48.0)
+        hero.skeleton(mut v, "skel_0", t, wide, 18.0)
+        hero.skeleton(mut v, "skel_1", t, std.f32.max(120.0, wide * 0.72), 18.0)
+        hero.skeleton(mut v, "skel_2", t, std.f32.max(120.0, wide * 0.55), 18.0)
     }
 }
 

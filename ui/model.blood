@@ -115,6 +115,8 @@ pub struct State {
     /// Why a service cannot be used. Empty: it can.
     pub offline: str = ""
     pub no_planner: str = ""
+    pub loading: bool = false
+    pub loading_note: str = ""
     pub now: i64 = 0
     /// It looks by itself now and then whether something was changed elsewhere.
     pub polling: bool = false
