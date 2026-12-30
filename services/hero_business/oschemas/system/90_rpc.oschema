@@ -1,5 +1,26 @@
 # hero_business.system — custom RPCs
 
+FoundryPushReq = {
+  repo_name: str
+  path:      str # ""=business/vault.hflow
+  branch:    str # ""=trunk
+}
+
+FoundryPushResult = {
+  repo_name: str
+  branch:    str
+  path:      str
+  commit:    str
+  size:      u64
+}
+
+FoundryPullReq = {
+  repo_name: str
+  path:      str  # ""=business/vault.hflow
+  branch:    str  # ""=trunk
+  wipe:      bool # true=wipe existing vault rows before importing; false=refuse non-empty vault
+}
+
 service SystemService {
   version:     "0.2.0"
   description: "hero_business administration: health, counts, who is calling, the demo corpus, full reset, reindex, MCP connection, the hero_objects copy."
@@ -16,5 +37,7 @@ service SystemService {
   system_reindex()              -> u32             error: Refused | Forbidden | NotFound # rebuild this vault's search index; returns rows indexed (trusted)
   system_export_flow()          -> str             error: Refused | Forbidden | NotFound @readonly # export every row of this vault as a self-contained .hflow flow (admin)
   system_import_flow(req: FlowImportReq) -> FlowImportResult error: Refused | Forbidden | NotFound # restore a vault from a system_export_flow .hflow document (admin)
+  system_foundry_push(req: FoundryPushReq) -> FoundryPushResult error: Refused | Forbidden | NotFound # export this vault as .hflow and commit it to a Foundry repository (admin)
+  system_foundry_pull(req: FoundryPullReq) -> FlowImportResult error: Refused | Forbidden | NotFound # read a .hflow file from a Foundry repository and restore this vault (admin)
   system_migrate_from_objects() -> MigrationResult error: Refused | Forbidden | NotFound # idempotently copy legacy hero_objects rows per X-VID (trusted)
 }

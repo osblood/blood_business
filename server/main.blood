@@ -23,12 +23,39 @@ pub const CHANGES: str = "changes"
 pub shareable service Home { fn folder() -> str }
 pub layer Home.At(path: str): Home { fn folder() -> str { path.clone() } }
 
+/// Whether a call may keep a transaction open. Not while it waits for another service: nobody could write until then.
+priv fn in_transaction(method: rpcbin.Method) -> bool {
+    if method.reads { return false }
+    let c = called(method)
+    !(c.domain == "system" && (c.name == "system_foundry_push" || c.name == "system_foundry_pull"))
+}
+
+test "foundry sync calls do not hold a write transaction" {
+    let seen: u64 = 0
+    for m in rpc_methods(NAME) {
+        let c = called(m)
+        if c.domain == "system" && (c.name == "system_foundry_push" || c.name == "system_foundry_pull") {
+            assert !in_transaction(m)
+            seen += 1
+        }
+    }
+    assert seen == 2
+}
+
 /// What runs for each call. A call that writes is one transaction: all of it, or nothing.
-priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { std.sys.Process, sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home, biz.system.Corpus, rpcbin.Live } {
+priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { std.sys.Process, sql.Db, store.Place, std.sys.Clock, std.sys.Fs, std.sys.Net, std.tasks.Tasks, Router, Home, biz.system.Corpus, rpcbin.Live } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
-        let m = called(methods[index])
+        let method = methods[index]
+        let m = called(method)
         may_call(m, who)?
-        if m.reads { return answer(index, who, params, "")? }
+        if method.reads { return answer(index, who, params, "")? }
+        if !in_transaction(method) {
+            let out = answer(index, who, params, "")?
+            if !(m.domain == "system" && m.name == "system_foundry_push") {
+                for d in changed_by(m) { rpcbin.Live.publish(CHANGES, "objects.changed", "{\"domain\":\"$d\"}") }
+            }
+            return out
+        }
         let page = if m.domain == "capital" && m.name == "rate_fetch" { biz.capital.ecb_page()? } else { "" }
         let no: Option<rpcbin.Fault> = .None
         let out = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { answer(index, who, params, page) catch {
@@ -57,7 +84,7 @@ priv fn changed_by(m: Called) -> Vec<str> { if m.domain == "system" { DOMAINS.cl
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
 /// `page`: for `rate_fetch`, what the bank had.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>, page: str) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, Home, biz.system.Corpus } fails { rpcbin.Fault, rpcbin.Malformed } {
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>, page: str) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, std.sys.Net, std.tasks.Tasks, Router, Home, biz.system.Corpus } fails { rpcbin.Fault, rpcbin.Malformed } {
     provide { rpcbin.Caller.Is(who), biz.capital.Ecb.Is(page) } {
         provide {
             biz.accounting.AccountingRows.Stored, biz.business.BusinessRows.Stored, biz.calendar.CalendarRows.Stored,
@@ -89,7 +116,7 @@ priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } f
 }
 
 priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
-    needs { std.sys.Process, sql.Db, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, store.Place, Router, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let bus = rpcbin.Bus.new()
     defer rpcbin.Bus.close(move bus)
@@ -98,14 +125,14 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
 
 /// `bus` as a param: a layer may not hold a local.
 priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher) -> u8
-    needs { std.sys.Process, sql.Db, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, store.Place, Router, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     provide { rpcbin.Live.On(bus.state, bus.due) } { provide { App(server.methods) } { rpcbin.serve_until_told(server, bus, watch) } }
 }
 
 /// The server, with the task that brings its rows to the disk.
 priv fn run(server: rpcbin.Server) -> u8
-    needs { std.sys.Process, sql.Db, sql.sqlite.Sqlite, store.Place, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Process, sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, biz.system.Corpus, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
@@ -125,7 +152,7 @@ priv fn serve_as(name: str, file: str, folder: str, about: command_line.About) -
 {
     let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
     try {
-        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Home.At(folder) } {
+        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Router.At(rpcbin.router()), Home.At(folder) } {
             store.make_tables()?
             open_all()?
             run(server)?

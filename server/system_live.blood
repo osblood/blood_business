@@ -1,7 +1,12 @@
 /// The Hero as a whole: health, counts, who calls, demo data, reset, and the index. This file is yours.
 namespace biz.system
 
-pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller, Corpus } {
+priv const FOUNDRY_SERVICE: str = "blood_foundry"
+priv const FOUNDRY_MILLIS: i64 = 8000
+priv const DEFAULT_FOUNDRY_PATH: str = "business/vault.hflow"
+priv const DEFAULT_FOUNDRY_BRANCH: str = "trunk"
+
+pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Net, std.tasks.Tasks, rpcbin.Caller, biz.Router, Corpus } {
     fn system_health() -> str fails { rpcbin.Fault } { "ok" }
     fn system_counts() -> std.Vec<KindCount> fails { rpcbin.Fault } {
         biz.admin_only("system_counts")?
@@ -32,6 +37,43 @@ pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, 
     fn system_import_flow(req: FlowImportReq) -> FlowImportResult fails { rpcbin.Fault } {
         biz.admin_only("system_import_flow")?
         import_flow(req)?
+    }
+    fn system_foundry_push(req: FoundryPushReq) -> FoundryPushResult fails { rpcbin.Fault } {
+        biz.admin_only("system_foundry_push")?
+        let repo_name = biz.trim(req.repo_name)
+        if repo_name.len() == 0 { fail store.refused("repo_name must not be blank") }
+        let raw_path = biz.trim(req.path)
+        let path = if raw_path.len() == 0 { DEFAULT_FOUNDRY_PATH } else { raw_path }
+        let raw_branch = biz.trim(req.branch)
+        let branch = if raw_branch.len() == 0 { DEFAULT_FOUNDRY_BRANCH } else { raw_branch }
+        let hflow = export_flow()?
+        let wr = foundry_write(repo_name, branch, path, hflow)?
+        FoundryPushResult {
+            repo_name,
+            branch,
+            path: wr.path,
+            commit: wr.commit,
+            size: wr.size,
+        }
+    }
+    fn system_foundry_pull(req: FoundryPullReq) -> FlowImportResult fails { rpcbin.Fault } {
+        biz.admin_only("system_foundry_pull")?
+        let repo_name = biz.trim(req.repo_name)
+        if repo_name.len() == 0 { fail store.refused("repo_name must not be blank") }
+        let raw_path = biz.trim(req.path)
+        let path = if raw_path.len() == 0 { DEFAULT_FOUNDRY_PATH } else { raw_path }
+        let raw_branch = biz.trim(req.branch)
+        let branch = if raw_branch.len() == 0 { DEFAULT_FOUNDRY_BRANCH } else { raw_branch }
+        let hflow = foundry_read(repo_name, branch, path)?
+        let wipe = req.wipe
+        try {
+            sql.tx_write() { tx => provide { sql.InTx(tx.id()) } {
+                import_flow(FlowImportReq { hflow: hflow.clone(), wipe })?
+            } }?
+        } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
     }
     /// The copy out of hero_objects, which is gone, stays with the Rust service.
     fn system_migrate_from_objects() -> MigrationResult fails { rpcbin.Fault } { rpcbin.not_made("system_migrate_from_objects")? }
@@ -514,4 +556,46 @@ priv fn import_flow(req: FlowImportReq) -> FlowImportResult needs { sql.Db, stor
     n += import_kind<biz.notes.Notebook>(snap.rows)?
     n += import_kind<biz.notes.Note>(snap.rows)?
     FlowImportResult { restored: n.to_u32(), counts: counts()? }
+}
+
+priv fn foundry_write(repo_name: str, branch: str, path: str, hflow: str) -> biz.foundry.WriteResult needs { std.sys.Net, std.tasks.Tasks, biz.Router } fails { rpcbin.Fault } {
+    let f = biz.open_at(FOUNDRY_SERVICE, "")?
+    defer { biz.close_at(f) }
+    try {
+        with_timeout(std.time.millis(FOUNDRY_MILLIS)) {
+            provide { biz.foundry.Repo.Remote(f) } {
+                biz.foundry.Repo.repo_write_file(biz.foundry.WriteFileInput {
+                    repo_name: repo_name.clone(),
+                    branch: branch.clone(),
+                    path: path.clone(),
+                    content: hflow.clone(),
+                    encoding: .Utf8,
+                })?
+            }
+        }
+    } catch {
+        std.tasks.Timeout => fail biz.late("Foundry"),
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+    }
+}
+
+priv fn foundry_read(repo_name: str, branch: str, path: str) -> str needs { std.sys.Net, std.tasks.Tasks, biz.Router } fails { rpcbin.Fault } {
+    let f = biz.open_at(FOUNDRY_SERVICE, "")?
+    defer { biz.close_at(f) }
+    let file = try {
+        with_timeout(std.time.millis(FOUNDRY_MILLIS)) {
+            provide { biz.foundry.Repo.Remote(f) } {
+                biz.foundry.Repo.repo_read_file(biz.foundry.ReadFileInput {
+                    repo_name: repo_name.clone(),
+                    branch: branch.clone(),
+                    path: path.clone(),
+                })?
+            }
+        }
+    } catch {
+        std.tasks.Timeout => fail biz.late("Foundry"),
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+    }
+    let .Some(text) = file.content else { fail store.refused("`$path` in `$repo_name` is binary") }
+    text
 }

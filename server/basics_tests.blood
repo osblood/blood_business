@@ -65,7 +65,7 @@ test "another vault gets no answer, for its rows would come among those of vault
 
 test "system_export_flow and system_import_flow round-trip a business vault losslessly" {
     let box = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(box), biz.system.Corpus, biz.system.SystemApi.Live } {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(box), biz.system.Corpus, biz.system.SystemApi.Live } {
         store.make_tables()?
         let c_sid = store.set(biz.crm.Company { name: "Acme BV", types: [.Ours], country: "BE" })?
         let n_sid = store.set(biz.notes.Notebook { name: "Ops Notes" })?
@@ -85,5 +85,24 @@ test "system_export_flow and system_import_flow round-trip a business vault loss
         let restored_co = store.get<biz.crm.Company>(c_sid)?
         let restored_nb = store.get<biz.notes.Notebook>(n_sid)?
         assert restored_co.name == "Acme BV" && restored_nb.name == "Ops Notes"
+    }
+}
+
+test "system_foundry_push and system_foundry_pull validate required fields and admin access" {
+    let box = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(box), biz.system.Corpus, biz.system.SystemApi.Live } {
+        store.make_tables()?
+        let push_no_repo = try { let _ = biz.system.SystemApi.system_foundry_push(biz.system.FoundryPushReq { repo_name: " ", path: "", branch: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("repo_name") }
+        assert push_no_repo
+        let pull_no_repo = try { let _ = biz.system.SystemApi.system_foundry_pull(biz.system.FoundryPullReq { repo_name: " ", path: "", branch: "", wipe: false })?; false } catch { rpcbin.Fault { text, .. } => text.contains("repo_name") }
+        assert pull_no_repo
+    }
+    let member = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, user_key: .Some("aa11"), ends_at: at(0) }
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(member), biz.system.Corpus, biz.system.SystemApi.Live } {
+        store.make_tables()?
+        let push_forbidden = try { let _ = biz.system.SystemApi.system_foundry_push(biz.system.FoundryPushReq { repo_name: "r", path: "", branch: "" })?; false } catch { rpcbin.Fault { code, .. } => code == -32001 }
+        assert push_forbidden
+        let pull_forbidden = try { let _ = biz.system.SystemApi.system_foundry_pull(biz.system.FoundryPullReq { repo_name: "r", path: "", branch: "", wipe: false })?; false } catch { rpcbin.Fault { code, .. } => code == -32001 }
+        assert pull_forbidden
     }
 }

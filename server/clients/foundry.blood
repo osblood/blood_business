@@ -1,0 +1,78 @@
+/// Hero Foundry: only what business calls. Taken from what `oschema` makes of its schemas; the id of a method has
+/// the whole shape of its params and its result in it, so take a changed one over whole.
+namespace biz.foundry
+
+/// base64=binary bytes
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum WriteEncoding {
+    @rpcbin.Wire(word: "utf-8") Utf8,
+    Base64,
+}
+
+/// binary=content absent
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum FileEncoding {
+    @rpcbin.Wire(word: "utf-8") Utf8,
+    Binary,
+}
+
+@derive(rpcbin.Wire)
+pub struct FileContent {
+    pub path: str,
+    /// ?=binary
+    pub content: std.Option<str> = .None,
+    /// bytes
+    pub size: u64 = 0,
+    pub encoding: FileEncoding,
+}
+
+@derive(rpcbin.Wire)
+pub struct ReadFileInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+}
+
+/// hero_foundry.repo: file writes
+@derive(rpcbin.Wire)
+pub struct WriteFileInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+    pub content: str = "",
+    pub encoding: WriteEncoding,
+    /// Checked write. Absent: last writer wins. "": create only, refused if the
+    /// path exists. Any other value: refused unless it equals the hash
+    /// repo_list_files returns for this path on this branch (for a file over
+    /// 64 KiB that is the manifest hash, not sha3_256 of the content).
+    /// Refusals are Refused errors starting write_conflict: / path_exists: /
+    /// write_staged: (an edit for the path is still staged after the flush, for
+    /// example under .hfignore; reloading does not clear it, so it is not a conflict).
+    pub expected_hash: std.Option<str> = .None,
+    /// Checked write only: allow 0 bytes over a non-empty file (else empty_overwrite:).
+    pub allow_empty: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Wire)
+pub struct WriteResult {
+    pub path: str,
+    /// decoded bytes
+    pub size: u64 = 0,
+    pub commit: str = "",
+    /// The new hash of the path, as the next repo_list_files returns it, read
+    /// under the same lock as the commit. Chain the next checked write from it.
+    pub hash: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "repo")
+pub shareable service Repo {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_read_file(req: ReadFileInput) -> FileContent fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_write_file(req: WriteFileInput) -> WriteResult fails { rpcbin.Fault }
+}
