@@ -90,6 +90,4 @@ pub fn may_call(m: Called, who: rpcbin.SessionInfo) fails { rpcbin.Fault } {
     let instead = instead_of(m)
     if instead != "" { fail bad("${m.name} is refused — use $instead") }
     if m.domain == "accounting" && (m.name == "apply" || m.name == "seed") && !who.box { fail bad("${m.name} is refused on the accounting domain for untrusted callers") }
-    // The rows of all vaults would come together in one file: better no answer than that.
-    if who.vid != 0 && !is_public(m) { fail bad("vault ${who.vid}: this service keeps vault 0 only") }
 }

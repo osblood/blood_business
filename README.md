@@ -55,7 +55,7 @@ An amount is a currency and a whole number of millionths. All sums are made in w
 - **A call is all or nothing.** Where Rust stops halfway and keeps what it wrote, this one keeps nothing. Only
   `bank_statement_post` keeps the lines it could book, as Rust does on purpose.
 - **`person_merge` works for somebody with an affiliation.** Rust refuses that one, against its own description.
-- **Only vault 0.** A call for another vault is refused, so that rows of two vaults never mix.
+- **Rows are in Foundry**, in `default/_osis/business/system`; SQLite is the working copy. Another vault has its own rows, and only this Hero and its admins may use it.
 - **`system_whoami` gives no `username`:** a session does not carry the name somebody signs in with.
 - **A file that was uploaded is stored, but not served.** Rust has an HTTP address for it; this service has no HTTP.
 - **Dates before 1970 or after 2106 stay as they are.** Rust keeps 32 bits of them.

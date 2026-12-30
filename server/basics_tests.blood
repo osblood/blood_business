@@ -57,10 +57,23 @@ test "a member reads what is open and their own records, and changes nothing" {
     assert !may("accounting", "journal_entry_set", false, box)
 }
 
-test "another vault gets no answer, for its rows would come among those of vault 0" {
-    let other = rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, vid: 7, ends_at: at(0) }
-    assert !may("crm", "person_list", true, other)
-    assert may("crm", "crm_ping", true, other)
+fn may_enter(who: rpcbin.SessionInfo) -> bool { try { in_vault(who)?; true } catch { rpcbin.Fault { .. } => false } }
+
+test "another vault is only for this Hero and its admins" {
+    let session = rpcbin.Bin { bytes: [] }
+    assert may_enter(rpcbin.SessionInfo { rpc_session: session.clone(), box: true, vid: 7, ends_at: at(0) })
+    assert !may_enter(rpcbin.SessionInfo { rpc_session: session.clone(), user_key: .Some("ab"), router_key: .Some("ab"), vid: 7, ends_at: at(0) })
+    assert may_enter(rpcbin.SessionInfo { rpc_session: session, user_key: .Some("ab"), router_key: .Some("ab"), ends_at: at(0) })
+}
+
+test "a row with amounts becomes text and is the same row again" {
+    provide { Forms.All } {
+        let p = biz.finance.Product { name: "Seat", price: ("usd", 1250000), billing: .Monthly, status: .Active }
+        let bytes = store.row_bytes(p)
+        let text = store.Forms.text("finance", "product", bytes) ?? ""
+        assert text.contains("price = [\"usd\", 1250000]")
+        assert store.Forms.from_text("finance", "product", text) is .Some(f) && f.value == bytes
+    }
 }
 
 test "system_export_flow and system_import_flow round-trip a business vault losslessly" {
