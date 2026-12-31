@@ -11,7 +11,7 @@ make ui-run    # the business in a window
 make test-all   # also under hero_proc with many writers, and beside the Rust one
 ```
 
-It needs Blood 0.0.28, and `blood_lib` and `blood_oschema` beside this repo. `make setup` installs what is missing.
+It needs Blood 0.0.29, and `blood_lib` and `blood_oschema` beside this repo. `make setup` installs what is missing.
 
 | Folder | What it holds |
 |---|---|
