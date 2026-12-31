@@ -15,7 +15,7 @@ since = time.time()
 
 
 def proc(*args):
-    subprocess.run(["hero_proc", "-q", *args], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["hproc", "-q", *args], check=True, stdout=subprocess.DEVNULL)
 
 
 def ask(domain, method, **params):
@@ -41,7 +41,7 @@ def answers():
         if SOCKET.exists() and compare.Call(NAME).raw("system", "system_health", {}).get("result") == "ok":
             return
         time.sleep(0.05)
-    raise RuntimeError("the server does not answer: hero_proc service logs " + NAME)
+    raise RuntimeError("the server does not answer: hproc service logs " + NAME)
 
 
 def at_once(n, do):
@@ -154,7 +154,7 @@ def steps():
 
 
 def clean():
-    if subprocess.run(["hero_proc", "service", "status", NAME], capture_output=True).returncode == 0:
+    if subprocess.run(["hproc", "service", "status", NAME], capture_output=True).returncode == 0:
         with contextlib.suppress(subprocess.CalledProcessError):
             proc("service", "stop", NAME)
         proc("service", "remove", NAME)
