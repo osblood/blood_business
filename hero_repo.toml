@@ -29,3 +29,23 @@ dependencies = []
 name = "hbiz"
 server_args = ["--server"]
 description = "The server (--server) and the standard commands."
+
+[[content]]
+name         = "blood_business_docs"
+path         = "docs"
+display      = "Blood Business Docs"
+description  = "Documentation collection for blood_business."
+version      = "0.1.0"
+status       = "ok"
+content_type = "hero_collection"
+dependencies = []
+
+[[content]]
+name         = "blood_business_manual"
+path         = "docs/blood_business_manual"
+display      = "Blood Business Manual"
+description  = "Illustrated end-user and operations manual for blood_business."
+version      = "0.1.0"
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []

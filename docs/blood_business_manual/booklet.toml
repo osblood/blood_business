@@ -1,0 +1,17 @@
+title    = "Blood Business Manual"
+subtitle = "CRM, Sales, Finance, Double-Entry Accounting, Capital, HR, and Calendar in Blood"
+author   = "Hero Engineering"
+date     = "2026"
+template = "clean-eu"
+formats  = ["pdf", "ebook"]
+
+[pagination]
+h1_page_break_before       = true
+keep_headings_with_next    = true
+avoid_break_inside_tables  = true
+avoid_break_inside_figures = true
+
+[toc]
+enabled = true
+depth   = 2
+title   = "Table of Contents"

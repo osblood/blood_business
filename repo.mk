@@ -52,3 +52,11 @@ ui-test: ui release ## The main work in the window, off the screen, on test serv
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
 	@ui/test/window_test.py target/hbiz_ui $(PICTURES)
 	@ui/test/demo.py up && BUSINESS_SERVICE=test_business_app target/hbiz_ui --load && ui/test/layout_test.py target/hbiz_ui $(PICTURES); code=$$?; ui/test/demo.py down; exit $$code
+
+##@ Documentation
+.PHONY: docs-check docs-build
+docs-check: ## Verify manual chapter order and naming
+	@hdocs check docs/blood_business_manual
+
+docs-build: ## Build the Blood Business manual (PDF + ebook) with strict checks
+	@hdocs build docs/blood_business_manual --strict
