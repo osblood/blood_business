@@ -28,7 +28,8 @@ pub fn main() -> u8 {
             ) { o => biz_scene(o) }
         }
         if command_line.standard(command_line.About { name: "hbiz_ui", version: "0.1.0", line: "The companies of this Hero, and all that belongs to them", serves: false, window: true }, args) is .Some(code) { return code }
-        let s = State.new(std.sys.Env.var("BUSINESS_SERVICE") ?? "blood_business", std.sys.Env.var("PLANNER_SERVICE") ?? "hero_planner", true)
+        let shade = command_line.Shade.of(std.os.args())
+        let s = State.new(std.sys.Env.var("BUSINESS_SERVICE") ?? "blood_business", std.sys.Env.var("PLANNER_SERVICE") ?? "hero_planner", shade.dark)
         if std.sys.Env.var("BUSINESS_POLL") is .Some(text) && whole_of(text) is .Some(n) { s.every = n }
         s.link.socket = rpcbin.socket_of(s.link.service)
         s.link.router = rpcbin.router()
@@ -47,6 +48,6 @@ pub fn main() -> u8 {
         }
         let first: ui.Cmds<Msg> = ui.Cmds.new()
         step(mut s, .Reload, mut first)
-        ui_debug.run("Business", 1320.0, 860.0, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds })
+        ui_debug.run_shaded("Business", 1320.0, 860.0, move shade, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds }, { s => s.theme.is_dark() }, { mut s, dark => { s.theme = hero.theme.Theme.skin(if dark { .Dark } else { .Light }, s.theme.preset); charts(mut s) } })
     }
 }
