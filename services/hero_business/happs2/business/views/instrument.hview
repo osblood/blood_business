@@ -70,7 +70,7 @@ BizFrame active="instrument" title=name
         Card title="Terms" padding=4
             KeyValue terms
         Card title=("Contracts · " + string(size(linked_cons))) padding=4
-            Table linked_cons as c key=c.sid search=false clamp=true
+            Table linked_cons as c key=c.sid search=false
                 on select: go contract(sid=key)
                 Col "Contract" by=c.name
                     El c.name tag="b"

@@ -119,7 +119,7 @@ BizFrame active="contract" title=name
             KeyValue facts
         Card title=("Signers · " + string(size(signer_rows))) padding=4
             Column gap=3
-                Table signer_rows as s key=s.sid search=false clamp=true
+                Table signer_rows as s key=s.sid search=false
                     Col "Person" by=s.name
                         El (s.name == "" ? "Unnamed person" : s.name) tag="b"
                     Col "On versions" by=s.state
@@ -136,7 +136,7 @@ BizFrame active="contract" title=name
                         on click: add_signer(p=adding_signer)
         Card title=("Versions · " + string(size(vers))) padding=4
             Column gap=3
-                Table vers as v key=v.sid search=false clamp=true
+                Table vers as v key=v.sid search=false
                     Col "Version" by=v.n
                         Column gap=1
                             El (string(v.n) + ". " + v.title) tag="b"
@@ -158,7 +158,7 @@ BizFrame active="contract" title=name
                     Button "Add a version"
                         on click: set m_version = true
         Card title=("Cash flow · " + string(size(flows))) padding=4
-            Table flows as t key=t.sid search=false clamp=true
+            Table flows as t key=t.sid search=false
                 Col "Date" width="120px" by=t.at
                     Text day_s(t.day)
                 Col "Kind" width="130px" by=t.kind
@@ -170,7 +170,7 @@ BizFrame active="contract" title=name
                 empty
                     EmptyState "No payments recorded under this contract" icon="grid"
         Card title=("Instrument · " + string(size(insts))) padding=4
-            Table insts as i key=i.sid search=false clamp=true
+            Table insts as i key=i.sid search=false
                 on select: go instrument(sid=key)
                 Col "Instrument" by=i.name
                     El i.name tag="b"

@@ -124,3 +124,18 @@ test "the demo rows fit their types" {
         assert biz.system.seeds().len() == 407
     }
 }
+
+priv fn taxed_as(currency: str, stated: u64) -> bool {
+    let none: (str, u64) = (currency.clone(), 0)
+    let inv = biz.finance.Invoice { number: "1", kind: .Sales, status: .Draft, company_sid: "0001", issue_date: biz.at(1), due_date: biz.at(2), lines: [], subtotal: none.clone(), tax: (currency.clone(), stated), total: none.clone(), paid: none }
+    let groups: Vec<Taxed> = [Taxed { code: TaxCode { book_sid: "0001", kind: .Vat, r#scope: .Sale }, tax: 10500000, account: "0001" }]
+    (try round_off(inv, currency, 10500000, 1, mut groups)) is .Ok(_)
+}
+
+test "the tax of an invoice may be rounded to what its currency can be paid in" {
+    // Ten and a half yen of tax is eleven; of euros it is not.
+    assert taxed_as("jpy", 11000000)
+    assert !taxed_as("jpy", 12000000)
+    assert taxed_as("eur", 10510000)
+    assert !taxed_as("eur", 11000000)
+}

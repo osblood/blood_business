@@ -49,10 +49,10 @@ let facts = [["Customer", co_name], ["Contact", pe_name], ["Status", string(q.st
 
 # The new line: what is typed, when all of it can be read.
 let l_wrong = l_desc.trim() == "" || l_price.trim() == "" || l_qty.trim() == "" || wrong_plus_in(l_price, cur) != "" || wrong_number(l_qty, false) != "" || wrong_share(l_disc) != "" || wrong_share(l_tax) != ""
-let new_line = {product_sid="", description=l_desc.trim(), quantity=number_of(l_qty), unit_price=[cur, micro_of(l_price)], discount_pct=number_of(l_disc), tax_pct=number_of(l_tax), amount=[cur, line_micro(number_of(l_qty), micro_of(l_price), number_of(l_disc))]}
+let new_line = {product_sid="", description=l_desc.trim(), quantity=number_of(l_qty), unit_price=[cur, micro_of(l_price)], discount_pct=number_of(l_disc), tax_pct=number_of(l_tax), amount=[cur, payable(cur, line_micro(number_of(l_qty), micro_of(l_price), number_of(l_disc)))]}
 fn wrong_share(t: string) -> string = wrong_number(t, false) != "" ? wrong_number(t, false) : number_of(t) < 0.0 || number_of(t) > 100.0 ? "From 0 to 100" : ""
 # The quote with other lines, and the sums over them. Each line keeps its amount.
-fn with_lines(r: any, ls: any) -> any = cel.bind(s, int(math.sum([0] + ls.map(l, l.amount[1]))), cel.bind(t, int(math.sum([0] + ls.map(l, int(math.round(double(l.amount[1]) * double(l.?tax_pct.orValue(0.0)) / 100.0))))), r.merge({lines=ls, subtotal=[r.total[0], s], tax=[r.total[0], t], total=[r.total[0], s + t]})))
+fn with_lines(r: any, ls: any) -> any = cel.bind(s, int(math.sum([0] + ls.map(l, l.amount[1]))), cel.bind(t, tax_over(r.total[0], ls.map(l, {m=l.amount[1], pct=double(l.?tax_pct.orValue(0.0))})), r.merge({lines=ls, subtotal=[r.total[0], s], tax=[r.total[0], t], total=[r.total[0], s + t]})))
 let shown = q.lines.map(l, {desc=l.description, qty=l.quantity, price=money_c(l.unit_price[0], int(l.unit_price[1])), disc=l.?discount_pct.orValue(0.0), tax=l.?tax_pct.orValue(0.0), amount=money_c(l.amount[0], int(l.amount[1]))})
 let total_text = money_c(cur, int(q.total[1]))
 

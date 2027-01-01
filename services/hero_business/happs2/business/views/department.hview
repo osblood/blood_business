@@ -77,7 +77,7 @@ BizFrame active="department" title=name
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Team · " + string(size(team))) padding=4
-            Table team as t key=t.sid search=false clamp=true
+            Table team as t key=t.sid search=false
                 on select: go employee(sid=key)
                 Col "Name" by=t.name
                     El t.name tag="b"
@@ -90,7 +90,7 @@ BizFrame active="department" title=name
                 empty
                     EmptyState "No active employees." icon="people"
         Card title=("Open roles · " + string(size(roles))) padding=4
-            Table roles as o key=o.sid search=false clamp=true
+            Table roles as o key=o.sid search=false
                 on select: go hiring()
                 Col "Role" by=o.title
                     El o.title tag="b"
@@ -103,7 +103,7 @@ BizFrame active="department" title=name
                 empty
                     EmptyState "No openings." icon="people"
         Card title=("Cost centers · " + string(size(centers))) padding=4
-            Table centers as c key=c.sid search=false clamp=true
+            Table centers as c key=c.sid search=false
                 on select: go cost_centers()
                 Col "Code" width="110px" by=c.code
                     Text c.code mono=true

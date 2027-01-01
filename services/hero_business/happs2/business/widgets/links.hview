@@ -159,7 +159,7 @@ component RecordTimeline(w: string, sid: string, is_item: bool)
         refresh every 30s
     let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
     fn when_of(v: any) -> int = int(v.?at.orValue(v.?start_time.orValue(v.?due_date.orValue(v.?issue_date.orValue(v.?date.orValue(v.?effective_date.orValue(v.?from_date.orValue(v.?opened_at.orValue(v.?created_at.orValue(0))))))))))
-    let mine = back.map(x, known.filter(y, y.w == x.on).map(y, y.rows).first().orValue([]).filter(v, x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid).map(v, {k=x.on, sid=v.sid, at=when_of(v), title=name_of(x.on, v, ks, known)})).flatten()
+    let mine = back.map(x, known.filter(y, y.w == x.on).map(y, y.rows).first().orValue([]).filter(v, x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid).map(v, {k=x.on, sid=v.sid, at=when_of(v), clock=((v.?at.hasValue() || v.?start_time.hasValue() || !v.keys().exists(n, n in ["due_date", "issue_date", "date", "effective_date", "from_date"])) && v.?is_all_day != true), title=name_of(x.on, v, ks, known)})).flatten()
     let told = seen.?value.orValue([]).map(t, {k=string(t.item.kind), sid=t.item.sid, at=t.at, title=t.title})
     let rows = (told + mine.filter(m, !told.exists(t, t.k == m.k && t.sid == m.sid))).distinct().sortBy(t, -t.at)
     Column gap=2 width="fill"
@@ -173,7 +173,7 @@ component RecordTimeline(w: string, sid: string, is_item: bool)
             Table rows as t key=(t.k + t.sid) page_size=40
                 on select: go record(kind=rows.filter(x, x.k + x.sid == key).first().k, sid=rows.filter(x, x.k + x.sid == key).first().sid, given="{}")
                 Col "When" width="170px" by=t.at
-                    Text (t.at == 0 ? "" : date.nice(day_text(t.at))) tone=mut
+                    Text (t.at == 0 ? "" : date.nice(t.clock ? local_day(t.at) : day_text(t.at))) tone=mut
                 Col "What" width="160px" by=t.k filter=true
                     Pill t.k.replace("_", " ")
                 Col "Title" by=t.title

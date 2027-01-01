@@ -199,7 +199,7 @@ BizFrame active="bank_statement" title="Bank statement"
     elif st.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue [["Bank account", bank], ["Statement date", day_s(day(st.?fresh.?date.orValue(0)))], ["Opening balance", smoney(st.?fresh.?start_balance.orValue({amount=["eur", 0], negative=False}))], ["Movements (sum of the lines)", money_c(cur, moved)], ["Closing balance", smoney(st.?fresh.?end_balance.orValue({amount=["eur", 0], negative=False}))], ["Lines booked", string(booked_n) + " of " + string(n)], ["Status", string(st.?fresh.?status.orValue("open"))]]
-        Table rows as l key=l.key page_size=100 clamp=true
+        Table rows as l key=l.key page_size=100
             Col "Date" width="110px" by=l.date
                 Text day_s(l.date)
             Col "From / to and description" by=l.who
@@ -268,7 +268,7 @@ BizFrame active="bank_statement" title="Bank statement"
                 Text (string(size(taken)) + " of " + string(size(marked)) + " lines will be added, together " + money_c(cur, int(math.sum([0] + taken.map(x, x.micro)))) + (wrong_n > 0 ? ". " + string(wrong_n) + " can not be read and will not be added" : "") + (comma ? ". In this file a comma stands before the cents" : "")) tone=(wrong_n > 0 ? "warning" : size(taken) > 0 ? "ok" : "mut")
                 LoadError of=others title="It can not be seen what is on the other statements of this account" retry=true
                     on retry: reload others
-                Table marked as x key=x.key page_size=50 search=false clamp=true
+                Table marked as x key=x.key page_size=50 search=false
                     Col "" width="50px" sort=false
                         if x.wrong == ""
                             Checkbox "" label=("Add " + x.m.text + " " + x.amount) value=x.take

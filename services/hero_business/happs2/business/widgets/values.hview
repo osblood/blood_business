@@ -8,6 +8,12 @@ fn words_of(s: string) -> string = s == "" ? "" : s.substring(0, 1).upperAscii()
 
 fn day_text(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn time_text(t: int) -> string = string(timestamp(t)).substring(11, 16)
+# A day is kept as 00:00 UTC of that day, and is the same day for everybody. A moment is shown by the clock of the person, with summer and winter time.
+fn clock_of(t: int) -> int = t + time.offset(t)
+fn local_day(t: int) -> string = day_text(clock_of(t))
+fn local_time(t: int) -> string = time_text(clock_of(t))
+fn day_start(d: string) -> int = int(timestamp(d + "T00:00:00Z"))
+fn moment_at(d: string, hour: string) -> int = int(time.utc(d + "T" + hour + ":00Z"))
 
 # A field of the contract with what it refers to in its place.
 fn full(p: any, all: any) -> any = p[?"$ref"].hasValue() ? all[?(p["$ref"].split("/").last())].orValue({}) : p
@@ -18,7 +24,7 @@ fn kind_for(q: any, n: string, type: string, ks: any) -> string = cel.bind(x, q[
 # How a field is filled in.
 fn how_list(n: string, i: any, to: string) -> string = size(i.?enum.orValue([])) > 0 ? "choices" : i.?format == "otime" ? "moments" : i.?properties.hasValue() ? "rows" : i.?type == "string" ? (to != "" ? "records" : "words") : "json"
 fn how(n: string, q: any, all: any, to: string) -> string = size(q.?enum.orValue([])) > 0 ? "choice" : q.?format == "otime" ? "moment" : q.?prefixItems.hasValue() ? "money" : q.?type == "boolean" ? "bool" : q.?type == "integer" ? "whole" : q.?type == "number" ? "decimal" : q.?type == "array" ? how_list(n, full(q.?items.orValue({}), all), to) : q.?type == "string" ? (to != "" ? "record" : n in ["about", "notes", "note", "description", "body", "summary", "terms", "text", "ics", "hflow", "content", "proposed", "reason", "resolution", "penalties", "decision_note", "remark", "content_base64"] ? "long" : "text") : q.?properties.hasValue() ? (size(q.properties) == 2 && q.properties.?negative.hasValue() && q.properties.?amount.hasValue() ? "signed" : "part") : "json"
-fn has_clock(n: string) -> bool = n in ["at", "start_time", "end_time", "recurrence_id", "timestamp", "from", "to"] || (n.endsWith("_at") && !(n in ["ends_at", "signed_at", "renewal_at"]))
+fn has_clock(n: string) -> bool = n in ["at", "start_time", "end_time", "recurrence_id", "timestamp"] || (n.endsWith("_at") && !(n in ["ends_at", "signed_at", "renewal_at"]))
 
 # What a field holds in a new record. A choice that must be made stays open.
 fn first_value(p: any, all: any) -> any = p.?default.hasValue() ? p.default : cel.bind(q, full(p, all), size(q.?enum.orValue([])) > 0 || q.?format == "otime" ? null : q.?prefixItems.hasValue() ? ["eur", 0] : q.?type == "array" ? [] : q.?type == "boolean" ? false : q.?type == "string" ? "" : q.?type in ["integer", "number"] ? 0 : q.?properties.hasValue() ? blank(q, all) : null)
@@ -33,10 +39,15 @@ fn called(w: string, sid: string, ks: any, known: any) -> string = known.filter(
 fn named_by(w: string, ks: any) -> [string] = cel.bind(k, ks.filter(x, x.w == w).first().orValue({}), k.?at.orValue("") == "" ? [w] : [w] + named_by(k.at, ks))
 
 # A value as people read it.
-fn value_text(v: any, n: string, q: any, all: any, to: string, ks: any, known: any) -> string = v == null ? "" : cel.bind(h, how(n, q, all, to), h == "money" ? amount_text(v[0], v[1]) : h == "signed" ? amount_text(v.amount[0], v.negative ? -v.amount[1] : v.amount[1]) : h == "moment" ? (v == 0 ? "" : date.nice(day_text(v)) + (has_clock(n) ? " " + time_text(v) : "")) : h == "bool" ? (v ? "Yes" : "No") : h == "choice" ? string(v).replace("_", " ") : h == "choices" ? v.map(x, string(x).replace("_", " ")).join(", ") : h == "record" ? (v == "" ? "" : cel.bind(x, called(to, v, ks, known), x == "" ? v : x)) : h == "records" ? v.map(s, cel.bind(x, called(to, s, ks, known), x == "" ? s : x)).join(", ") : h == "words" ? v.join(", ") : h == "moments" ? v.map(t, date.nice(day_text(t))).join(", ") : h == "rows" ? (size(v) == 0 ? "" : string(size(v)) + (size(v) == 1 ? " line" : " lines")) : h in ["part", "json"] ? "" : string(v))
+fn value_text(v: any, n: string, q: any, all: any, to: string, ks: any, known: any) -> string = v == null ? "" : cel.bind(h, how(n, q, all, to), h == "money" ? amount_text(v[0], v[1]) : h == "signed" ? amount_text(v.amount[0], v.negative ? -v.amount[1] : v.amount[1]) : h == "moment" ? (v == 0 ? "" : has_clock(n) ? date.nice(local_day(v)) + " " + local_time(v) : date.nice(day_text(v))) : h == "bool" ? (v ? "Yes" : "No") : h == "choice" ? string(v).replace("_", " ") : h == "choices" ? v.map(x, string(x).replace("_", " ")).join(", ") : h == "record" ? (v == "" ? "" : cel.bind(x, called(to, v, ks, known), x == "" ? v : x)) : h == "records" ? v.map(s, cel.bind(x, called(to, s, ks, known), x == "" ? s : x)).join(", ") : h == "words" ? v.join(", ") : h == "moments" ? v.map(t, date.nice(day_text(t))).join(", ") : h == "rows" ? (size(v) == 0 ? "" : string(size(v)) + (size(v) == 1 ? " line" : " lines")) : h in ["part", "json"] ? "" : string(v))
 # What a list sorts by: amounts and moments by what they are, all else by its text.
 fn sort_value(v: any, n: string, q: any, all: any, to: string, ks: any, known: any) -> any = v == null ? "" : cel.bind(h, how(n, q, all, to), h == "money" ? v[1] : h in ["moment", "whole", "decimal"] ? v : value_text(v, n, q, all, to, ks, known))
 
 # A quote or an invoice: the amount of each line, and the sums over them.
-fn line_amount(l: any) -> any = l.merge({amount=[l.unit_price[0], int(math.round(double(l.quantity) * double(l.unit_price[1]) * (1.0 - double(l.?discount_pct.orValue(0.0)) / 100.0)))]})
-fn with_sums(r: any) -> any = !(r.?lines.hasValue() && r.?subtotal.hasValue() && r.?total.hasValue()) ? r : cel.bind(ls, r.lines.map(l, line_amount(l)), cel.bind(c, size(ls) == 0 ? r.subtotal[0] : ls[0].amount[0], cel.bind(s, int(math.sum(ls.map(l, l.amount[1]))), cel.bind(t, int(math.sum(ls.map(l, int(math.round(double(l.amount[1]) * double(l.?tax_pct.orValue(0.0)) / 100.0))))), r.merge({lines=ls, subtotal=[c, s], tax=[c, t], total=[c, s + t]})))))
+fn line_amount(l: any) -> any = l.merge({amount=[l.unit_price[0], payable(l.unit_price[0], int(math.round(double(l.quantity) * double(l.unit_price[1]) * (1.0 - double(l.?discount_pct.orValue(0.0)) / 100.0))))]})
+fn with_sums(r: any) -> any = !(r.?lines.hasValue() && r.?subtotal.hasValue() && r.?total.hasValue()) ? r : cel.bind(ls, r.lines.map(l, line_amount(l)), cel.bind(c, size(ls) == 0 ? r.subtotal[0] : ls[0].amount[0], cel.bind(s, int(math.sum(ls.map(l, l.amount[1]))), cel.bind(t, tax_over(c, ls.map(l, {m=l.amount[1], pct=double(l.?tax_pct.orValue(0.0))})), r.merge({lines=ls, subtotal=[c, s], tax=[c, t], total=[c, s + t]})))))
+
+# What goes along with another field of a form. An event keeps its length when its start moves, and a whole day is a day of UTC; a bill that is due a month after its day stays so.
+fn along(type: string, r: any, n: string, was: any, now: any) -> any = type == "Event" && n == "start_time" && now != null ? {end_time=now + (was != null && r.?end_time.orValue(0) > was ? r.end_time - was : r.?is_all_day == true ? 86400 : 3600)} : type == "Event" && n == "is_all_day" && r.?start_time.orValue(0) > 0 && r.?end_time.orValue(0) >= r.start_time ? (now == true ? {start_time=day_start(local_day(r.start_time)), end_time=day_start(local_day(math.greatest(r.end_time - 1, r.start_time))) + 86400} : {start_time=moment_at(day_text(r.start_time), "09:00"), end_time=moment_at(day_text(math.greatest(r.end_time - 1, r.start_time)), "10:00")}) : type == "Invoice" && n == "issue_date" && now != null && (was == null || r.?due_date.orValue(0) == was + 2592000) ? {due_date=now + 2592000} : {}
+# What a new record starts with, where nothing else is known: an hour from the next full one, a month to pay.
+fn begun(type: string, given: any, now: int, today: int) -> any = type == "Event" ? cel.bind(from, given.?start_time.orValue(now - now % 3600 + 3600), {start_time=from, end_time=from + (given.?is_all_day == true ? 86400 : 3600)}).merge(given) : type == "Invoice" ? cel.bind(day, given.?issue_date.orValue(today), {issue_date=day, due_date=day + 2592000}).merge(given) : given

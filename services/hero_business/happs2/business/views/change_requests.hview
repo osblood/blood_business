@@ -23,12 +23,15 @@ let all_rows = reqs.?value.orValue([]).map(r, {sid=r.?sid.orValue("0000"), by=r.
 let rows = all_rows.filter(r, r.status == "pending") + all_rows.filter(r, r.status != "pending")
 let pending = size(all_rows.filter(r, r.status == "pending"))
 
-action decide() = call blood_business.business.change_request_decide(req={sid=d_sid, approve=d_approve, note=d_note})
+action decide(sent: any) = call blood_business.business.change_request_decide(req={sid=d_sid, approve=d_approve, note=d_note})
     on ok
         toast success (d_approve ? "Approved: now change the record yourself" : "Refused")
-        set d_note = ""
-        set deciding = false
         reload reqs
+        if sent == [d_note]
+            set d_note = ""
+            set deciding = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -42,7 +45,7 @@ BizFrame active="change_requests" title="Change requests"
     if reqs.loading && !reqs.?value.hasValue()
         Skeleton rows=5
     elif reqs.?value.hasValue()
-        Table rows as r key=r.sid clamp=true
+        Table rows as r key=r.sid
             Col "Status" width="110px" by=r.status filter=true
                 Badge r.status tone=(r.status == "pending" ? "warning" : (r.status == "approved" ? "success" : (r.status == "refused" ? "danger" : "neutral")))
             Col "Asked by" width="130px" by=r.by
@@ -107,4 +110,4 @@ BizFrame active="change_requests" title="Change requests"
             Button "Cancel"
                 on click: set deciding = false
             Button (d_approve ? "Approve" : "Refuse") tone=(d_approve ? "primary" : "danger") busy=decide.running
-                on click: decide()
+                on click: decide(sent=[d_note])

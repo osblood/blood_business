@@ -34,7 +34,7 @@ let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book)
 let plist = partners.?value.orValue([]).filter(p, p.book_sid == book)
 let pids = [""] + plist.map(p, p.?sid.orValue("0000"))
 let plabels = ["Every partner"] + plist.map(p, p.name)
-let at = as_of != "" ? int(timestamp(as_of + "T00:00:00Z")) : int(ui.now)
+let at = as_of != "" ? int(timestamp(as_of + "T00:00:00Z")) : int(timestamp(ui.today + "T00:00:00Z"))
 
 # Report calls are writes to the checker, so they run as actions.
 action run() = call blood_business.accounting.report_open_items(req={book_sid=book, partner_sid=partner, as_of=at})
@@ -84,7 +84,7 @@ BizFrame active="open_items" title="Open items"
         Skeleton rows=6
     elif run.?result.hasValue()
         Card title="By age" padding=4
-            Table summary as s key=s.name search=false page_size=0 clamp=true
+            Table summary as s key=s.name search=false page_size=0
                 Col "" by=s.name
                     El s.name tag="b"
                 Col "Customers owe us" width="170px" align=right
@@ -94,7 +94,7 @@ BizFrame active="open_items" title="Open items"
                 Col "Total (net)" width="170px" align=right
                     Text s.total
         Card title=("Items · " + string(size(shown))) padding=4
-            Table shown as i key=i.key clamp=true
+            Table shown as i key=i.key
                 Col "Due" width="110px" by=i.due
                     Text day_s(i.due)
                 Col "Days late" width="100px" by=i.days align=right

@@ -74,16 +74,19 @@ let dep_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int
 let rows = held.map(a, {sid=a.?sid.orValue("0000"), code=a.code, name=a.name, since=day(a.in_service_date), method=string(a.method), cost=money(a.cost[0], a.cost[1]), dep=money(a.depreciated[0], a.depreciated[1]), left=units(int(a.cost[1]) - int(a.depreciated[1]), a.cost[0]), upto=a.?depreciated_until.hasValue() ? day(a.?depreciated_until.orValue(0)) : "", status=string(a.status)})
 let valid = f_code != "" && f_name != "" && f_bought != "" && f_cost.trim() != "" && wrong_plus_in(f_cost, cur) == "" && wrong_plus_in(f_salvage, cur) == "" && wrong_number(f_rate, false) == "" && number_of(f_rate) >= 0.0 && !is_unread(f_life) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
 
-action create() = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=number_of(f_rate), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
+action create(sent: any) = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=number_of(f_rate), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
     on ok
         toast success "Asset added"
-        set f_code = ""
-        set f_name = ""
-        set f_category = ""
-        set f_bought = ""
-        set f_cost = ""
-        set adding = False
         reload assets
+        if sent == [f_code, f_name, f_category, f_bought, f_cost]
+            set f_code = ""
+            set f_name = ""
+            set f_category = ""
+            set f_bought = ""
+            set f_cost = ""
+            set adding = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 action remove(sid: string) = call blood_business.accounting.fixed_asset_delete(sid=sid)
@@ -93,12 +96,15 @@ action remove(sid: string) = call blood_business.accounting.fixed_asset_delete(s
         toast success "Asset deleted"
     on err: toast danger err.message
 
-action depreciate() = call blood_business.accounting.asset_depreciate(req={book_sid=book, until=(r_until != "" ? int(timestamp(r_until + "T00:00:00Z")) : 0)})
+action depreciate(sent: any) = call blood_business.accounting.asset_depreciate(req={book_sid=book, until=(r_until != "" ? int(timestamp(r_until + "T00:00:00Z")) : 0)})
     on ok
         toast success ("Depreciation booked: " + string(size(result)) + " entries")
-        set r_until = ""
-        set running = False
         reload assets
+        if sent == [r_until]
+            set r_until = ""
+            set running = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -130,6 +136,9 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 set f_method = "straight_line"
                 set f_life = 36
                 set f_rate = "0"
+                if size(asset_ids) == 2: set f_asset = asset_ids[1]
+                if size(exp_ids) == 2: set f_expense = exp_ids[1]
+                if size(jids) == 2: set f_journal = jids[1]
                 set adding = True
     LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
         on retry: reload books
@@ -145,7 +154,7 @@ BizFrame active="fixed_assets" title="Fixed assets"
             StatCard "Assets held" value=string(held.filter(a, string(a.status) != "disposed").size())
             StatCard "Depreciated so far" value=units(dep_sum, cur)
             StatCard "Book value" value=units(cost_sum - dep_sum, cur)
-        Table rows as a key=a.sid clamp=true
+        Table rows as a key=a.sid
             Col "Code" width="120px" by=a.code
                 El a.code tag="b"
             Col "Asset" by=a.name
@@ -215,7 +224,7 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 on click: set adding = False
             Button "Add the asset" tone=primary
                 disabled = !valid || create.running
-                on click: create()
+                on click: create(sent=[f_code, f_name, f_category, f_bought, f_cost])
     Modal "Run depreciation" open=running width=420
         on close: set running = False
         Unsaved on=(r_until != "") what="The depreciation is not booked"
@@ -227,7 +236,7 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 on click: set running = False
             Button "Book depreciation" tone=primary
                 disabled = r_until == "" || depreciate.running
-                on click: depreciate()
+                on click: depreciate(sent=[r_until])
     RecordEdit "fixed_asset" sid=edit
         on saved
             set edit = ""

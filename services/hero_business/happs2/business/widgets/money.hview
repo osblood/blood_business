@@ -22,3 +22,9 @@ fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) 
 fn amount_text(c: string, m: int) -> string = (m < 0 ? "-" : "") + by_three(math.abs(m) / 1000000) + cents_of(c, m) + " " + c.upperAscii()
 # 1234500000 micro-units as "1234.5" to type in. No fraction of it is lost on the way.
 fn to_units(m: int) -> string = (m < 0 ? "-" : "") + string(math.abs(m) / 1000000) + (m % 1000000 == 0 ? "" : cents_of("", m))
+
+# An amount that is worked out, as the currency can be paid in: whole where it has no cents.
+fn payable(c: string, m: int) -> int = no_cents(c) ? (m < 0 ? -1 : 1) * ((math.abs(m) + 500000) / 1000000 * 1000000) : m
+# The tax over lines {m, pct}. Without cents it is rounded once for each rate on the document, to the nearest whole one: Japan asks for
+# once for each rate, and leaves up, down or nearest to the seller. With cents each line keeps its own, as before.
+fn tax_over(c: string, ls: any) -> int = no_cents(c) ? int(math.sum([0] + ls.map(l, l.pct).distinct().map(p, payable(c, int(math.round(double(math.sum(ls.filter(l, l.pct == p).map(l, l.m))) * p / 100.0)))))) : int(math.sum([0] + ls.map(l, int(math.round(double(l.m) * l.pct / 100.0)))))

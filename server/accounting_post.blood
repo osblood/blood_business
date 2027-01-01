@@ -130,12 +130,12 @@ priv fn invoice_lines(inv: biz.finance.Invoice, b: Book, accounts: Vec<Account>,
 /// `21` and `5.5`
 priv fn plain(x: f64) -> str { if x == x.round() { "${x.to_i64()}" } else { "$x" } }
 
-/// The tax that the invoice states is what is booked. It may differ by a cent for each line, from rounding:
+/// The tax that the invoice states is what is booked. It may differ by the smallest coin for each line, from rounding:
 /// that goes on the largest amount of tax.
 priv fn round_off(inv: biz.finance.Invoice, currency: str, computed: i64, taxed: i64, mut groups: Vec<Taxed>) fails { rpcbin.Fault } {
     let stated = biz.micro(inv.tax)
     let off = stated - computed
-    if (if off < 0 { 0 - off } else { off }) > 10000 * taxed || (off != 0 && groups.len() == 0) {
+    if (if off < 0 { 0 - off } else { off }) > biz.smallest(currency) * taxed || (off != 0 && groups.len() == 0) {
         fail biz.bad("invoice ${inv.number} states tax ${shown(stated, currency)}, its lines at their rates give ${shown(computed, currency)}")
     }
     if off == 0 { return () }

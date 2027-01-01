@@ -36,13 +36,16 @@ let picked = all.filter(n, n.?sid.orValue("0000") == selected)
 let filter_opts = ["all", "none"] + nb_sids
 let filter_labels = ["All notes", "No notebook"] + nb_names
 
-action save_nb() = call blood_business.notes.notebook_set(data=nb_draft)
+action save_nb(sent: any) = call blood_business.notes.notebook_set(data=nb_draft)
     on ok
         toast success "Notebook saved"
-        set f_nb_name = ""
-        set nb_draft.description = ""
-        set nb_open = false
         reload notebooks
+        if sent == [f_nb_name, nb_draft.description, nb_open]
+            set f_nb_name = ""
+            set nb_draft.description = ""
+            set nb_open = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 # The note is read again first, and only `what` changes in it.
@@ -100,7 +103,7 @@ BizFrame active="notes" title="Notes"
     elif notes.?value.hasValue()
         Row gap=4 align=start
             Column gap=0 grow=1
-                Table rows as n key=n.sid selected=selected clamp=true
+                Table rows as n key=n.sid selected=selected
                     on select: set selected = key
                     Col "Title" by=n.title
                         Row gap=2 align=center
@@ -152,7 +155,7 @@ BizFrame active="notes" title="Notes"
                 on click
                     set nb_tried = true
                     set nb_draft.name = f_nb_name.trim() != "" ? f_nb_name.trim() : "-"
-                    if f_nb_name.trim() != "": save_nb()
+                    if f_nb_name.trim() != "": save_nb(sent=[f_nb_name, nb_draft.description, nb_open])
     Confirm ("Delete " + rows.filter(r, r.sid == del).map(r, r.title == "" ? "this untitled note" : "“" + r.title + "”").join("") + "?") open=(del != "") effect="The note is removed for good." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""

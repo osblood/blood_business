@@ -25,7 +25,7 @@ let bookids = blist.map(b, b.?sid.orValue("0000"))
 let booknames = blist.map(b, b.name)
 let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book)
 # The balances come from the ledger report, debit-positive: a credit balance is shown negative.
-action trial() = call blood_business.accounting.report_trial_balance(req={book_sid=book, to=int(ui.now)})
+action trial() = call blood_business.accounting.report_trial_balance(req={book_sid=book, to=int(timestamp(ui.today + "T00:00:00Z"))})
     on err: toast danger err.message
 
 # Once, as soon as the book is known.
@@ -68,7 +68,7 @@ BizFrame active="chart" title="Chart of accounts"
     elif (books.loading && !books.?value.hasValue()) || (accounts.loading && !accounts.?value.hasValue())
         Skeleton rows=8
     elif book != "0000" && accounts.?value.hasValue()
-        Table rows as a key=a.sid page_size=100 clamp=true
+        Table rows as a key=a.sid page_size=100
             on select: go account_ledger(sid=key)
             Col "Number" width="110px" by=a.code
                 El a.code tag="b"

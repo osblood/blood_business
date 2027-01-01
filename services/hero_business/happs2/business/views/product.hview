@@ -58,10 +58,11 @@ action remove() = call blood_business.finance.product_delete(sid=sid)
 
 guard note_text.trim() != "" "The note is not saved"
 
-action add_note() = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[sid], transaction_sids=[]})
+action add_note(sent: any) = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[sid], transaction_sids=[]})
     on ok
-        set note_text = ""
         reload notes_q
+        if sent == [note_text]
+            set note_text = ""
     on err: toast danger err.message
 
 action del_note() = call blood_business.notes.note_delete(sid=note_del)
@@ -119,7 +120,7 @@ BizFrame active="product" title=name
                         on change: set cur = value
             Chart chart x="month" kind="bar" height=220 series=[{y="actual", label="Booked", tone="neutral"}, {y="projected", label="Projected", tone="accent"}] empty="No revenue booked or projected in this currency"
         Card title=("P&L lines · " + string(ledger.size())) padding=4
-            Table ledger as e key=e.sid search=false clamp=true
+            Table ledger as e key=e.sid search=false
                 Col "Month" width="100px" by=e.month
                     Text day_s(e.month)
                 Col "Kind" width="100px" by=e.kind filter=true
@@ -133,7 +134,7 @@ BizFrame active="product" title=name
                 empty
                     EmptyState "No P&L entries reference this product."
         Card title=("Projections, " + scenario + " · " + string(proj_rows.size())) padding=4
-            Table proj_rows as r key=r.sid search=false clamp=true
+            Table proj_rows as r key=r.sid search=false
                 Col "Month" width="100px" by=r.month
                     Text day_s(r.month)
                 Col "Amount" width="140px" by=r.amount align=right
@@ -157,10 +158,10 @@ BizFrame active="product" title=name
                     Text "No notes yet." tone=mut
                 Row gap=2 align=center
                     TextInput value<=>note_text placeholder="Write a note" grow=true
-                        on enter: if note_text.trim() != "": add_note()
+                        on enter: if note_text.trim() != "": add_note(sent=[note_text])
                     Button "Add note" tone=primary
                         on click
-                            if note_text.trim() != "": add_note()
+                            if note_text.trim() != "": add_note(sent=[note_text])
     RecordEdit "product" sid=edit
         on saved
             set edit = ""

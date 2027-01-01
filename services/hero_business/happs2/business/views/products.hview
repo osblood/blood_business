@@ -31,7 +31,7 @@ BizFrame active="products" title="Products"
     if products.loading && !products.?value.hasValue()
         Skeleton rows=5
     elif products.?value.hasValue()
-        Table rows as p key=p.sid clamp=true
+        Table rows as p key=p.sid
             on select: go product(sid=key)
             Col "Product" by=p.name
                 El p.name tag="b"

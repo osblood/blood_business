@@ -47,27 +47,39 @@ let company_rows = cos.map(c, {key="c:" + c.?sid.orValue("0000"), sid=c.?sid.orV
 let person_rows = pps.map(p, {key="p:" + p.?sid.orValue("0000"), sid=p.?sid.orValue("0000"), is_company=false, name=string(p.name), kind="Person", detail=p.email, standing=standing("p:" + p.?sid.orValue("0000"), p.active, billed_keys, won_keys, quoted_keys), billed=billed_inv.filter(i, i.person_sid == p.?sid.orValue("0000")).map(i, money_w(i.total[0], int(i.total[1])))})
 let rows = (company_rows + person_rows).map(r, {key=r.key, sid=r.sid, is_company=r.is_company, name=r.name, kind=r.kind, detail=r.detail, standing=r.standing, billed=r.billed.join(" + ")})
 
-action create_company() = call blood_business.crm.company_set(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name="", about="", industry="", website="", emails=[f_email.trim()].filter(e, e != ""), phone=f_phone.trim(), country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]})
+action create_company(sent: any) = call blood_business.crm.company_set(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name="", about="", industry="", website="", emails=[f_email.trim()].filter(e, e != ""), phone=f_phone.trim(), country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]})
     on ok
-        toast success ("Added " + f_name.trim())
-        set f_name = ""
-        set f_email = ""
-        set f_phone = ""
-        set creating = false
-        set made = true
-        go company(sid=result)
+        toast success ("Added " + sent[0].trim())
+        if sent == [f_name, f_email, f_phone]
+            set f_name = ""
+            set f_email = ""
+            set f_phone = ""
+            set creating = false
+            set made = true
+            go company(sid=result)
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
-action create_person() = call blood_business.crm.person_save(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), email=f_email.trim(), emails=[], phone=f_phone.trim(), title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true})
+action create_person(sent: any) = call blood_business.crm.person_save(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), email=f_email.trim(), emails=[], phone=f_phone.trim(), title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true})
     on ok
-        toast success ("Added " + f_name.trim())
-        set f_name = ""
-        set f_email = ""
-        set f_phone = ""
-        set creating = false
-        set made = true
-        go person(sid=result)
+        toast success ("Added " + sent[0].trim())
+        if sent == [f_name, f_email, f_phone]
+            set f_name = ""
+            set f_email = ""
+            set f_phone = ""
+            set creating = false
+            set made = true
+            go person(sid=result)
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
+
+action add() = local
+    do
+        set tried = true
+        if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && !create_company.running && !create_person.running && kind == "company": create_company(sent=[f_name, f_email, f_phone])
+        if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && !create_company.running && !create_person.running && kind == "person": create_person(sent=[f_name, f_email, f_phone])
 
 command read_again "Read it again" keys="mod+r"
     reload companies
@@ -95,7 +107,7 @@ BizFrame active="customers" title="Customers"
     if companies.loading && !companies.?value.hasValue()
         Skeleton rows=6
     elif companies.?value.hasValue()
-        Table rows as r key=r.key clamp=true
+        Table rows as r key=r.key
             on select
                 if rows.filter(x, x.key == key).map(x, x.is_company).first().orValue(true): go company(sid=rows.filter(x, x.key == key).map(x, x.sid).join(""))
                 if !rows.filter(x, x.key == key).map(x, x.is_company).first().orValue(true): go person(sid=rows.filter(x, x.key == key).map(x, x.sid).join(""))
@@ -115,23 +127,19 @@ BizFrame active="customers" title="Customers"
         on close: set creating = false
         Unsaved on=(f_name != "" || f_email != "" || f_phone != "") what="The customer is not added" done<=>made
         Form gap=3
-            on submit
-                set tried = true
-                if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && kind == "company": create_company()
-                if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && kind == "person": create_person()
             Field "This is"
                 Segmented ["company", "person"] labels=["A company", "A person"] value<=>kind
             Field "Name" error=(tried && f_name.trim() == "" ? "Give them a name." : "")
                 TextInput value<=>f_name
+                    on enter: add()
             Field "Email (optional)" error=(tried && !mail_ok(f_email) ? "Check the e-mail address: it should look like name@example.com." : "")
                 TextInput value<=>f_email
+                    on enter: add()
             Field "Phone (optional)" error=(tried && !phone_ok(f_phone) ? "Check the phone number: digits, spaces and + only." : "")
                 TextInput value<=>f_phone
+                    on enter: add()
         slot actions
             Button "Cancel"
                 on click: set creating = false
             Button "Add customer" tone=primary
-                on click
-                    set tried = true
-                    if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && kind == "company": create_company()
-                    if f_name.trim() != "" && mail_ok(f_email) && phone_ok(f_phone) && kind == "person": create_person()
+                on click: add()

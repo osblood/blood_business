@@ -24,10 +24,11 @@ let open = todos.?value.orValue([]).filter(t, !t.done)
 let ties = links.?value.orValue([]).filter(l, l.target == "planner")
 fn about(p: string) -> any = ties.filter(l, l.address == p).map(l, lists.range(size(work_kinds())).map(i, l[?work_kinds()[i] + "_sids"].orValue([]).map(s, {w=work_kinds()[i], sid=s, name=named.?value.orValue([])[?i].orValue([]).filter(r, r.sid == s).map(r, r.name).first().orValue(s)})).flatten()).flatten()
 
-action add() = rpc(service="hero_planner", domain="todo", method="todo_set", params=json.encode({data={title=task.trim()}}))
+action add(sent: any) = rpc(service="hero_planner", domain="todo", method="todo_set", params=json.encode({data={title=task.trim()}}))
     on ok
-        set task = ""
         reload todos
+        if sent == [task]
+            set task = ""
     on err: toast danger err.message
 
 action finish(s: string) = rpc(service="hero_planner", domain="todo", method="todo_complete", params=json.encode({todo_sid=s}))
@@ -57,7 +58,7 @@ BizFrame active="work" title="Work"
                 Row gap=2 width="fill"
                     TextInput value<=>task placeholder="What has to be done?" fill=true
                     Button "Add" icon="plus" disabled=(task.trim() == "") busy=add.running
-                        on click: add()
+                        on click: add(sent=[task])
                 for t in open key t.sid max 30
                     Row gap=2 align=center width="fill"
                         Checkbox t.title value=false

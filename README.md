@@ -32,7 +32,7 @@ It needs Blood 0.0.29, and `blood_lib` and `blood_oschema` beside this repo. `ma
 - **Work** ties a company, a person, a deal, an instrument or a contract with projects of the planner, and shows and adds their tasks. Without a planner only this part says so.
 - **Commands** has a form for each method that is not about keeping records. The forms read the contract from the service, so a new method or field is there without a change here. A new kind of record is a line in `widgets/kinds.hview`.
 
-Keys: `Cmd+K` finds records, pages and actions, `Cmd+L` links a record with any other, `Cmd+R` reads the page again, `Cmd+[` goes back, `Cmd+E` and `Cmd+Shift+L` show the form and the links of a record, `Cmd+S` saves. Times are in UTC.
+Keys: `Cmd+K` finds records, pages and actions, `Cmd+L` links a record with any other, `Cmd+R` reads the page again, `Cmd+[` goes back, `Cmd+E` and `Cmd+Shift+L` show the form and the links of a record, `Cmd+S` saves. Times are those of the clock of the person.
 
 `make happ-test` puts a record of every kind through its form unchanged, and then does by hand what people do: win and lose a deal, take a link away, keep a file, move an event, and write and read iCal.
 

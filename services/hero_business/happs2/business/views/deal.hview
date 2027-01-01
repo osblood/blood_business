@@ -84,7 +84,7 @@ BizFrame active="deal" title=name
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Contracts · " + string(size(cons))) padding=4
-            Table cons as c key=c.sid search=false clamp=true
+            Table cons as c key=c.sid search=false
                 on select: go contract(sid=key)
                 Col "Contract" by=c.name
                     El c.name tag="b"
@@ -95,7 +95,7 @@ BizFrame active="deal" title=name
                 empty
                     EmptyState "No contracts linked: set a contract's deal to attach it here" icon="grid"
         Card title=("Instruments · " + string(size(insts))) padding=4
-            Table insts as i key=i.sid search=false clamp=true
+            Table insts as i key=i.sid search=false
                 on select: go instrument(sid=key)
                 Col "Instrument" by=i.name
                     El i.name tag="b"
@@ -106,7 +106,7 @@ BizFrame active="deal" title=name
                 empty
                     EmptyState "No instruments linked to this deal" icon="grid"
         Card title=("Cash flow · " + string(size(flows))) padding=4
-            Table flows as t key=t.sid search=false clamp=true
+            Table flows as t key=t.sid search=false
                 Col "Date" width="120px" by=t.at
                     Text day_s(t.day)
                 Col "Kind" width="130px" by=t.kind

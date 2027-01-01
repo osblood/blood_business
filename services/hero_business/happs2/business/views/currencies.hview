@@ -36,19 +36,21 @@ let rate_ok = is_above(f_rate)
 
 guard f_code.trim() != "" || f_rate.trim() != "" (f_rate.trim() != "" ? "The rate is not added" : "The currency is not added")
 
-action add_currency() = call blood_business.capital.currency_set(data={code=(f_code.trim() != "" ? f_code.trim().lowerAscii() : "eur"), name=f_code.trim().upperAscii(), symbol=f_symbol.trim(), decimals=2, base=false})
+action add_currency(sent: any) = call blood_business.capital.currency_set(data={code=(f_code.trim() != "" ? f_code.trim().lowerAscii() : "eur"), name=f_code.trim().upperAscii(), symbol=f_symbol.trim(), decimals=2, base=false})
     on ok
-        set f_code = ""
-        set f_symbol = ""
         toast success "Currency added"
         reload currencies
+        if sent == [f_code, f_symbol]
+            set f_code = ""
+            set f_symbol = ""
     on err: toast danger err.message
 
-action add_rate() = call blood_business.capital.exchange_rate_set(data={currency_sid=f_rate_cur, rate_micro=micro_of(f_rate), date=at(f_day), source="manual"})
+action add_rate(sent: any) = call blood_business.capital.exchange_rate_set(data={currency_sid=f_rate_cur, rate_micro=micro_of(f_rate), date=at(f_day), source="manual"})
     on ok
-        set f_rate = ""
         toast success "Rate added"
         reload rates
+        if sent == [f_rate]
+            set f_rate = ""
     on err: toast danger err.message
 
 action drop_currency(s: string, n: string) = call blood_business.capital.currency_delete(sid=s)
@@ -94,7 +96,7 @@ BizFrame active="currencies" title="Currencies"
                         Field "Symbol"
                             TextInput value<=>f_symbol placeholder="EUR"
                         Button "Add" tone=primary disabled=(f_code.trim() == "") busy=add_currency.running
-                            on click: add_currency()
+                            on click: add_currency(sent=[f_code, f_symbol])
         if rates.?value.hasValue()
             Card title=("Exchange rates · " + string(size(rate_rows))) padding=4
                 Column gap=3
@@ -121,7 +123,7 @@ BizFrame active="currencies" title="Currencies"
                         Field "Rate" error=(wrong_plus(f_rate) != "" ? "A rate above zero, such as 1.08, with at most 6 digits after the point" : "")
                             TextInput value<=>f_rate
                         Button "Add" disabled=(!rate_ok || f_day == "" || f_rate_cur == "") busy=add_rate.running
-                            on click: add_rate()
+                            on click: add_rate(sent=[f_rate])
     RecordEdit "currency" sid=edit
         on saved
             set edit = ""

@@ -46,7 +46,7 @@ BizFrame active="transactions" title="Transactions"
     if txs.loading && !txs.?value.hasValue()
         Skeleton rows=6
     elif txs.?value.hasValue()
-        Table rows as t key=t.sid clamp=true
+        Table rows as t key=t.sid
             Col "Date" width="110px" by=t.at
                 Text day_s(t.day)
             Col "Kind" width="120px" by=t.kind filter=true
@@ -69,7 +69,7 @@ BizFrame active="transactions" title="Transactions"
                         on click: remove(s=t.sid, n=(t.kind + " " + money_d(t.cur, t.amount)))
             empty
                 EmptyState "No transactions recorded" icon="grid"
-    RecordEdit "transaction" sid=edit given={date=int(ui.now)}
+    RecordEdit "transaction" sid=edit given={date=int(timestamp(ui.today + "T00:00:00Z"))}
         on saved
             set edit = ""
             reload txs

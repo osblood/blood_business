@@ -68,7 +68,7 @@ BizFrame active="projections" title="Revenue projections"
         Card title=("Booked revenue and " + scenario + " projection, " + ccur.upperAscii()) padding=4
             Chart chart x="month" kind="bar" height=220 unit=ccur.upperAscii() series=[{y="actual", label="Booked", tone="neutral"}, {y="projected", label="Projected", tone="accent"}] empty="No projections for this scenario: add one." loading=(projections.loading && !projections.?value.hasValue())
         Card title=("Projections · " + string(rows.size())) padding=4
-            Table rows as r key=r.sid clamp=true
+            Table rows as r key=r.sid
                 Col "Month" width="100px" by=r.at
                     Text day_s(r.month)
                 Col "Product" by=r.product filter=true

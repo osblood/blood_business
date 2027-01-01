@@ -45,7 +45,7 @@ BizFrame active="instruments" title="Instruments"
     if instruments.loading && !instruments.?value.hasValue()
         Skeleton rows=6
     elif instruments.?value.hasValue()
-        Table rows as i key=i.sid clamp=true
+        Table rows as i key=i.sid
             on select: go instrument(sid=key)
             Col "Instrument" by=i.name
                 El i.name tag="b"

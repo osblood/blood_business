@@ -56,13 +56,16 @@ action compute(sid: string) = call blood_business.accounting.tax_return_compute(
         toast success "Return worked out from the posted entries"
     on err: toast danger err.message
 
-action create() = call blood_business.accounting.tax_return_set(data={book_sid=book, kind=json.decode(json.encode(n_kind), TaxKind).orValue("vat"), jurisdiction=n_jur, period_start=(n_start != "" ? int(timestamp(n_start + "T00:00:00Z")) : 0), period_end=(n_end != "" ? int(timestamp(n_end + "T00:00:00Z")) : 0), grids={}, payable={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], negative=False}, status="draft", reference="", settlement_entry_sid=""})
+action create(sent: any) = call blood_business.accounting.tax_return_set(data={book_sid=book, kind=json.decode(json.encode(n_kind), TaxKind).orValue("vat"), jurisdiction=n_jur, period_start=(n_start != "" ? int(timestamp(n_start + "T00:00:00Z")) : 0), period_end=(n_end != "" ? int(timestamp(n_end + "T00:00:00Z")) : 0), grids={}, payable={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], negative=False}, status="draft", reference="", settlement_entry_sid=""})
     on ok
-        set n_start = ""
-        set n_end = ""
-        set adding = False
         set picked = result.replace("\"", "")
         compute(sid=result.replace("\"", ""))
+        if sent == [n_start, n_end]
+            set n_start = ""
+            set n_end = ""
+            set adding = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 # The return is read again first, and only what filing says changes.
@@ -72,17 +75,23 @@ action mark_filed(day: int, ref: string) = rpc(service="blood_business", domain=
 action write(row: any) = rpc(service="blood_business", domain="accounting", method="tax_return_set", params=json.encode({data=row}))
     on ok
         toast success "Marked filed"
-        set fl_ref = ""
-        set filing = False
+        if row.reference == fl_ref
+            set fl_ref = ""
+            set filing = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
         reload returns
     on err: toast danger err.message
 
-action settle() = call blood_business.accounting.tax_return_settle(req={sid=picked, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), pay=s_pay, bank_account_sid=s_bank})
+action settle(sent: any) = call blood_business.accounting.tax_return_settle(req={sid=picked, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), pay=s_pay, bank_account_sid=s_bank})
     on ok
         toast success "Return settled in the ledger"
-        set s_date = ""
-        set settling = False
         reload returns
+        if sent == [s_date]
+            set s_date = ""
+            set settling = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 action remove(sid: string) = call blood_business.accounting.tax_return_delete(sid=sid)
@@ -119,7 +128,7 @@ BizFrame active="tax_returns" title="Tax returns"
     elif (books.loading && !books.?value.hasValue()) || (returns.loading && !returns.?value.hasValue())
         Skeleton rows=4
     elif book != "0000" && returns.?value.hasValue()
-        Table rows as r key=r.sid selected=picked clamp=true
+        Table rows as r key=r.sid selected=picked
             on select: set picked = key
             Col "Period" by=r.from
                 El r.period tag="b"
@@ -157,7 +166,7 @@ BizFrame active="tax_returns" title="Tax returns"
                                 set s_pay = False
                                 set s_bank = bkids.first().orValue("0000")
                                 set settling = True
-                Table box_rows as b key=b.box search=false page_size=0 clamp=true
+                Table box_rows as b key=b.box search=false page_size=0
                     Col "Box" width="120px" by=b.box
                         El b.box tag="b"
                     Col "Amount" align=right by=b.amount
@@ -184,7 +193,7 @@ BizFrame active="tax_returns" title="Tax returns"
                 on click: set adding = False
             Button "Work out the return" tone=primary
                 disabled = n_start == "" || n_end == "" || create.running
-                on click: create()
+                on click: create(sent=[n_start, n_end])
     Modal "Mark the return filed" open=filing width=420
         on close: set filing = False
         Unsaved on=(fl_ref != "") what="The return is not marked filed"
@@ -215,4 +224,4 @@ BizFrame active="tax_returns" title="Tax returns"
                 on click: set settling = False
             Button "Settle" tone=primary
                 disabled = s_date == "" || settle.running
-                on click: settle()
+                on click: settle(sent=[s_date])

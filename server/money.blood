@@ -6,6 +6,14 @@ pub const MICRO: i64 = 1000000
 /// A twelfth of a year of 365.2425 days, in seconds.
 pub const MONTH: i64 = 2629746
 
+/// The smallest amount that can be paid, in micro-units: a cent, or a whole one in a currency without cents.
+pub fn smallest(currency: str) -> i64 {
+    match std.text.lower(currency) {
+        "bif" | "clp" | "djf" | "gnf" | "isk" | "jpy" | "kmf" | "krw" | "pyg" | "rwf" | "ugx" | "uyi" | "vnd" | "vuv" | "xaf" | "xof" | "xpf" => MICRO,
+        _ => MICRO / 100,
+    }
+}
+
 pub fn micro(m: (str, u64)) -> i64 { m.1.to_i64() }
 pub fn money(currency: str, amount: i64) -> (str, u64) fails { rpcbin.Fault } {
     if amount < 0 { fail bad("the result would be negative") }

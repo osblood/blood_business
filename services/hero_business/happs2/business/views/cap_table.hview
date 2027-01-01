@@ -131,7 +131,7 @@ BizFrame active="cap_table" title="Cap table"
                 empty
                     EmptyState "No holder yet: add one, then issue their shares" icon="grid"
         Card title=("Rounds · " + string(size(round_rows))) padding=4
-            Table round_rows as r key=r.sid search=false clamp=true
+            Table round_rows as r key=r.sid search=false
                 on select: set edit_round = key
                 Col "Round" by=r.name
                     El r.name tag="b"
@@ -146,7 +146,7 @@ BizFrame active="cap_table" title="Cap table"
                 empty
                     EmptyState "No priced round yet" icon="grid"
         Card title=("Share ledger · " + string(size(move_rows))) padding=4
-            Table move_rows as m key=m.sid clamp=true
+            Table move_rows as m key=m.sid
                 Col "Date" width="110px" by=m.at
                     Text day_s(m.day)
                 Col "Holder" by=m.holder
@@ -172,7 +172,7 @@ BizFrame active="cap_table" title="Cap table"
                         on click: go company(sid=issuer)
                 LoadError of=owned method="blood_business.capital.cap_table" retry=true
                     on retry: reload owned
-                Table owners as r key=r.key search=false clamp=true
+                Table owners as r key=r.key search=false
                     on select: go contract(sid=owners.filter(x, x.key == key).map(x, x.contract).first().orValue(""))
                     Col "Holder" by=r.name
                         El r.name tag="b"

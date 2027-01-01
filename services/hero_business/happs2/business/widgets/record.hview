@@ -19,10 +19,32 @@ fn wrong_in(r: any, was: any) -> string = r.?email != was.?email && !mail_ok(str
 fn locked(w: string) -> [string] = w == "deal" ? ["stage", "lost_reason"] : w == "employee" ? ["salary", "salary_period", "rate", "rate_unit", "fte"] : w == "shareholder" ? ["shares"] : []
 fn elsewhere(w: string) -> string = w == "deal" ? "The stage changes on the pipeline and on the page of the deal." : w == "employee" ? "Pay and hours change on the page of the employee, with the reason and the day." : w == "shareholder" ? "Shares are issued on the cap table." : ""
 
+# The form of a record. A new one starts with what is known of it, and where only one record can be chosen it is that one: most companies have one book.
+component RecordForm(k: any, start: any, spec: any, ks: any)
+    event saved(sid: string)
+    event cancel()
+    let is_new = start.?sid.orValue("") == ""
+    let type = spec.components.schemas[?k.t].orValue({})
+    let asks = !is_new ? [] : type.?required.orValue([]).filter(n, !(n in kept()) && !start[?n].hasValue() && !n.endsWith("_sids") && type.properties[?n].hasValue()).map(n, {n=n, w=kind_for(type.properties[n], n, k.t, ks)}).filter(x, x.w != "")
+    query only = each asks -> rpc(service="blood_business", domain=ks.filter(x, x.w == item.w).map(x, x.d).first().orValue(""), method=item.w + "_list_full")
+    let got = only.?value.orValue([])
+    let ones = lists.range(size(asks)).filter(i, size(got[?i].orValue([])) == 1).transformMapEntry(j, i, {(asks[i].n): got[i][0].sid})
+    let ready = size(asks) == 0 || only.?value.hasValue() || only.?error.hasValue()
+    if !ready
+        Skeleton rows=6
+    for x in (ready ? [is_new ? begun(k.t, ones.merge(start), int(ui.now), day_start(ui.today)) : start] : []) key "form"
+        FilledForm k start=x spec=spec ks=ks
+            on saved: emit saved(sid=sid)
+            on cancel: emit cancel()
+
+# The fields that were changed here since `since`, and elsewhere too: to save them would write over what somebody else did.
+fn clash(stored: any, mine: any, since: any) -> [string] = changes(mine, since).keys().filter(n, stored[?n].orValue(null) != since[?n].orValue(null) && stored[?n].orValue(null) != mine[?n].orValue(null))
+fn without(r: any, names: [string]) -> any = r.keys().filter(n, !(n in names)).transformMapEntry(i, n, {(n): r[n]})
+
 # What is typed right now is never thrown away: a record that is read again, or an answer that comes late, only fills a form in which nothing was typed.
 # A save reads the record once more and changes only the fields that were changed here.
 # `start`: the stored record, or what is known of a new one.
-component RecordForm(k: any, start: any, spec: any, ks: any)
+component FilledForm(k: any, start: any, spec: any, ks: any)
     event saved(sid: string)
     event cancel()
     let all = spec.components.schemas
@@ -35,14 +57,15 @@ component RecordForm(k: any, start: any, spec: any, ks: any)
     # As it was stored when it was read here, or last saved.
     state was: any = draft
     state from: any = start
+    # What is stored now, when a field was changed here and elsewhere. And the names of those fields.
+    state theirs: any = {}
+    let both = theirs == {} ? [] : clash(theirs, draft, was)
     guard draft != was (k.one + " is not saved")
     state tried: bool = false
     let needed = type.?required.orValue([])
     let missing = needed.filter(n, !(n in kept()) && type.properties[n].?type != "boolean" && is_open(draft[?n]) && type.properties[n].?type != "array")
     let unread = unread_in(draft, "")
     let wrong = wrong_in(draft, was)
-    let busy = look.running || save.running
-    let trouble = look.?error.?message.orValue(save.?error.?message.orValue(""))
     # `mine`: what stood in the form when it was sent.
     action save(row: any, mine: any) = rpc(service="blood_business", domain=k.d, method=(is_new ? k.make : k.save), params=json.encode({(k.arg): row}))
         on ok
@@ -52,13 +75,19 @@ component RecordForm(k: any, start: any, spec: any, ks: any)
             set was = row.merge({sid=sid})
             if draft != was: toast warning "What you typed after that is not saved yet"
             if draft == was: emit saved(sid=sid)
+        on err: toast danger ("Not saved: " + err.message)
     action look(mine: any, since: any) = rpc(service="blood_business", domain=k.d, method=k.w + "_get", params=json.encode({sid=sid}))
-        on ok: save(row=cel.bind(own, changes(mine, since), cel.bind(r, json.decode(result).merge(own), own.?lines.hasValue() ? with_sums(r) : r)), mine=mine)
+        on ok
+            set theirs = size(clash(json.decode(result), mine, since)) > 0 ? json.decode(result) : {}
+            if size(clash(json.decode(result), mine, since)) == 0: save(row=cel.bind(own, changes(mine, since), cel.bind(r, json.decode(result).merge(own), own.?lines.hasValue() ? with_sums(r) : r)), mine=mine)
+        on err: toast danger ("Not saved: " + err.message)
     action send() = local
         do
             set tried = true
             if size(missing) == 0 && wrong == "" && unread == [] && is_new: save(row=with_sums(draft), mine=draft)
             if size(missing) == 0 && wrong == "" && unread == [] && !is_new: look(mine=draft, since=was)
+    let busy = look.running || save.running
+    let trouble = look.?error.?message.orValue(save.?error.?message.orValue(""))
     command keep "Save" keys="mod+s": send()
     if start != from && draft == was && !busy
         Debounce "start"
@@ -70,6 +99,8 @@ component RecordForm(k: any, start: any, spec: any, ks: any)
         Fields k.t props=type.?properties.orValue({}) needed=needed all=all ks=ks skip=(kept() + (is_new && k.w != "shareholder" ? [] : locked(k.w))) first=k.cols tried=tried value<=>draft
         if k.w == "event" && !is_new && was.?rrule.orValue("") != ""
             Text "This event repeats: what you change here changes all its times." tone=warning size=13
+        if k.w == "event" && draft.?rrule.orValue("") != "" && draft.?timezone.orValue("") == "" && draft.?is_all_day != true
+            Text "It repeats by the clock of its calendar, or else of UTC. Fill in the timezone, such as Europe/Brussels, and it keeps its hour in summer and winter." tone=mut size=13
         if elsewhere(k.w) != "" && !is_new
             Text elsewhere(k.w) tone=mut size=13
         if tried && size(missing) > 0
@@ -78,6 +109,15 @@ component RecordForm(k: any, start: any, spec: any, ks: any)
             Text ("Not filled in right, so it can not be saved yet: " + unread.map(n, n.substring(0, 1).upperAscii() + n.substring(1)).join("; ")) tone=danger
         if tried && wrong != ""
             Text wrong tone=danger
+        if size(both) > 0
+            Text ("Not saved: " + both.map(n, words_of(n)).join(", ") + " was changed elsewhere while this form was open.") tone=danger
+            Row gap=2 align=center width="fill"
+                Text "Then your change of it goes, and all else that you typed stays." tone=mut size=13 fill=true
+                Button "Show what is there now" size=sm
+                    on click
+                        set draft = theirs.merge(without(changes(draft, was), both))
+                        set was = theirs
+                        set theirs = {}
         if trouble != "" && !busy
             Text trouble tone=danger
         Row gap=2 justify=end width="fill"

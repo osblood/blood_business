@@ -46,7 +46,7 @@ A demo company comes with the app, so you can try everything before you put in y
 
 - **Everything can be linked to everything.** Press **Link** on a record, type a few letters, and choose. The **Map** shows what hangs together, and you walk through it.
 - **No cent gets lost.** An amount is a currency and a whole number of millionths. All sums are made in whole numbers, and two currencies are never added up by mistake.
-- **Every method has a form.** The window reads from the service what it can do, 797 methods today. A new one is there without a change in the window.
+- **Every method has a form.** The pages read from the service what it can do, 797 methods today. A new one is there without a change in the pages.
 - **It is on your own machine.** Your customers and your salaries are not with another company.
 
 Others do other things better. Large accounting packages have been in use for many years, and many get the payments from your bank by themselves. Here you bring in the bank statement. Ask your accountant before you use it for a real tax return.
@@ -57,7 +57,8 @@ Others do other things better. Large accounting packages have been in use for ma
 - **It was compared with our service in Rust:** the same calls to both, and every answer side by side.
 - **It was tested under load:** 16 writers made 1600 notes and booked 160 invoices at once. The books were in balance, also after the server was killed while they wrote. When the power of a machine goes, the last second may be lost.
 - **Missing:** a file that you add to a record is kept, but there is no address to open it in a browser. The automatic match of a bank statement (`bank_match`) fails when there is a payment out in it: match that one by hand.
-- **Times are in UTC** in the window.
+- **Times are those of your own clock**, with summer and winter time. An event that repeats keeps its hour by the timezone in the event or its calendar: fill that in, or it repeats by UTC. A day, such as that of an invoice, is the same day for everybody.
+- **Currencies without cents**, such as the yen, take whole amounts only. The tax on a quote or an invoice is then rounded once for each rate, to the nearest whole amount. Ask your accountant when you have to round up or down.
 
 ## Where to go
 

@@ -77,3 +77,27 @@ test "an event that is wrong is not written" {
         assert store.all<Event>()?.len() == 1
     }
 }
+
+test "one time of a series is changed once" {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0) } {
+        store.make_tables()?
+        open_rows()?
+        let cal = store.set(Calendar { name: "Team" })?
+        let daily = Event { calendar_sid: cal.clone(), start_time: biz.at(100), end_time: biz.at(200), status: .Published, priority: .Normal, transparency: .Busy, rrule: .Some("FREQ=DAILY;COUNT=3") }
+        let series = store.sent(daily.clone())?
+        let moved = daily.clone()
+        moved.rrule = .None
+        moved.recurrence_parent_sid = series.clone()
+        moved.recurrence_id = .Some(biz.at(100))
+        let first = store.sent(moved.clone())?
+        assert store.sent(moved.clone())? == first
+        // It can be changed again, and another time of the series has its own.
+        let again = store.get<Event>(first)?
+        again.end_time = biz.at(300)
+        assert store.sent(again)? == first
+        assert store.get<Event>(first)?.end_time.secs == 300
+        moved.recurrence_id = .Some(biz.at(100 + biz.DAY))
+        assert store.sent(moved)? != first
+        assert store.all<Event>()?.len() == 3
+    }
+}

@@ -17,4 +17,7 @@ impl store.Rules for Event {
         }
         for a in x.attendees { if a.person_sid is .None && (a.email ?? "") == "" { fail biz.bad("an external attendee (no person_sid) needs an email") } }
     }
+    /// One time of a series has one change: who makes a second one, as two windows that move it at once, gets the first.
+    fn same(x: Self) -> Vec<store.Cell> { if (x.sid ?? "") == "" && x.recurrence_parent_sid != "" { [store.word_cell("recurrence_parent_sid", x.recurrence_parent_sid)] } else { [] } }
+    fn is_same(x: Self, other: Self) -> bool { x.recurrence_id == other.recurrence_id }
 }

@@ -40,16 +40,19 @@ let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
 let pre_n = micro_of(f_pre)
 let raised_n = micro_of(f_raised)
 
-action save() = call blood_business.finance.valuation_set(data={date=at(f_day), basis=f_basis.trim(), pre_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n], raised=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), raised_n], post_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n + raised_n], notes=f_notes})
+action save(sent: any) = call blood_business.finance.valuation_set(data={date=at(f_day), basis=f_basis.trim(), pre_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n], raised=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), raised_n], post_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n + raised_n], notes=f_notes})
     on ok
         toast success "Valuation recorded"
-        set f_basis = ""
-        set f_pre = ""
-        set f_raised = ""
-        set f_notes = ""
-        set f_day = ""
-        set editing = false
         reload vals
+        if sent == [f_basis, f_pre, f_raised, f_notes, f_day]
+            set f_basis = ""
+            set f_pre = ""
+            set f_raised = ""
+            set f_notes = ""
+            set f_day = ""
+            set editing = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 action remove(s: string, n: string) = call blood_business.finance.valuation_delete(sid=s)
@@ -82,7 +85,7 @@ BizFrame active="valuations" title="Valuations"
                 StatCard value=(money_d(l.cur, l.post)) label="Latest post-money"
                 StatCard value=(money_d(l.cur, l.pre)) label="Latest pre-money"
                 StatCard value=(total_shares > 0 ? money_c(l.cur, to_cent(int(math.round(l.price * 1000000.0)))) : "-") label="Implied share price"
-        Table rows as v key=v.sid clamp=true
+        Table rows as v key=v.sid
             Col "Date" width="120px" by=v.at
                 Text day_s(v.day)
             Col "Basis" by=v.basis
@@ -128,7 +131,7 @@ BizFrame active="valuations" title="Valuations"
             Button "Save" tone=primary disabled=(wrong_plus_in(f_pre, f_cur) != "" || wrong_plus_in(f_raised, f_cur) != "") busy=save.running
                 on click
                     set tried = true
-                    if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save()
+                    if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save(sent=[f_basis, f_pre, f_raised, f_notes, f_day])
     RecordEdit "valuation" sid=edit
         on saved
             set edit = ""

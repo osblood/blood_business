@@ -1,10 +1,11 @@
 # The company calendars (calendar domain): a week, day or month view of the
 # events of every calendar, with the days on which something is due. Click an event to
-# see it, or an empty place to add one. Times are shown in UTC.
+# see it, or an empty place to add one. Times are those of the clock of the person; a whole day is a day of UTC, the same for everybody.
 view calendar "Calendar"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/values"
 
 use blood_business.calendar
 use blood_business.crm
@@ -22,7 +23,7 @@ query people = blood_business.crm.person_list_full()
 query calendars = blood_business.calendar.calendar_list_full()
     refresh every 30s
 # What is in sight, repeated events once for each time.
-query events = rpc(service="blood_business", domain="calendar", method="event_get_in_range", params=json.encode({req={start_time=int(from_at), end_time=int(from_at) + days * 86400}}))
+query events = rpc(service="blood_business", domain="calendar", method="event_get_in_range", params=json.encode({req={start_time=seen_from, end_time=seen_to}}))
     refresh every 30s
 # What else has a day: {the kind, its domain, its day}.
 query dated = each dues() -> rpc(service="blood_business", domain=item.d, method=item.w + "_list_full")
@@ -42,7 +43,7 @@ state due: bool = true
 # The event to delete, when it is asked.
 state del: string = ""
 
-let today = string(ui.now).substring(0, 10)
+let today = ui.today
 let day = anchor != "" ? anchor : today
 let at = timestamp(day + "T00:00:00Z")
 let monday = string(at - duration(string(((at.getDayOfWeek() + 6) % 7) * 24) + "h")).substring(0, 10)
@@ -59,6 +60,9 @@ let next = cur_mode == "day" ? string(at + duration("24h")).substring(0, 10) : c
 let month_start = timestamp(first + "T00:00:00Z")
 let from_at = cur_mode == "day" ? at : cur_mode == "week" ? timestamp(monday + "T00:00:00Z") : month_start - duration(string(((month_start.getDayOfWeek() + 6) % 7) * 24) + "h")
 let days = cur_mode == "day" ? 1 : cur_mode == "week" ? 7 : 42
+# What is in sight: from the hour that the first day begins here, to the hour that the last one ends.
+let seen_from = moment_at(day_text(int(from_at)), "00:00")
+let seen_to = moment_at(day_text(int(from_at) + days * 86400), "00:00")
 
 let ps = people.?value.orValue([])
 let cals = calendars.?value.orValue([])
@@ -66,16 +70,21 @@ let cal_sids = cals.map(c, c.?sid.orValue("0000"))
 let cal_names = cals.map(c, c.name)
 let cal_opts = ["all"] + cal_sids
 let cal_opt_names = ["All calendars"] + cal_names
-let all = events.?value.orValue([]).filter(o, cal_filter == "all" || o.event.calendar_sid == cal_filter)
+let all = events.?value.orValue([]).filter(o, (cal_filter == "all" || o.event.calendar_sid == cal_filter) && (!o.event.is_all_day || (o.start_time < int(from_at) + days * 86400 && o.end_time > int(from_at))))
 let times = all.map(o, {id="event|" + o.event.sid + "|" + string(o.?recurrence_id.orValue(0)), sid=o.event.sid, event=o.event, series=o.event.?rrule.orValue("") != "", parent=o.event.?recurrence_parent_sid.orValue(""), rid=o.?recurrence_id.orValue(0), title=o.event.title, allday=o.event.is_all_day, from=o.start_time, to=o.end_time, place=o.event.locations.map(l, l.name).join(", "), notes=o.event.?description.orValue(""), status=string(o.event.status), people=o.event.attendees.map(x, [x.?name.orValue(x.?email.orValue(ps.filter(y, y.?sid.orValue("") == x.?person_sid.orValue("")).map(y, string(y.name)).join(""))), string(x.status).replace("_", " ")]), cal_name=cals.filter(c, c.?sid.orValue("") == o.event.calendar_sid).map(c, c.name).join("")})
-let parts = times.map(t, {id=t.id, title=t.title, allday=t.allday, start=string(timestamp(t.from)), end=string(timestamp(t.to))})
-let due_rows = !due ? [] : lists.range(size(dues())).map(i, dated.?value.orValue([])[?i].orValue([]).filter(r, r[?dues()[i].at].orValue(0) >= int(from_at) && r[?dues()[i].at].orValue(0) < int(from_at) + days * 86400 && is_due(dues()[i].w, r)).map(r, {id=dues()[i].w + "|" + r.sid, title=due_name(dues()[i].w, r), allday=true, start=string(timestamp(r[dues()[i].at])), end=string(timestamp(r[dues()[i].at]))})).flatten()
+# What the grid draws is the clock, written as if it were UTC.
+fn drawn(t: int, allday: bool) -> string = string(timestamp(allday ? t : clock_of(t)))
+fn meant(t: string, allday: bool) -> int = allday ? int(timestamp(t)) : int(time.utc(t))
+let parts = times.map(t, {id=t.id, title=t.title, allday=t.allday, start=drawn(t.from, t.allday), end=drawn(t.to, t.allday)})
+# The day of what is due: most are a day, a follow-up is a moment.
+fn due_day(n: string, t: int) -> string = has_clock(n) ? local_day(t) : day_text(t)
+let due_rows = !due ? [] : lists.range(size(dues())).map(i, dated.?value.orValue([])[?i].orValue([]).filter(r, r[?dues()[i].at].orValue(0) > 0 && due_day(dues()[i].at, r[dues()[i].at]) >= day_text(int(from_at)) && due_day(dues()[i].at, r[dues()[i].at]) < day_text(int(from_at) + days * 86400) && is_due(dues()[i].w, r)).map(r, {id=dues()[i].w + "|" + r.sid, title=due_name(dues()[i].w, r), allday=true, start=due_day(dues()[i].at, r[dues()[i].at]) + "T00:00:00Z", end=due_day(dues()[i].at, r[dues()[i].at]) + "T00:00:00Z"})).flatten()
 let shown = parts + due_rows
 let picked = times.filter(t, t.id == selected)
 
 action open_new(d: string, hour: int) = local
     do
-        set given = {calendar_sid=(cal_filter == "all" ? cal_sids.first().orValue("") : cal_filter), start_time=int(timestamp(d + "T00:00:00Z")) + hour * 3600, end_time=int(timestamp(d + "T00:00:00Z")) + hour * 3600 + 3600, status="published", priority="normal", transparency="busy"}
+        set given = {calendar_sid=(cal_filter == "all" ? cal_sids.first().orValue("") : cal_filter), start_time=moment_at(d, zeros(hour, 2) + ":00"), end_time=moment_at(d, zeros(hour, 2) + ":00") + 3600, status="published", priority="normal", transparency="busy"}
         set edit = "new"
 
 # Leaves out one time of an event that repeats. A time that was changed has a row of its own, which goes too.
@@ -93,19 +102,40 @@ action drop_row(s: string) = rpc(service="blood_business", domain="calendar", me
 
 # Another time for an event. Of one that repeats only this time changes: it gets a row of its own, tied to the series.
 fn retimed(t: any, from: int, to: int) -> any = (t.series ? t.event.keys().filter(k, !(k in ["sid", "created_at", "updated_at", "rrule"])).transformMapEntry(i, k, {(k): t.event[k]}).merge({exdates=[], recurrence_parent_sid=t.sid, recurrence_id=t.rid}) : t.event).merge({start_time=from, end_time=to})
-# The event is read again first, so that only its time changes.
-action put(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method="event_get", params=json.encode({sid=t.sid}))
-    on ok: write(t=t, row=retimed(t.merge({event=json.decode(result)}), from, to))
-    on err
-        toast danger err.message
-        reload events
-action write(t: any, row: any) = rpc(service="blood_business", domain="calendar", method="event_set", params=json.encode({data=row}))
+# What was dragged, in the order in which it was: one after another, each on what is stored then. So a second drag of one time of a series
+# finds the row that the first one made, also while the screen still shows the series.
+state todo: any = []
+action put(t: any, from: int, to: int) = local
+    do
+        set todo = todo + [{t=t, from=from, to=to}]
+        if size(todo) == 1: run(t=t, from=from, to=to)
+action moved(id: string, start: string, end: string) = local
+    do
+        if times.exists(t, t.id == id): put(t=times.filter(t, t.id == id)[0], from=meant(start, times.filter(t, t.id == id)[0].allday), to=meant(end, times.filter(t, t.id == id)[0].allday))
+action run(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method=(t.series ? "event_page_full" : "event_get"), params=json.encode(t.series ? {req={filter={recurrence_parent_sid={op="eq", value=t.sid}}, limit=200}} : {sid=t.sid}))
     on ok
-        set selected = ""
-        toast success (t.series ? "Only this time is changed" : "Changed")
+        if !t.series: write(row=json.decode(result).merge({start_time=from, end_time=to}), said="Changed")
+        if t.series && json.decode(result).items.exists(x, x.?recurrence_id.orValue(0) == t.rid): write(row=json.decode(result).items.filter(x, x.?recurrence_id.orValue(0) == t.rid)[0].merge({start_time=from, end_time=to}), said="Only this time is changed")
+        if t.series && !json.decode(result).items.exists(x, x.?recurrence_id.orValue(0) == t.rid): first_of(t=t, from=from, to=to)
+    on err: failed(text=err.message)
+# The first change of this one time.
+action first_of(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method="event_get", params=json.encode({sid=t.sid}))
+    on ok: write(row=retimed(t.merge({event=json.decode(result)}), from, to), said="Only this time is changed")
+    on err: failed(text=err.message)
+action write(row: any, said: string) = rpc(service="blood_business", domain="calendar", method="event_set", params=json.encode({data=row}))
+    on ok
+        set todo = todo.slice(1)
+        if size(todo) > 0
+            run(t=todo[0].t, from=todo[0].from, to=todo[0].to)
+        else
+            set selected = ""
+            toast success said
         reload events
-    on err
-        toast danger err.message
+    on err: failed(text=err.message)
+action failed(text: string) = local
+    do
+        set todo = []
+        toast danger text
         reload events
 
 action read_ics(c: string, text: string) = rpc(service="blood_business", domain="calendar", method="calendar_import_ics", params=json.encode({req={calendar_sid=c, ics=text}}))
@@ -170,16 +200,16 @@ BizFrame active="calendar" title="Calendar"
             if events.loading && !events.?value.hasValue()
                 Skeleton rows=8
             elif events.?value.hasValue()
-                Calendar shown week=(cur_mode == "day" ? day : cur_mode == "week" ? monday : first) days=(cur_mode == "day" ? 1 : 7) month=(cur_mode == "month") today=today selected=selected
+                Calendar shown week=(cur_mode == "day" ? day : cur_mode == "week" ? monday : first) days=(cur_mode == "day" ? 1 : 7) month=(cur_mode == "month") today=today selected=selected utc_offset=ui.utc_offset
                     on select
                         if id.startsWith("event|"): set selected = id
                         if !id.startsWith("event|"): go record(kind=id.split("|")[0], sid=id.split("|")[1])
                     on slot: open_new(d=day, hour=hour)
                     on move
-                        if id.startsWith("event|"): put(t=times.filter(t, t.id == id).first().orValue({}), from=int(timestamp(start)), to=int(timestamp(end)))
+                        if id.startsWith("event|"): moved(id=id, start=start, end=end)
                         if !id.startsWith("event|"): toast info "This day is that of a record: open it to change the day."
                     on resize
-                        if id.startsWith("event|"): put(t=times.filter(t, t.id == id).first().orValue({}), from=int(timestamp(start)), to=int(timestamp(end)))
+                        if id.startsWith("event|"): moved(id=id, start=start, end=end)
                         if !id.startsWith("event|"): toast info "This day is that of a record: open it to change the day."
                     menu ev
                         if string(ev.id).startsWith("event|")
@@ -201,7 +231,7 @@ BizFrame active="calendar" title="Calendar"
             Column width="290px"
                 Card title=p.title padding=4
                     Column gap=2
-                        Text (p.allday ? day_s(string(timestamp(p.from)).substring(0, 10)) + (p.to - p.from > 86400 ? " to " + day_s(string(timestamp(p.to - 1)).substring(0, 10)) : "") + ", all day" : day_s(string(timestamp(p.from)).substring(0, 10)) + " " + string(timestamp(p.from)).substring(11, 16) + " to " + (string(timestamp(p.from)).substring(0, 10) == string(timestamp(p.to)).substring(0, 10) ? "" : day_s(string(timestamp(p.to)).substring(0, 10)) + " ") + string(timestamp(p.to)).substring(11, 16)) tone=mut
+                        Text (p.allday ? day_s(day_text(p.from)) + (p.to - p.from > 86400 ? " to " + day_s(day_text(p.to - 1)) : "") + ", all day" : day_s(local_day(p.from)) + " " + local_time(p.from) + " to " + (local_day(p.from) == local_day(p.to) ? "" : day_s(local_day(p.to)) + " ") + local_time(p.to)) tone=mut
                         Row gap=2
                             Pill p.cal_name tone=info
                             Pill p.status

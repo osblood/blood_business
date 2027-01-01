@@ -35,7 +35,7 @@ BizFrame active="quotes" title="Quotes"
     if quotes.loading && !quotes.?value.hasValue()
         Skeleton rows=6
     elif quotes.?value.hasValue()
-        Table rows as q key=q.sid clamp=true
+        Table rows as q key=q.sid
             on select: go quote(sid=key)
             Col "Number" width="130px" by=q.number
                 Text q.number tone=mut

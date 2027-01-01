@@ -26,15 +26,15 @@ let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick
 let bookids = blist.map(b, b.?sid.orValue("0000"))
 let booknames = blist.map(b, b.name)
 let from_ts = from != "" ? int(timestamp(from + "T00:00:00Z")) : 0
-let to_ts = to != "" ? int(timestamp(to + "T00:00:00Z")) : int(ui.now)
+let to_ts = to != "" ? int(timestamp(to + "T00:00:00Z")) : int(timestamp(ui.today + "T00:00:00Z"))
 
 # Report calls are writes to the checker, so they run as actions. Every figure comes from the server, in the book's currency.
 action flow() = call blood_business.accounting.report_cash_flow(req={book_sid=book, from=from_ts, to=to_ts})
     on err: toast danger err.message
 let months_ok = !is_unread(months) && months != null && months >= 1 && months <= 120
-action runway() = call blood_business.accounting.report_runway(req={book_sid=book, as_of=math.least(to_ts, int(ui.now)), months=(months_ok ? months : 3)})
+action runway() = call blood_business.accounting.report_runway(req={book_sid=book, as_of=math.least(to_ts, int(timestamp(ui.today + "T00:00:00Z"))), months=(months_ok ? months : 3)})
     on err: toast danger err.message
-action budget() = call blood_business.accounting.report_budget_vs_actual(req={book_sid=book, from=(from != "" ? from_ts : int(ui.now) - 7776000), to=to_ts})
+action budget() = call blood_business.accounting.report_budget_vs_actual(req={book_sid=book, from=(from != "" ? from_ts : int(timestamp(ui.today + "T00:00:00Z")) - 7776000), to=to_ts})
     on err: toast danger err.message
 
 # Once, as soon as the book is known.
@@ -87,7 +87,7 @@ BizFrame active="cash_flow" title="Cash flow"
             StatCard "Net change" value=smoney(flow.?result.?net_change.orValue({amount=["eur", 0], negative=False}))
             StatCard "Cash at the end" value=smoney(flow.?result.?closing_cash.orValue({amount=["eur", 0], negative=False}))
         Card title="By account" padding=4
-            Table lines as l key=l.key page_size=100 clamp=true
+            Table lines as l key=l.key page_size=100
                 Col "Section" width="120px" by=l.section filter=true
                     Text l.section tone=mut
                 Col "Against account" by=l.account
@@ -109,7 +109,7 @@ BizFrame active="cash_flow" title="Cash flow"
                     StatCard "Months of cash left" value=(runway.?result.?runway_months.hasValue() ? "%.1f".format([runway.?result.?runway_months.orValue(0.0)]) : "Not burning cash")
         if budget.?result.hasValue()
             Card title="Budget against actual" padding=4
-                Table budget_rows as r key=r.key search=false clamp=true
+                Table budget_rows as r key=r.key search=false
                     Col "Cost centre" by=r.name
                         El r.name tag="b"
                     Col "Planned" width="140px" align=right

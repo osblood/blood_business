@@ -89,7 +89,7 @@ BizFrame active="company" title=name
             Row gap=2
                 Button "Put a person here" icon="plus" size=sm
                     on click: set edit_link = "new"
-            Table staff as p key=p.sid search=false clamp=true
+            Table staff as p key=p.sid search=false
                 on select: go person(sid=key)
                 Col "Name" by=p.name
                     El p.name tag="b"
@@ -105,7 +105,7 @@ BizFrame active="company" title=name
                 empty
                     EmptyState "No people linked to this company"
         Card title=("Deals · " + string(size(deals))) padding=4
-            Table deals as o key=o.sid search=false clamp=true
+            Table deals as o key=o.sid search=false
                 on select: go opportunity(sid=key)
                 Col "Deal" by=o.name
                     El o.name tag="b"
@@ -116,7 +116,7 @@ BizFrame active="company" title=name
                 empty
                     EmptyState "No deals with this company"
         Card title=("Interactions · " + string(size(history))) padding=4
-            Table history as i key=i.sid search=false clamp=true
+            Table history as i key=i.sid search=false
                 Col "Subject" by=i.subject
                     El i.subject tag="b"
                 Col "Channel" width="110px" by=i.type

@@ -19,6 +19,7 @@ fn line_amt(q: string, p: string) -> int = int(number_of(q) * double(micro_of(p)
 fn line_tax(amt: int, pct: string) -> int = int(double(amt) * number_of(pct) / 100.0 / 10000.0 + 0.5) * 10000
 # What is wrong with a figure of a line. Empty is wrong too, for each is needed.
 fn wrong_plus_number(t: string) -> string = t.trim() == "" ? "Needed" : wrong_number(t, false) != "" ? wrong_number(t, false) : number_of(t) < 0.0 ? "It can not be below zero" : ""
+fn in_a_month(d: string) -> string = string(timestamp(d + "T00:00:00Z") + duration("720h")).substring(0, 10)
 state adding: bool = False
 state f_number: string = ""
 state f_kind: string = "sales"
@@ -36,28 +37,31 @@ query companies = blood_business.crm.company_list_full()
 let clist = companies.?value.orValue([])
 let cids = [""] + clist.map(c, c.?sid.orValue("0000"))
 let clabels = ["Choose a company"] + clist.map(c, c.name)
-let rows = invoices.?value.orValue([]).map(i, {sid=i.?sid.orValue("0000"), number=i.number, kind=string(i.kind), company=clist.filter(c, c.?sid.orValue("0000") == i.company_sid).map(c, c.name).join(""), issue=day(i.issue_date), due=day(i.due_date), status=(string(i.status) != "paid" && string(i.status) != "cancelled" && string(i.status) != "draft" && i.due_date < int(ui.now) && int(i.paid[1]) < int(i.total[1])) ? "overdue" : string(i.status), total=money(i.total[0], i.total[1]), paid=money(i.paid[0], i.paid[1]), open=units(int(i.total[1]) - int(i.paid[1]), i.total[0])})
+let rows = invoices.?value.orValue([]).map(i, {sid=i.?sid.orValue("0000"), number=i.number, kind=string(i.kind), company=clist.filter(c, c.?sid.orValue("0000") == i.company_sid).map(c, c.name).join(""), issue=day(i.issue_date), due=day(i.due_date), status=(string(i.status) != "paid" && string(i.status) != "cancelled" && string(i.status) != "draft" && i.due_date < int(timestamp(ui.today + "T00:00:00Z")) && int(i.paid[1]) < int(i.total[1])) ? "overdue" : string(i.status), total=money(i.total[0], i.total[1]), paid=money(i.paid[0], i.paid[1]), open=units(int(i.total[1]) - int(i.paid[1]), i.total[0])})
 # Unpaid per currency: amounts in different currencies are never added together.
 let unpaid_inv = invoices.?value.orValue([]).filter(i, (string(i.status) == "sent" || string(i.status) == "partially_paid" || string(i.status) == "overdue"))
 let currencies = unpaid_inv.map(i, i.total[0]).distinct()
 let owed = currencies.map(c, {cur=c, ours=units(math.sum(unpaid_inv.filter(i, i.total[0] == c && string(i.kind) == "sales").map(i, int(i.total[1]) - int(i.paid[1]))), c), theirs=units(math.sum(unpaid_inv.filter(i, i.total[0] == c && string(i.kind) == "purchase").map(i, int(i.total[1]) - int(i.paid[1]))), c)})
-let l_amt = f_lines.map(l, line_amt(l.qty, l.price))
+let cc = f_cur.trim().lowerAscii()
+let l_amt = f_lines.map(l, payable(cc, line_amt(l.qty, l.price)))
 let sub = math.sum(l_amt)
-let tax = math.sum(f_lines.map(l, line_tax(line_amt(l.qty, l.price), l.tax)))
-let cc = f_cur.lowerAscii()
+let tax = no_cents(cc) ? tax_over(cc, f_lines.map(l, {m=payable(cc, line_amt(l.qty, l.price)), pct=number_of(l.tax)})) : math.sum(f_lines.map(l, line_tax(line_amt(l.qty, l.price), l.tax)))
 let cur_ok = cc.matches("^[a-z0-9]{1,5}$")
 let valid = f_number != "" && f_company != "" && f_issue != "" && f_due != "" && cur_ok && sub > 0 && f_lines.filter(l, l.desc == "").size() == 0 && f_lines.filter(l, wrong_plus_number(l.qty) != "" || l.price.trim() == "" || wrong_plus_in(l.price, cc) != "" || wrong_plus_number(l.tax) != "").size() == 0
 
-action create() = call blood_business.finance.invoice_save(invoice={number=f_number, kind=json.decode(json.encode(f_kind), InvoiceKind).orValue("sales"), status="draft", company_sid=f_company, person_sid="", quote_sid="", contract_sid="", cost_center_sid="", issue_date=(f_issue != "" ? int(timestamp(f_issue + "T00:00:00Z")) : 0), due_date=(f_due != "" ? int(timestamp(f_due + "T00:00:00Z")) : 0), lines=f_lines.map(l, {description=l.desc, quantity=number_of(l.qty), unit_price=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), micro_of(l.price)], tax_pct=number_of(l.tax), amount=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), line_amt(l.qty, l.price)]}), subtotal=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub], tax=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), tax], total=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub + tax], paid=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), 0]})
+action create(sent: any) = call blood_business.finance.invoice_save(invoice={number=f_number, kind=json.decode(json.encode(f_kind), InvoiceKind).orValue("sales"), status="draft", company_sid=f_company, person_sid="", quote_sid="", contract_sid="", cost_center_sid="", issue_date=(f_issue != "" ? int(timestamp(f_issue + "T00:00:00Z")) : 0), due_date=(f_due != "" ? int(timestamp(f_due + "T00:00:00Z")) : 0), lines=f_lines.map(l, {description=l.desc, quantity=number_of(l.qty), unit_price=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), micro_of(l.price)], tax_pct=number_of(l.tax), amount=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), payable(cc, line_amt(l.qty, l.price))]}), subtotal=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub], tax=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), tax], total=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub + tax], paid=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), 0]})
     on ok
         toast success "Invoice saved as a draft"
-        set f_number = ""
-        set f_company = ""
-        set f_issue = ""
-        set f_due = ""
-        set f_lines = [{desc="", qty="1", price="", tax="21"}]
-        set adding = False
         reload invoices
+        if sent == [f_number, f_company, f_issue, f_due, f_lines]
+            set f_number = ""
+            set f_company = ""
+            set f_issue = ""
+            set f_due = ""
+            set f_lines = [{desc="", qty="1", price="", tax="21"}]
+            set adding = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -70,9 +74,9 @@ BizFrame active="invoices" title="Invoices"
             on click
                 set f_number = ""
                 set f_kind = "sales"
-                set f_company = ""
-                set f_issue = ""
-                set f_due = ""
+                set f_company = (size(cids) == 2 ? cids[1] : "")
+                set f_issue = ui.today
+                set f_due = in_a_month(ui.today)
                 set f_lines = [{desc="", qty="1", price="", tax="21"}]
                 set adding = True
     LoadError of=invoices method="blood_business.finance.invoice_list_full" retry=true
@@ -84,7 +88,7 @@ BizFrame active="invoices" title="Invoices"
             Grid columns=3 gap=3
                 for o in owed key o.cur max 6
                     StatCard ("Customers owe us · " + o.cur.upperAscii()) value=o.ours hint=("We owe suppliers " + o.theirs)
-        Table rows as i key=i.sid clamp=true
+        Table rows as i key=i.sid
             on select: go invoice(sid=key)
             Col "Number" width="150px" by=i.number
                 El i.number tag="b"
@@ -106,7 +110,7 @@ BizFrame active="invoices" title="Invoices"
                 EmptyState "No invoice yet. Accept a quote and turn it into an invoice, or start a new one." icon="file"
     Modal "New invoice" open=adding width=820
         on close: set adding = False
-        Unsaved on=(f_number != "" || f_company != "" || f_issue != "" || f_due != "" || f_lines != [{desc="", qty="1", price="", tax="21"}]) what="The invoice is not saved"
+        Unsaved on=(f_number != "" || (f_company != "" && size(cids) > 2) || (f_issue != "" && (f_issue != ui.today || f_due != in_a_month(ui.today))) || f_lines != [{desc="", qty="1", price="", tax="21"}]) what="The invoice is not saved"
         Column gap=3
             Row gap=3
                 Field "Number"
@@ -119,7 +123,10 @@ BizFrame active="invoices" title="Invoices"
                 Select cids labels=clabels value<=>f_company width="100%"
             Row gap=3
                 Field "Issued"
-                    DateInput value<=>f_issue
+                    DateInput value=f_issue
+                        on change
+                            if f_due == "" || (f_issue != "" && f_due == in_a_month(f_issue)): set f_due = value == "" ? "" : in_a_month(value)
+                            set f_issue = value
                 Field "Due"
                     DateInput value<=>f_due
             for i, l in f_lines key i max 30
@@ -148,4 +155,4 @@ BizFrame active="invoices" title="Invoices"
                 on click: set adding = False
             Button "Save as draft" tone=primary
                 disabled = !valid || create.running
-                on click: create()
+                on click: create(sent=[f_number, f_company, f_issue, f_due, f_lines])

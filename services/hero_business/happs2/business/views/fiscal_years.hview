@@ -37,12 +37,15 @@ let sel_open = sel.filter(y, string(y.status) == "open").size() > 0
 let sel_name = sel.map(y, y.name).first().orValue("")
 let sel_log = sel.map(y, y.log).first().orValue([])
 
-action open_year() = call blood_business.accounting.fiscal_year_open(req={book_sid=book, name=y_name, start=int(timestamp(y_start + "T00:00:00Z")), months=y_months})
+action open_year(sent: any) = call blood_business.accounting.fiscal_year_open(req={book_sid=book, name=y_name, start=int(timestamp(y_start + "T00:00:00Z")), months=y_months})
     on ok
         toast success "Fiscal year opened"
-        set y_start = ""
-        set opening = False
         reload years
+        if sent == [y_start]
+            set y_start = ""
+            set opening = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 action lock(period: string) = call blood_business.accounting.period_lock(req={fiscal_year_sid=picked, period=period})
@@ -90,7 +93,7 @@ BizFrame active="fiscal_years" title="Fiscal years"
     elif (books.loading && !books.?value.hasValue()) || (years.loading && !years.?value.hasValue())
         Skeleton rows=4
     elif book != "0000" && years.?value.hasValue()
-        Table rows as y key=y.sid search=false selected=picked clamp=true
+        Table rows as y key=y.sid search=false selected=picked
             on select: set picked = key
             Col "Year" by=y.name
                 El y.name tag="b"
@@ -108,7 +111,7 @@ BizFrame active="fiscal_years" title="Fiscal years"
                 EmptyState "No fiscal year in this book yet. Open one before posting: every entry must fall in an open period." icon="calendar"
         if picked != "" && size(sel) > 0
             Card title=("Periods of " + sel_name) padding=4
-                Table periods as p key=p.name search=false page_size=0 clamp=true
+                Table periods as p key=p.name search=false page_size=0
                     Col "Month" by=p.name
                         El p.name tag="b"
                     Col "From" width="120px" by=p.start
@@ -147,7 +150,7 @@ BizFrame active="fiscal_years" title="Fiscal years"
                 on click: set opening = False
             Button "Open the year" tone=primary
                 disabled = is_unread(y_months) || y_months < 1 || y_months > 24 || y_name == "" || y_start == "" || open_year.running
-                on click: open_year()
+                on click: open_year(sent=[y_start])
     Confirm title=("Close " + sel_name + "?") open=closing effect="Books the closing entry (profit and loss into equity), locks every period and closes the year. This cannot be undone." verb="Close the year"
         on confirm: close_year()
         on cancel: set closing = False

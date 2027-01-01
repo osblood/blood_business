@@ -80,23 +80,29 @@ action book_it() = call blood_business.finance.invoice_post(req={sid=sid, book_s
         toast success "Invoice added to the accounts"
     on err: toast danger err.message
 
-action pay() = call blood_business.finance.invoice_payment_record(req={sid=sid, amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(p_amount)], date=(p_date != "" ? int(timestamp(p_date + "T00:00:00Z")) : 0), bank_account_sid=p_bank, reference=p_ref})
+action pay(sent: any) = call blood_business.finance.invoice_payment_record(req={sid=sid, amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(p_amount)], date=(p_date != "" ? int(timestamp(p_date + "T00:00:00Z")) : 0), bank_account_sid=p_bank, reference=p_ref})
     on ok
         toast success "Payment booked"
-        set p_amount = ""
-        set p_date = ""
-        set p_ref = ""
-        set paying = False
         reload inv
+        if sent == [p_amount, p_date, p_ref]
+            set p_amount = ""
+            set p_date = ""
+            set p_ref = ""
+            set paying = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
-action cancel_it() = call blood_business.finance.invoice_cancel(req={sid=sid, date=(c_date != "" ? int(timestamp(c_date + "T00:00:00Z")) : 0), reason=c_reason})
+action cancel_it(sent: any) = call blood_business.finance.invoice_cancel(req={sid=sid, date=(c_date != "" ? int(timestamp(c_date + "T00:00:00Z")) : 0), reason=c_reason})
     on ok
         toast success "Invoice cancelled"
-        set c_reason = ""
-        set c_date = ""
-        set cancelling = False
         reload inv
+        if sent == [c_reason, c_date]
+            set c_reason = ""
+            set c_date = ""
+            set cancelling = False
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 action remove() = call blood_business.finance.invoice_remove(sid=sid)
@@ -165,7 +171,7 @@ BizFrame active="invoice" title=("Invoice " + number)
         Card title="Details" padding=4
             KeyValue facts
         Card title="Lines" padding=4
-            Table line_rows as l key=l.key search=false page_size=0 clamp=true
+            Table line_rows as l key=l.key search=false page_size=0
                 Col "Description" by=l.desc
                     Text l.desc
                 Col "Quantity" width="100px" align=right
@@ -210,7 +216,7 @@ BizFrame active="invoice" title=("Invoice " + number)
                 on click: set paying = False
             Button "Book the payment" tone=primary
                 disabled = !is_above(p_amount) || micro_of(p_amount) > open || p_date == "" || p_ref == "" || pay.running
-                on click: pay()
+                on click: pay(sent=[p_amount, p_date, p_ref])
     Modal "Cancel the invoice" open=cancelling width=460
         on close: set cancelling = False
         Unsaved on=(c_reason != "" || c_date != "") what="The invoice is not cancelled"
@@ -226,7 +232,7 @@ BizFrame active="invoice" title=("Invoice " + number)
                 on click: set cancelling = False
             Button "Cancel the invoice" tone=danger
                 disabled = c_reason == "" || (booked && c_date == "") || cancel_it.running
-                on click: cancel_it()
+                on click: cancel_it(sent=[c_reason, c_date])
     RecordEdit "invoice" sid=edit
         on saved
             set edit = ""

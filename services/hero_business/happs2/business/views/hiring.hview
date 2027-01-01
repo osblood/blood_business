@@ -69,7 +69,7 @@ BizFrame active="hiring" title="Hiring"
     if openings.loading && !openings.?value.hasValue()
         Skeleton rows=4
     elif openings.?value.hasValue()
-        Table rows as o key=o.sid selected=selected clamp=true
+        Table rows as o key=o.sid selected=selected
             on select: set selected = key
             Col "Role" by=o.title
                 El o.title tag="b"
@@ -102,7 +102,7 @@ BizFrame active="hiring" title="Hiring"
                     Spacer
                     Button "Add candidate" size=sm icon="plus"
                         on click: set edit_c = "new"
-                Table mine as c key=c.sid search=false clamp=true
+                Table mine as c key=c.sid search=false
                     Col "Name" by=c.name
                         El c.name tag="b"
                     Col "Stage" width="120px" by=c.stage filter=true

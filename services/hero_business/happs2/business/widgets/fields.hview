@@ -63,16 +63,24 @@ component MoneyField(signed: bool = false, need: bool = false, label: string = "
         elif !cur_ok(cur)
             Text "The currency is 1 to 5 letters, such as EUR" size=12.5 tone=danger
 
-# A day, with the hour where it matters (UTC). Another day keeps the hour.
-component MomentField(clock: bool = false, need: bool = false)
+# A day, with the hour where it matters, by the clock of the person. Another day keeps the hour. `last`: the end of whole days, which is kept as the day after the last one.
+component MomentField(clock: bool = false, need: bool = false, last: bool = false)
     bind value: any = null
+    event change(was: any, now: any)
     let old = value == null ? 0 : value
+    let more = last ? 86400 : 0
+    fn of_day(d: string, old: int, clock: bool, more: int) -> any = d == "" ? null : clock ? moment_at(d, old == 0 ? "00:00" : local_time(old)) : day_start(d) + more + old % 86400
+    fn of_time(t: string, old: int) -> any = moment_at(local_day(old), t.substring(0, 5))
     Row gap=1.5 width="fill" align=center
-        DateInput value=(old == 0 ? "" : day_text(old)) placeholder="No date" fill=true
-            on change: set value = value == "" ? null : int(timestamp(value + "T00:00:00Z")) + old % 86400
+        DateInput value=(old == 0 ? "" : clock ? local_day(old) : day_text(old - more)) placeholder="No date" fill=true
+            on change
+                emit change(was=(old == 0 ? null : old), now=of_day(value, old, clock, more))
+                set value = of_day(value, old, clock, more)
         if clock && old != 0
-            TimeInput value=time_text(old) step=15 width="110px"
-                on change: set value = old - old % 86400 + int(value.substring(0, 2)) * 3600 + int(value.substring(3, 5)) * 60
+            TimeInput value=local_time(old) step=15 width="110px"
+                on change
+                    emit change(was=old, now=of_time(value, old))
+                    set value = of_time(value, old)
 
 # One record of a kind, or several. One that is not there yet is made over the form, and chosen.
 component RecordField(k: string, ks: any, many: bool = false)
@@ -108,18 +116,19 @@ component RecordField(k: string, ks: any, many: bool = false)
                     reload rows
                 on cancel: set making = false
 
-component MomentsField
+# `like`: a moment whose hour a new one gets. `clock`: not for whole days.
+component MomentsField(clock: bool = true, like: int = 0)
     bind value: any = null
     let days = value == null ? [] : value
     Column gap=1.5 width="fill"
         for i, t in days key (string(i) + string(t)) max 400
             Row gap=1.5 align=center
-                Text (date.nice(day_text(t)) + " " + time_text(t))
+                Text (clock ? date.nice(local_day(t)) + " " + local_time(t) : date.nice(day_text(t)))
                 Button "Remove" icon="x" icon_only=true size=sm tone=quiet
                     on click: set value = days.filter(x, x != t)
         DateInput value="" placeholder="Add a day" width="190px"
             on change
-                if value != "": set value = days + [int(timestamp(value + "T00:00:00Z"))]
+                if value != "": set value = days + [clock && like > 0 ? moment_at(value, local_time(like)) : day_start(value)]
 
 # What the contract leaves open, as JSON.
 component JsonField
@@ -138,25 +147,34 @@ component RowsField(name: string, type: string, q: any, all: any, ks: any, tried
     # Rows after one that goes are new on the screen: nothing typed stays behind in the wrong one.
     state round: int = 0
     let rows = value == null ? [] : value
+    # A bank line that is booked stays as it is, and only the service books one.
+    fn is_booked(type: string, x: any) -> bool = type == "BankLine" && x.?entry_sid.orValue("") != ""
     Column gap=2 width="fill"
         for i, x in rows key (string(round) + "/" + string(i)) max 500
             Column gap=2 padding=3 radius=12 bg="sunken" width="fill"
                 Row gap=2 align=center width="fill"
                     Text (words_of(name) + " " + string(i + 1)) size=12.5 tone=mut weight=medium fill=true
+                    if is_booked(type, x)
+                        Badge "booked" tone=success
                     Button "Up" icon="chevron_up" icon_only=true size=sm tone=quiet disabled=(i == 0)
                         on click
                             set value = rows.slice(0, i - 1) + [rows[i], rows[i - 1]] + rows.slice(i + 1)
                             set round = round + 1
-                    Button "Remove" icon="trash" icon_only=true size=sm tone=quiet
-                        on click
-                            set value = rows.slice(0, i) + rows.slice(i + 1)
-                            set round = round + 1
-                Fields type props=q.?properties.orValue({}) needed=q.?required.orValue([]) all=all ks=ks tried=tried value<=>value[i]
+                    if !is_booked(type, x)
+                        Button "Remove" icon="trash" icon_only=true size=sm tone=quiet
+                            on click
+                                set value = rows.slice(0, i) + rows.slice(i + 1)
+                                set round = round + 1
+                if is_booked(type, x)
+                    Text (date.nice(day_text(x.date)) + " · " + [x.?counterparty.orValue(""), x.?communication.orValue(""), amount_text(x.amount.amount[0], x.amount.negative ? -x.amount.amount[1] : x.amount.amount[1])].filter(t, t != "").join(" · "))
+                else
+                    Fields type props=q.?properties.orValue({}) needed=q.?required.orValue([]) all=all ks=ks skip=(type == "BankLine" ? ["entry_sid"] : []) tried=tried value<=>value[i]
         Button ("Add " + (rows == [] ? "the first one" : "another")) icon="plus" size=sm
             on click: set value = rows + [blank(q, all)]
 
-component OneField(n: string, p: any, type: string, need: bool, all: any, ks: any, about: string = "", tried: bool = false)
+component OneField(n: string, p: any, type: string, need: bool, all: any, ks: any, about: string = "", tried: bool = false, whole_days: bool = false, like: int = 0)
     bind value: any = null
+    event change(was: any, now: any)
     let q = full(p, all)
     let to = about != "" ? about : kind_for(p, n, type, ks)
     let h = how(n, q, all, to)
@@ -164,7 +182,9 @@ component OneField(n: string, p: any, type: string, need: bool, all: any, ks: an
     Field (words_of(n) + (need && h != "bool" ? " *" : "")) hint=hint error=(tried && need && h != "bool" && h != "rows" && value == null ? "This is needed" : tried && need && h in ["text", "record"] && value == "" ? "This is needed" : "")
         if h == "bool"
             Switch "" value=(value == true)
-                on change: set value = value
+                on change
+                    emit change(was=!value, now=value)
+                    set value = value
         elif h == "choice"
             Select (need ? q.enum : [""] + q.enum) labels=(need ? q.enum.map(x, x.replace("_", " ")) : ["Not set"] + q.enum.map(x, x.replace("_", " "))) value=(value == null ? "" : value) width="fill"
                 on change: set value = value == "" ? null : value
@@ -174,9 +194,10 @@ component OneField(n: string, p: any, type: string, need: bool, all: any, ks: an
                     Chip x.replace("_", " ") on=(value != null && x in value)
                         on click: set value = value != null && x in value ? value.filter(y, y != x) : (value == null ? [] : value) + [x]
         elif h == "moment"
-            MomentField clock=has_clock(n) need=need value<=>value
+            MomentField clock=(has_clock(n) && !whole_days) need=need last=(whole_days && n == "end_time") value<=>value
+                on change: emit change(was=was, now=now)
         elif h == "moments"
-            MomentsField value<=>value
+            MomentsField clock=(!whole_days) like=like value<=>value
         elif h == "money" || h == "signed"
             MoneyField signed=(h == "signed") need=need label=words_of(n) value<=>value
         elif h == "whole" || h == "decimal"
@@ -221,13 +242,15 @@ component Fields(type: string, props: any, needed: [string], all: any, ks: any, 
     let rest = names.filter(n, !(n in lead))
     let shown = more || size(names) <= 8 || size(rest) < 3 ? lead + rest : lead
     let hows = shown.map(n, {n=n, h=how(n, full(props[n], all), all, kind_for(props[n], n, type, ks))})
+    let whole_days = type == "Event" && value.?is_all_day == true
     let wide = ["long", "rows", "part", "records", "words", "choices", "moments", "json"]
     Column gap=3 width="fill"
         Grid columns=2 gap=3 width="fill"
             for f in hows.filter(f, !(f.h in wide)) key f.n max 200
-                OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks about=(f.n != "sid" && f.n != "record_sid" ? "" : type in ["ItemRef", "AttachmentUploadReq"] ? value.?kind.orValue("") : about) tried=tried value<=>value[f.n]
+                OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks about=(f.n != "sid" && f.n != "record_sid" ? "" : type in ["ItemRef", "AttachmentUploadReq"] ? value.?kind.orValue("") : about) tried=tried whole_days=whole_days value<=>value[f.n]
+                    on change: set value = value.merge(along(type, value, f.n, was, now))
         for f in hows.filter(f, f.h in wide) key f.n max 200
-            OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks tried=tried value<=>value[f.n]
+            OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks tried=tried whole_days=whole_days like=value.?start_time.orValue(0) value<=>value[f.n]
         if size(shown) < size(names)
             Button (string(size(names) - size(shown)) + " more fields") icon="chevron_down" size=sm tone=quiet
                 on click: set more = true

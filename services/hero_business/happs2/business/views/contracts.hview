@@ -45,7 +45,7 @@ BizFrame active="contracts" title="Contracts"
     if contracts.loading && !contracts.?value.hasValue()
         Skeleton rows=6
     elif contracts.?value.hasValue()
-        Table rows as c key=c.sid clamp=true
+        Table rows as c key=c.sid
             on select: go contract(sid=key)
             Col "Contract" by=c.name
                 El c.name tag="b"

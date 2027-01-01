@@ -51,15 +51,18 @@ let open_slip = mine.filter(s, s.sid == slip)
 let draft_error = d_start == "" || d_end == "" || d_pay == "" ? "Pick the period and the pay date" : d_end < d_start ? "The period ends before it starts" : !d_cur.matches("^[a-z0-9]{1,5}$") ? "The currency is 1 to 5 letters, such as EUR" : ""
 let cancel_error = x_reason.trim() == "" ? "Say why the run is cancelled" : ""
 
-action draft = call blood_business.hr.pay_run_draft(req={period_start=at(d_start), period_end=at(d_end), pay_date=at(d_pay), book_sid=d_book, currency=d_cur})
+action draft(sent: any) = call blood_business.hr.pay_run_draft(req={period_start=at(d_start), period_end=at(d_end), pay_date=at(d_pay), book_sid=d_book, currency=d_cur})
     on ok
         toast success "Pay run drafted"
-        set d_start = ""
-        set d_end = ""
-        set d_pay = ""
-        set drafting = false
         reload runs
         reload slips
+        if sent == [d_start, d_end, d_pay]
+            set d_start = ""
+            set d_end = ""
+            set d_pay = ""
+            set drafting = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: set d_error = err.message
 
 action approve(s: string) = call blood_business.hr.pay_run_approve(sid=s)
@@ -76,12 +79,15 @@ action paid(s: string) = call blood_business.hr.pay_run_mark_paid(sid=s)
         reload runs
     on err: toast danger err.message
 
-action cancel_run = call blood_business.hr.pay_run_cancel(req={sid=selected, date=at(x_date), reason=x_reason.trim()})
+action cancel_run(sent: any) = call blood_business.hr.pay_run_cancel(req={sid=selected, date=at(x_date), reason=x_reason.trim()})
     on ok
         toast success "Pay run cancelled"
-        set x_reason = ""
-        set cancelling = false
         reload runs
+        if sent == [x_reason]
+            set x_reason = ""
+            set cancelling = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: set x_error = err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -107,7 +113,7 @@ BizFrame active="payroll" title="Payroll"
     if runs.loading && !runs.?value.hasValue()
         Skeleton rows=4
     elif runs.?value.hasValue()
-        Table rows as r key=r.sid selected=selected clamp=true
+        Table rows as r key=r.sid selected=selected
             on select
                 set selected = key
                 set slip = ""
@@ -147,7 +153,7 @@ BizFrame active="payroll" title="Payroll"
                                     set cancelling = true
                         Button "Close" size=sm
                             on click: set selected = ""
-                    Table mine as s key=s.sid selected=slip clamp=true
+                    Table mine as s key=s.sid selected=slip
                         on select: set slip = key
                         Col "Employee" by=s.name
                             El s.name tag="b"
@@ -165,7 +171,7 @@ BizFrame active="payroll" title="Payroll"
                             EmptyState "No payslips in this run." icon="file"
                     for s in open_slip key s.sid max 1
                         Card title=("Payslip lines · " + s.name) padding=3
-                            Table s.lines as l key=l.label search=false clamp=true
+                            Table s.lines as l key=l.label search=false
                                 Col "Kind" width="190px" by=l.kind
                                     Pill l.kind
                                 Col "Line" by=l.label
@@ -201,7 +207,7 @@ BizFrame active="payroll" title="Payroll"
                 on click
                     set d_tried = true
                     set d_error = ""
-                    if draft_error == "": draft()
+                    if draft_error == "": draft(sent=[d_start, d_end, d_pay])
     Modal "Cancel the pay run" open=cancelling width=480
         on close: set cancelling = false
         Unsaved on=(x_reason != "") what="The pay run is not cancelled"
@@ -219,4 +225,4 @@ BizFrame active="payroll" title="Payroll"
             Button "Cancel the run" tone=danger disabled=cancel_run.running
                 on click
                     set x_error = ""
-                    if cancel_error == "": cancel_run()
+                    if cancel_error == "": cancel_run(sent=[x_reason])

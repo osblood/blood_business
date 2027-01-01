@@ -30,7 +30,7 @@ let plist = partners.?value.orValue([]).filter(p, p.book_sid == book)
 let pids = [""] + plist.map(p, p.?sid.orValue("0000"))
 let plabels = ["Every partner"] + plist.map(p, p.name)
 let pname = plist.map(p, {sid=p.?sid.orValue("0000"), name=p.name})
-let to_ts = to != "" ? int(timestamp(to + "T00:00:00Z")) : int(ui.now)
+let to_ts = to != "" ? int(timestamp(to + "T00:00:00Z")) : int(timestamp(ui.today + "T00:00:00Z"))
 
 # Report calls are writes to the checker, so they run as actions.
 action lines() = call blood_business.accounting.report_ledger(req={book_sid=book, account_sid=sid, partner_sid=partner, from=(from != "" ? int(timestamp(from + "T00:00:00Z")) : 0), to=to_ts})
@@ -96,7 +96,7 @@ BizFrame active="account_ledger" title=title
         if !lines.?result.hasValue() && !lines.?error.hasValue()
             Skeleton rows=6
         elif lines.?result.hasValue()
-            Table rows as r key=r.key clamp=true
+            Table rows as r key=r.key
                 Col "Date" width="110px" by=r.date
                     Text day_s(r.date)
                 Col "Number" width="140px" by=r.number

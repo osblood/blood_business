@@ -49,9 +49,9 @@ BizFrame active="activities" title="Activities"
     if acts.loading && !acts.?value.hasValue()
         Skeleton rows=6
     elif acts.?value.hasValue()
-        Table rows as a key=a.sid clamp=true
+        Table rows as a key=a.sid
             on select: set edit = key
-            Col "Done" width="90px" by=a.state filter=true start="to do"
+            Col "Done" width="90px" by=a.state filter=true
                 Badge a.state tone=(a.done ? "success" : "neutral")
             Col "What" by=a.subject
                 El a.subject tag="b"

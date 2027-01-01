@@ -53,7 +53,7 @@ BizFrame active="tax_codes" title="Tax codes"
     elif (books.loading && !books.?value.hasValue()) || (codes.loading && !codes.?value.hasValue())
         Skeleton rows=6
     elif book != "0000" && codes.?value.hasValue()
-        Table rows as t key=t.sid clamp=true
+        Table rows as t key=t.sid
             on select: set edit = key
             Col "Code" width="110px" by=t.code
                 El t.code tag="b"

@@ -33,7 +33,7 @@ BizFrame active="leads" title="Leads"
     if leads.loading && !leads.?value.hasValue()
         Skeleton rows=6
     elif leads.?value.hasValue()
-        Table rows as l key=l.sid clamp=true
+        Table rows as l key=l.sid
             on select: set edit = key
             Col "Name" by=l.name
                 El l.name tag="b"

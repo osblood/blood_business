@@ -59,7 +59,7 @@ BizFrame active="employees" title="Employees"
             Stat "FTE" value=fte_text(double(math.sum(active.map(r, r.fte))))
             for c in cur_names key c max 8
                 Stat ("Payroll " + c.upperAscii() + " / year") value=string(int(math.sum(active.filter(r, r.cur == c).map(r, r.yearly))))
-        Table rows as e key=e.sid clamp=true
+        Table rows as e key=e.sid
             on select: go employee(sid=key)
             Col "Name" width="170px" by=e.name
                 El (e.name == "" ? e.person_sid : e.name) tag="b"

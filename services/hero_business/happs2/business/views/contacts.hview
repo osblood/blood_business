@@ -101,7 +101,7 @@ BizFrame active="contacts" title="Contacts"
     elif contacts.?value.hasValue()
         Row gap=4 align=start
             Column gap=0 grow=1
-                Table rows as c key=c.sid selected=selected clamp=true
+                Table rows as c key=c.sid selected=selected
                     on select: set selected = key
                     Col "Name" by=c.name
                         Row gap=2 align=center

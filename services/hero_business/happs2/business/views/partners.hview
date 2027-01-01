@@ -54,7 +54,7 @@ BizFrame active="partners" title="Partners"
     elif (books.loading && !books.?value.hasValue()) || (partners.loading && !partners.?value.hasValue())
         Skeleton rows=6
     elif book != "0000" && partners.?value.hasValue()
-        Table rows as p key=p.sid clamp=true
+        Table rows as p key=p.sid
             on select: set edit = key
             Col "Name" by=p.name
                 El p.name tag="b"

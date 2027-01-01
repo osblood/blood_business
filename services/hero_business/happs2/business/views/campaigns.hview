@@ -42,7 +42,7 @@ BizFrame active="campaigns" title="Campaigns"
     if camps.loading && !camps.?value.hasValue()
         Skeleton rows=6
     elif camps.?value.hasValue()
-        Table rows as c key=c.sid clamp=true
+        Table rows as c key=c.sid
             on select: set edit = key
             Col "Campaign" by=c.name
                 El c.name tag="b"

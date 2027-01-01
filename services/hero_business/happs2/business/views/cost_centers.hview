@@ -55,7 +55,7 @@ BizFrame active="cost_centers" title="Cost centers"
     if ccs.loading && !ccs.?value.hasValue()
         Skeleton rows=4
     elif ccs.?value.hasValue()
-        Table rows as c key=c.sid clamp=true
+        Table rows as c key=c.sid
             Col "Code" width="110px" by=c.code
                 Text c.code mono=true
             Col "Name" by=c.name

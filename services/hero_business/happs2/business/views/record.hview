@@ -93,7 +93,7 @@ BizFrame active="records" title=name acts=(r == {} ? [] : [{id="link", label="Li
     if all == {}
         Skeleton rows=8
     elif sid == "" && k.full
-        Column gap=3 width="fill" max_width="860px"
+        Column gap=3 width="fill" max_w="860px"
             RecordForm k start=json.decode(given) spec=spec ks=ks
                 on saved
                     set sid = sid
@@ -101,7 +101,7 @@ BizFrame active="records" title=name acts=(r == {} ? [] : [{id="link", label="Li
                 on cancel: go back
     elif sid == ""
         for m in maker key m.name max 1
-            Column gap=3 width="fill" max_width="860px"
+            Column gap=3 width="fill" max_w="860px"
                 CommandForm m d=k.d spec=spec ks=ks given=json.decode(given)
                     on done: go records(kind=w)
     elif r != {} && tab == "fields"
@@ -110,7 +110,7 @@ BizFrame active="records" title=name acts=(r == {} ? [] : [{id="link", label="Li
             KeyValue all[k.t].properties.keys().filter(n, !(n in kept()) && !is_open(r[?n])).map(n, [words_of(n), value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
         else
             for x in [r] key sid
-                Column gap=3 width="fill" max_width="860px"
+                Column gap=3 width="fill" max_w="860px"
                     RecordForm k start=x spec=spec ks=ks
                         on saved: reload rec
                         on cancel: go back

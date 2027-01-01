@@ -78,10 +78,11 @@ action remove() = call blood_business.deals.deal_delete(sid=sid)
         go pipeline()
     on err: toast danger err.message
 
-action add_note() = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[sid], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]})
+action add_note(sent: any) = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[sid], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]})
     on ok
-        set note_text = ""
         reload notes_q
+        if sent == [note_text]
+            set note_text = ""
     on err: toast danger err.message
 
 action drop_note(nsid: string) = call blood_business.notes.note_delete(sid=nsid)
@@ -151,7 +152,7 @@ BizFrame active="opportunity" title=name
                 Card title="Details" padding=4
                     KeyValue facts
                 Card title=("Interactions · " + string(size(history))) padding=4
-                    Table history as i key=i.sid search=false clamp=true
+                    Table history as i key=i.sid search=false
                         Col "Subject" by=i.subject
                             El i.subject tag="b"
                         Col "Channel" width="110px" by=i.type
@@ -180,7 +181,7 @@ BizFrame active="opportunity" title=name
                                     on click: drop_note(nsid=n.?sid.orValue("0000"))
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running
-                            on click: add_note()
+                            on click: add_note(sent=[note_text])
     RecordEdit "deal" sid=edit
         on saved
             set edit = ""

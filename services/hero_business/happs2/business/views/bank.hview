@@ -57,16 +57,19 @@ action remove(sid: string) = call blood_business.accounting.bank_account_delete(
         toast success "Bank account deleted"
     on err: toast danger err.message
 
-action create_statement() = call blood_business.accounting.bank_statement_set(data={book_sid=book, bank_account_sid=s_bank, number=s_number, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), start_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_start))], negative=(micro_of(s_start) < 0)}, end_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_end))], negative=(micro_of(s_end) < 0)}, lines=[], source="manual", status="open"})
+action create_statement(sent: any) = call blood_business.accounting.bank_statement_set(data={book_sid=book, bank_account_sid=s_bank, number=s_number, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), start_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_start))], negative=(micro_of(s_start) < 0)}, end_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_end))], negative=(micro_of(s_end) < 0)}, lines=[], source="manual", status="open"})
     on ok
-        set s_number = ""
-        set s_date = ""
-        set s_start = "0"
-        set s_end = "0"
-        set adding = False
         reload statements
-        set made = true
-        go bank_statement(sid=result.replace("\"", ""))
+        if sent == [s_number, s_date, s_start, s_end]
+            set s_number = ""
+            set s_date = ""
+            set s_start = "0"
+            set s_end = "0"
+            set adding = False
+            set made = true
+            go bank_statement(sid=result.replace("\"", ""))
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: toast danger err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -105,7 +108,7 @@ BizFrame active="bank" title="Bank"
     elif book != "0000"
         if banks.?value.hasValue()
             Card title=("Bank accounts · " + string(size(bank_rows))) padding=4
-                Table bank_rows as x key=x.sid search=false clamp=true
+                Table bank_rows as x key=x.sid search=false
                     on select: set edit = key
                     Col "Name" by=x.name
                         El x.name tag="b"
@@ -128,7 +131,7 @@ BizFrame active="bank" title="Bank"
                         EmptyState "No bank account in this book yet. Add one, tied to its ledger account and its bank journal." icon="grid"
         if statements.?value.hasValue()
             Card title=("Statements · " + string(size(st_rows))) padding=4
-                Table st_rows as s key=s.sid clamp=true
+                Table st_rows as s key=s.sid
                     on select: go bank_statement(sid=key)
                     Col "Date" width="110px" by=s.date
                         Text day_s(s.date)
@@ -170,4 +173,4 @@ BizFrame active="bank" title="Bank"
                 on click: set adding = False
             Button "Create statement" tone=primary
                 disabled = !s_valid || create_statement.running
-                on click: create_statement()
+                on click: create_statement(sent=[s_number, s_date, s_start, s_end])

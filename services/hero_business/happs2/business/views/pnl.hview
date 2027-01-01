@@ -109,7 +109,7 @@ BizFrame active="pnl" title="Profit & loss"
             Card title="Revenue and expense by month" padding=4
                 Chart mrows x="month" kind="bar" height=220 unit=bcur series=[{y="rev", label="Revenue", tone="success"}, {y="exp", label="Expense", tone="danger"}] empty="Nothing posted in this window yet." loading=mbusy
             Card title="Month by month" padding=4
-                Table mrows as m key=m.month search=false clamp=true
+                Table mrows as m key=m.month search=false
                     Col "Month" width="110px" by=m.month
                         Text day_s(m.month)
                     Col "Revenue" by=m.rev align=right
@@ -145,7 +145,7 @@ BizFrame active="pnl" title="Profit & loss"
             Card title=("Revenue and cost by month, " + ccur.upperAscii()) padding=4
                 Chart chart x="month" kind="bar" height=220 unit=ccur.upperAscii() series=[{y="revenue", label="Revenue", tone="success"}, {y="cost", label="Cost", tone="danger"}] empty="No figures with a month yet." loading=(entries.loading && !entries.?value.hasValue())
             Card title="By category" padding=4
-                Table cats as c key=c.k search=false clamp=true
+                Table cats as c key=c.k search=false
                     Col "Kind" width="110px" by=c.kind filter=true
                         Pill c.kind tone=(c.kind == "revenue" ? "success" : "warning")
                     Col "Category" by=c.category
@@ -155,7 +155,7 @@ BizFrame active="pnl" title="Profit & loss"
                     empty
                         EmptyState "No figures yet: add the first month."
             Card title=("Entries · " + string(lines.size())) padding=4
-                Table lines as e key=e.sid clamp=true
+                Table lines as e key=e.sid
                     Col "Month" width="100px" by=e.at
                         Text day_s(e.month)
                     Col "Kind" width="100px" by=e.kind filter=true

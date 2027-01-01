@@ -47,16 +47,19 @@ let waiting_line = cur_names.map(c, money_u(c, double(math.sum(waiting.filter(r,
 let unlinked = form_error.contains("which person you are")
 let form_err = f_date == "" ? "Pick the date of the expense" : is_unread(f_amount) ? "The amount can not be read" : f_amount == null || f_amount[1] <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
 
-action submit = rpc(service="blood_business", domain="hr", method="expense_claim_submit", params=json.encode({req={date=at(f_date), amount=f_amount, category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""}}))
+action submit(sent: any) = rpc(service="blood_business", domain="hr", method="expense_claim_submit", params=json.encode({req={date=at(f_date), amount=f_amount, category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""}}))
     on ok
         toast success "Claim submitted"
-        set editing = false
         reload claims
         if f_file != null: keep_receipt(c=json.decode(result).sid)
-        set f_desc = ""
-        set f_cat = ""
-        set f_file = null
-        set f_amount = ["eur", 0]
+        if sent == [f_desc, f_cat, f_file, f_amount]
+            set editing = false
+            set f_desc = ""
+            set f_cat = ""
+            set f_file = null
+            set f_amount = ["eur", 0]
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err
         set form_error = err.message.contains("not linked to a person") ? "The company records do not say yet which person you are, so no claim can be filed for you." : err.message
 
@@ -68,12 +71,15 @@ action name_receipt(c: string, a: string) = rpc(service="blood_business", domain
     on ok: reload claims
     on err: toast danger "The claim is there, but its receipt is not: " + err.message
 
-action decide_raw = rpc(service="blood_business", domain="hr", method="expense_claim_decide", params="{\"req\":{\"sid\":" + json.encode(d_sid) + ",\"approve\":" + (d_approve ? "true" : "false") + ",\"note\":" + json.encode(d_note) + "}}")
+action decide_raw(sent: any) = rpc(service="blood_business", domain="hr", method="expense_claim_decide", params="{\"req\":{\"sid\":" + json.encode(d_sid) + ",\"approve\":" + (d_approve ? "true" : "false") + ",\"note\":" + json.encode(d_note) + "}}")
     on ok
         toast success (d_approve ? "Claim approved" : "Claim refused")
-        set d_note = ""
-        set deciding = false
         reload claims
+        if sent == [d_note]
+            set d_note = ""
+            set deciding = false
+        else
+            toast warning "What you typed after that is not in it, and is still here"
     on err: set d_error = err.message
 
 command read_again "Read it again" keys="mod+r"
@@ -97,7 +103,7 @@ BizFrame active="expense_claims" title="Expense claims"
     if claims.loading && !claims.?value.hasValue()
         Skeleton rows=4
     elif claims.?value.hasValue()
-        Table rows as c key=c.sid clamp=true
+        Table rows as c key=c.sid
             Col "Claimed by" width="140px" by=c.who
                 El (c.who == "" ? c.by : c.who) tag="b"
             Col "Date" width="110px" by=c.date
@@ -167,7 +173,7 @@ BizFrame active="expense_claims" title="Expense claims"
                 on click
                     set tried = true
                     set form_error = ""
-                    if form_err == "": submit()
+                    if form_err == "": submit(sent=[f_desc, f_cat, f_file, f_amount])
     Modal (d_approve ? "Approve the claim" : "Refuse the claim") open=deciding width=480
         on close: set deciding = false
         Unsaved on=(d_note != "") what="The decision is not recorded"
@@ -183,4 +189,4 @@ BizFrame active="expense_claims" title="Expense claims"
             Button (d_approve ? "Approve" : "Refuse") tone=(d_approve ? "primary" : "danger") disabled=decide_raw.running
                 on click
                     set d_error = ""
-                    decide_raw()
+                    decide_raw(sent=[d_note])

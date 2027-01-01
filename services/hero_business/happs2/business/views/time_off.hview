@@ -76,7 +76,7 @@ BizFrame active="time_off" title="Time off"
                 Text day_s(day_of(l.to))
             Col "Days" width="70px" by=l.days
                 Text string(l.days)
-            Col "Status" width="110px" by=l.status filter=true start="requested"
+            Col "Status" width="110px" by=l.status filter=true
                 Pill l.status tone=(l.status == "approved" ? "success" : l.status == "rejected" ? "danger" : "warning")
             Col "Notes" by=l.notes
                 Text l.notes tone=mut
@@ -95,7 +95,7 @@ BizFrame active="time_off" title="Time off"
             empty
                 EmptyState "No leave logged yet." icon="calendar"
         Card title=("Vacation balances · " + string(size(balances))) padding=4
-            Table balances as b key=b.sid search=false clamp=true
+            Table balances as b key=b.sid search=false
                 on select: go employee(sid=key)
                 Col "Employee" by=b.name
                     El b.name tag="b"

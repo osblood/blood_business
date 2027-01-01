@@ -127,7 +127,7 @@ BizFrame active="employee" title=name
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Time off · " + string(size(mine))) padding=4
-            Table mine as l key=l.sid search=false clamp=true
+            Table mine as l key=l.sid search=false
                 Col "Kind" width="110px" by=l.kind
                     Pill l.kind
                 Col "From" width="110px" by=l.from
@@ -143,7 +143,7 @@ BizFrame active="employee" title=name
                 empty
                     EmptyState "No leave recorded." icon="calendar"
         Card title=("Pay history · " + string(size(history))) padding=4
-            Table history as c key=c.sid search=false clamp=true
+            Table history as c key=c.sid search=false
                 Col "From" width="110px" by=c.day
                     Text day_s(day_of(c.day))
                 Col "Gross" width="170px" by=c.amount
@@ -161,7 +161,7 @@ BizFrame active="employee" title=name
                 Spacer
                 Button "Add grant" size=sm icon="plus"
                     on click: set edit_grant = "new"
-            Table eq as g key=g.sid search=false clamp=true
+            Table eq as g key=g.sid search=false
                 Col "Kind" width="100px" by=g.kind
                     Pill g.kind
                 Col "Units" width="90px" by=g.qty
@@ -184,7 +184,7 @@ BizFrame active="employee" title=name
                 empty
                     EmptyState "No grants." icon="star"
         Card title=("Contracts · " + string(size(owned))) padding=4
-            Table owned as c key=c.sid search=false clamp=true
+            Table owned as c key=c.sid search=false
                 on select: go contract(sid=key)
                 Col "Contract" by=c.name
                     El c.name tag="b"
@@ -197,7 +197,7 @@ BizFrame active="employee" title=name
                 empty
                     EmptyState "No contracts name this person." icon="file"
         Card title=("Team in " + (dept == "" ? "the department" : dept) + " · " + string(size(team))) padding=4
-            Table team as t key=t.sid search=false clamp=true
+            Table team as t key=t.sid search=false
                 on select: go employee(sid=key)
                 Col "Name" by=t.name
                     El t.name tag="b"

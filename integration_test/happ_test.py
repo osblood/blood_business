@@ -4,7 +4,7 @@ and must be what it was. The same from the pages with a form of their own. Then 
 and another won, a link goes, a file is kept, and a calendar is changed by hand, written to a file and read back.
 On the real service of this Hero, in windows that are not on the screen.
 
-    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | customer | money | lines | statement | columns | inside | link | guard | pay | won | unlink | upload | days]...
+    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | customer | money | lines | statement | columns | late | leave | yen | both | begun | inside | link | guard | pay | won | unlink | upload | days]...
 
 What it makes has a name that starts with test_ and is taken away again, also when something fails. `employee` and `pay`
 only run when they are named: a new employee leaves a line in the history of pay, which no method takes away.
@@ -256,7 +256,7 @@ def guard(ui, a, m):
         press(ui, "Edit")
         until(ui, "Cancel")
         write(ui, "Name", "test_changed")
-        ui("ui_key", keys=["cmd+["])
+        ui("ui_key", keys=["Escape"])
         until(ui, "Product is not saved")
         press(ui, "Cancel")
         time.sleep(0.5)
@@ -319,8 +319,10 @@ def upload(ui, a, m):
 def days(ui, a, m):
     """An event that repeats: one time left out, another moved by hand. One that does not: longer by hand. Then out as iCal, and in again."""
     import datetime as D
-    monday = D.datetime.combine(D.date.today() - D.timedelta(days=D.date.today().weekday()), D.time(9), D.timezone.utc)
+    # By the clock of this machine, as the happ shows it.
+    monday = D.datetime.combine(D.date.today() - D.timedelta(days=D.date.today().weekday()), D.time(9))
     at = lambda day, hour=0: int((monday + D.timedelta(days=day, hours=hour)).timestamp())
+    clock = lambda t: time.strftime("%H:%M", time.localtime(t))
     cal = ask("calendar", "calendar_set", data={"name": "test_happ_calendar", "is_public": False})
     m.made.append(("calendar", cal))
     event = lambda title, day, **more: ask("calendar", "event_set", data={"title": title, "calendar_sid": cal, "start_time": at(day), "end_time": at(day, 1), "status": "published", "priority": "normal", "transparency": "busy", **more})
@@ -356,12 +358,30 @@ def days(ui, a, m):
             ui("ui_drag", x=x + w // 2, y=y + h // 3, to_x=x + w // 2 + (x5 - x0) * 5 // 4, to_y=y + h // 3 + 2 * hour)
             want[1] = ("test_daily", at(6, 2), at(6, 3))
             becomes(sorted(want))
+            # Twice in a row, while the screen still shows the first place: one changed time, and not two.
+            x, y, w, h = tap(ui, r"[\w ]+", f"test_daily, {day(3)}")[1:]
+            ui("ui_drag", x=x + w // 2, y=y + h // 3, to_x=x + w // 2, to_y=y + h // 3 + hour)
+            ui("ui_drag", x=x + w // 2, y=y + h // 3, to_x=x + w // 2, to_y=y + h // 3 + 2 * hour)
+            time.sleep(2)
+            twice = [e for e in mine() if e.get("recurrence_id") == at(3)]
+            assert len(twice) == 1, twice
+            ask("calendar", "event_delete", sid=twice[0]["sid"])
+            press(ui, "Today")
+            ui("ui_key", keys=["cmd+r"])
             # Its changed time goes as well, and the series stays.
             ui("ui_click", on=tap(ui, r"[\w ]+", f"test_daily, {day(6)}")[0])
             press(ui, "Leave out this time")
             press(ui, "Leave it out")
             del want[1]
             becomes(want)
+            # What the card beside it says is the hour that stands in the grid, and the form has the same one. The end goes along with the start.
+            ui("ui_click", on=tap(ui, r"[\w ]+", f"test_once, {day(5)}")[0])
+            until(ui, f"{(monday + D.timedelta(days=5)).strftime('%-d %b %Y')} {clock(at(5))} to {clock(at(5, 1))}")
+            press(ui, "Edit")
+            until(ui, "Save")
+            if a.pictures: open(f"{a.pictures}/event.png", "wb").write(ui.picture("ui_screenshot"))
+            ui("ui_key", keys=["Escape"])
+            time.sleep(0.5)
             # The single one is pulled an hour longer.
             x, y, w, h = tap(ui, r"[\w ]+", f"test_once, {day(5)}")[1:]
             ui("ui_drag", x=x + w // 2, y=y + h - 2, to_x=x + w // 2, to_y=y + h - 2 + hour)
@@ -532,6 +552,165 @@ def columns(ui, a, m):
         until(ui, "Add 2 lines")
 
 
+def late(ui, a, m):
+    """What is typed while an answer is on its way stays: the keys come in one go, so the last ones are there before the company is made."""
+    ours = lambda: [c for c in ask("crm", "company_list_full") if c["name"].startswith("test_late")]
+    try:
+        with Page(ui, a, "customers"):
+            press(ui, "Add customer")
+            time.sleep(0.8)
+            write(ui, "Name", "test_late")
+            time.sleep(0.3)
+            ui("ui_key", keys=["Enter", "x", "y"])
+            end = time.time() + 8
+            while not ours(): assert time.time() < end, "no company"; time.sleep(0.1)
+            time.sleep(1)
+            assert '"test_latexy"' in ui("ui_elements", find="test_late"), "what was typed is gone"
+        assert [c["name"] for c in ours()] == ["test_late"], ours()
+    finally:
+        for c in ours(): ask("crm", "company_delete", sid=c["sid"])
+
+
+def leave(ui, a, m):
+    """A request for leave is read again before it is decided: what was written elsewhere stays, and one that became another is not decided."""
+    k, sid = m.kinds["time_off"], m.make("time_off")
+    change = lambda **x: ask("hr", "time_off_set", data={**ask("hr", "time_off_get", sid=sid), **x})
+    change(status="requested", notes="test_leave")
+
+    def decide(what):
+        y = tap(ui, "text", "test_leave")[2]
+        menus = re.findall(r'^(\w+)  button "Actions for[^\n]*?  at \d+,(\d+)', ui("ui_elements", find="Actions for"), re.M)
+        ui("ui_click", on=min(menus, key=lambda b: abs(int(b[1]) - y))[0])
+        ui("ui_click", on=tap(ui, r"[\w ]+", what)[0])
+
+    with Page(ui, a, "time_off"):
+        ui("ui_resize", width=1500, height=1200)
+        until(ui, "test_leave")
+        was = stored(k, sid)
+        change(notes="test_leave elsewhere")
+        decide("Approve")
+        until(ui, "Request approved")
+        assert differ(was, stored(k, sid)) == {"status": ("requested", "approved"), "notes": ("test_leave", "test_leave elsewhere")}
+        time.sleep(1)
+        change(days=9.0)
+        decide("Reject")
+        until(ui, "The request was changed in the meantime: look at it again")
+        assert stored(k, sid)["status"] == "approved"
+
+
+def yen(ui, a, m):
+    """A currency without cents takes none, shows none, and the tax over it is a whole amount."""
+    k, sid = m.kinds["product"], m.make("product")
+    with Page(ui, a, f"record?kind=product&sid={sid}"):
+        until(ui, "Cancel")
+        ui("ui_click", on=tap(ui, "text field", "Currency of price")[0])
+        ui("ui_key", keys=["cmd+a"])
+        ui("ui_type", text="jpy")
+        write(ui, "Price *", "105.50")
+        until(ui, "JPY has no cents: a whole amount, please")
+        write(ui, "Price *", "105")
+        press(ui, "Save")
+        until(ui, "Product saved")
+    assert stored(k, sid)["price"] == ["jpy", 105000000], stored(k, sid)["price"]
+    k, sid = m.kinds["quote"], m.make("quote")
+    zero = ["jpy", 0]
+    ask("crm", "quote_set", data={**ask("crm", "quote_get", sid=sid), "lines": [], "subtotal": zero, "tax": zero, "total": zero})
+    with Page(ui, a, f"quote?sid={sid}"):
+        ui("ui_resize", width=1300, height=1400)
+        press(ui, "Add line")
+        write(ui, "Description", "test_yen")
+        write(ui, "Unit price", "105")
+        write(ui, "Tax %", "10")
+        press(ui, "Add to quote")
+        until(ui, "Line added")
+        until(ui, "Total JPY 116")
+    assert [stored(k, sid)[n][1] for n in ("subtotal", "tax", "total")] == [105000000, 11000000, 116000000], stored(k, sid)
+
+
+def both(ui, a, m):
+    """The same field changed here and elsewhere: it is said, nothing is written over, and the rest that was typed stays. A save that fails is seen. A line of the bank that is booked can not be taken out."""
+    k, sid = m.kinds["product"], m.make("product")
+    was = stored(k, sid)
+    with Page(ui, a, f"record?kind=product&sid={sid}"):
+        until(ui, "Cancel")
+        write(ui, "Name", "test_here")
+        write(ui, "Category", "test_mine")
+        ask("finance", "product_set", data={**ask("finance", "product_get", sid=sid), "name": "test_there"})
+        ui("ui_key", keys=["cmd+s"])
+        until(ui, "Not saved: Name was changed elsewhere while this form was open.")
+        assert differ(was, stored(k, sid)) == {"name": (was["name"], "test_there")}
+        press(ui, "Show what is there now")
+        time.sleep(0.5)
+        ui("ui_key", keys=["cmd+s"])
+        until(ui, "Product saved")
+        assert differ(was, stored(k, sid)) == {"name": (was["name"], "test_there"), "category": (was["category"], "test_mine")}, stored(k, sid)
+    k, sid = m.kinds["event"], m.make("event")
+    was = stored(k, sid)
+    with Page(ui, a, f"record?kind=event&sid={sid}"):
+        ui("ui_resize", width=1300, height=1600)
+        until(ui, "Cancel")
+        write(ui, "Rrule", "test_rule")
+        ui("ui_key", keys=["cmd+s"])
+        end = time.time() + 8
+        while "rrule `test_rule`" not in ui("ui_elements", find="test_rule"): assert time.time() < end, "the refusal does not show"; time.sleep(0.1)
+    assert stored(k, sid) == was
+    k, sid = m.kinds["bank_statement"], m.make("bank_statement")
+    entry = m.sid("journal_entry")
+    line = {"date": 1781532000, "amount": {"amount": ["eur", 5000000], "negative": True}, "communication": "test_booked"}
+    ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=sid), "lines": [{**line, "entry_sid": entry}, {**line, "communication": "test_open"}]})
+    with Page(ui, a, f"record?kind=bank_statement&sid={sid}"):
+        ui("ui_resize", width=1300, height=1800)
+        until(ui, "booked")
+        time.sleep(0.5)
+        assert len(re.findall(r'^\w+  button "Remove"', ui("ui_elements", find="Remove"), re.M)) == 1, "a booked line can be taken out"
+        if a.pictures: open(f"{a.pictures}/booked.png", "wb").write(ui.picture("ui_screenshot"))
+    ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=sid), "lines": []})
+
+
+def begun(ui, a, m):
+    """A new event ends an hour after it starts, also when the start moves; a new invoice is due in thirty days; and where only one record can be chosen it is that one."""
+    import datetime as D
+    hours = lambda: re.findall(r'text field "--:--" = "(\d\d:\d\d)"', ui("ui_elements", find="--:--"))
+    with Page(ui, a, "record?kind=event"):
+        ui("ui_resize", width=1300, height=1600)
+        until(ui, "Make it")
+        time.sleep(0.5)
+        start, end = hours()
+        assert (int(end[:2]) - int(start[:2])) % 24 == 1 and start[3:] == end[3:] == "00", (start, end)
+        if a.pictures: open(f"{a.pictures}/new_event.png", "wb").write(ui.picture("ui_screenshot"))
+        ui("ui_click", on=re.search(r'^(\w+)  text field "--:--"', ui("ui_elements", find="--:--"), re.M)[1])
+        ui("ui_key", keys=["cmd+a"])
+        ui("ui_type", text="10:15")
+        ui("ui_key", keys=["Enter"])
+        time.sleep(0.5)
+        assert hours() == ["10:15", "11:15"], hours()
+    with Page(ui, a, "invoices"):
+        ui("ui_resize", width=1300, height=1000)
+        press(ui, "New invoice")
+        until(ui, "Due")
+        time.sleep(0.8)
+        said = re.findall(r'button "(\d+)" = "(Month|Day|Year)"', ui("ui_elements", find="Month") + "\n" + ui("ui_elements", find="Day") + "\n" + ui("ui_elements", find="Year"))
+        for day in (D.date.today(), D.date.today() + D.timedelta(days=30)):
+            for n, what in ((day.year, "Year"), (day.month, "Month"), (day.day, "Day")): assert (str(n), what) in said, (day, said)
+    # A kind of record that needs another one, of which there is one.
+    few = {}
+    for w, k in m.kinds.items():
+        if k["full"]: few[w] = len(ask(k["d"], w + "_list"))
+    for w, k in m.kinds.items():
+        t = m.spec(k["d"])[k["t"]]
+        for n in t.get("required", []):
+            to = m.by_type.get(t["properties"][n].get("x-ref", ""), "")
+            if not k["full"] or not k["make"] or few.get(to) != 1: continue
+            with Page(ui, a, f"record?kind={w}"):
+                ui("ui_resize", width=1300, height=1600)
+                until(ui, "Make it")
+                time.sleep(0.5)
+                field = m.kinds[to]["one"].lower()
+                assert f'text field "Find {field}…" = "' in ui("ui_elements", find=f"Find {field}"), f"the only {field} is not chosen for a new {w}"
+            return
+    print("     no kind here has just one record, so that is not tried")
+
+
 def inside(ui, a, m):
     """A record that is not there yet is made over the form and chosen in it, and what was typed in the form stays. Escape asks."""
     k, sid = m.kinds["activity"], m.make("activity")
@@ -622,7 +801,7 @@ if __name__ == "__main__":
                     if w == "deal": lost(ui, a, k, sid)
                     print("ok  ", w)
                 except Exception as e: bad += 1; print("BAD ", w, str(e)[:600])
-            for f in (new, customer, money, lines, statement, columns, inside, link, guard, pay, won, unlink, upload, days):
+            for f in (new, customer, money, lines, statement, columns, late, leave, yen, both, begun, inside, link, guard, pay, won, unlink, upload, days):
                 if a.kinds and f.__name__ not in a.kinds or f.__name__ in LEAVES and f.__name__ not in a.kinds: continue
                 try: f(ui, a, m); print("ok  ", f.__name__)
                 except Exception as e: bad += 1; print("BAD ", f.__name__, type(e).__name__, str(e)[:600])

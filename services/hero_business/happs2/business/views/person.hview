@@ -52,10 +52,11 @@ action remove() = call blood_business.crm.person_delete(sid=sid)
 
 guard note_text.trim() != "" "The note is not saved"
 
-action add_note() = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[sid], product_sids=[], transaction_sids=[]})
+action add_note(sent: any) = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[sid], product_sids=[], transaction_sids=[]})
     on ok
-        set note_text = ""
         reload notes_q
+        if sent == [note_text]
+            set note_text = ""
     on err: toast danger err.message
 
 action drop_note(nsid: string) = call blood_business.notes.note_delete(sid=nsid)
@@ -127,7 +128,7 @@ BizFrame active="person" title=name
                                 on click: go company(sid=main_co)
                 if size(other_affil) > 0
                     Card title=("Other companies · " + string(size(other_affil))) padding=4
-                        Table other_affil as l key=l.sid search=false clamp=true
+                        Table other_affil as l key=l.sid search=false
                             on select
                                 go company(sid=other_affil.filter(a, a.sid == key).map(a, a.co_sid).join(""))
                             Col "Company" by=l.company
@@ -140,7 +141,7 @@ BizFrame active="person" title=name
                                 Button "Edit" size=sm
                                     on click: set edit_link = l.sid
                 Card title=("Deals · " + string(size(deals))) padding=4
-                    Table deals as o key=o.sid search=false clamp=true
+                    Table deals as o key=o.sid search=false
                         on select: go opportunity(sid=key)
                         Col "Deal" by=o.name
                             El o.name tag="b"
@@ -151,7 +152,7 @@ BizFrame active="person" title=name
                         empty
                             EmptyState "No deals with this person yet"
                 Card title=("Interactions · " + string(size(history))) padding=4
-                    Table history as i key=i.sid search=false clamp=true
+                    Table history as i key=i.sid search=false
                         Col "Subject" by=i.subject
                             El i.subject tag="b"
                         Col "Channel" width="110px" by=i.type
@@ -175,7 +176,7 @@ BizFrame active="person" title=name
                                     on click: drop_note(nsid=n.?sid.orValue("0000"))
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running
-                            on click: add_note()
+                            on click: add_note(sent=[note_text])
     RecordEdit "person" sid=edit
         on saved
             set edit = ""
