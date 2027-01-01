@@ -3,17 +3,9 @@ view hiring "Hiring"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.hr
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query openings = blood_business.hr.opening_list_full()
     refresh every 30s
@@ -27,14 +19,13 @@ state edit: string = ""
 state edit_c: string = ""
 state selected: string = "" route
 
-
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 
 let ds = depts.?value.orValue([])
 let cands = candidates.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=c.name, email=c.email, opening=c.opening_sid, stage=string(c.stage), source=c.source, cur=c.expected_salary[0], micro=int(c.expected_salary[1]), notes=c.notes})
-let rows = openings.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), title=o.title, dept_sid=o.department_sid, dept=ds.filter(d, d.?sid.orValue("0000") == o.department_sid).map(d, d.name).join(""), status=string(o.status), fte=o.fte, cur=o.salary_min[0], min=int(double(o.salary_min[1]) / 1000000.0), max=int(double(o.salary_max[1]) / 1000000.0), loc=o.location, date=o.opened_date, desc=o.description, pool=cands.filter(c, c.opening == o.?sid.orValue("0000") && !(c.stage in ["hired", "rejected"])).size()})
+let rows = openings.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), title=o.title, dept_sid=o.department_sid, dept=ds.filter(d, d.?sid.orValue("0000") == o.department_sid).map(d, d.name).join(""), status=string(o.status), fte=o.fte, cur=o.salary_min[0], min=int(o.salary_min[1]), max=int(o.salary_max[1]), loc=o.location, date=o.opened_date, desc=o.description, pool=cands.filter(c, c.opening == o.?sid.orValue("0000") && !(c.stage in ["hired", "rejected"])).size()})
 let picked = rows.filter(r, r.sid == selected)
 let mine = cands.filter(c, c.opening == selected)
 let stages = ["applied", "screening", "interview", "offer", "hired", "rejected"]
@@ -87,7 +78,7 @@ BizFrame active="hiring" title="Hiring"
             Col "Status" width="100px" by=o.status filter=true
                 Pill o.status tone=(o.status == "open" ? "success" : o.status == "filled" ? "info" : "neutral")
             Col "Band (yearly)" width="170px" by=o.min
-                Text (money_u(o.cur, double(o.min)) + " to " + string(o.max))
+                Text (money_w(o.cur, o.min) + " to " + money_w(o.cur, o.max))
             Col "Location" width="150px" by=o.loc
                 Text o.loc tone=mut
             Col "In play" width="80px" by=o.pool
@@ -121,7 +112,7 @@ BizFrame active="hiring" title="Hiring"
                     Col "Source" width="110px" by=c.source
                         Text c.source tone=mut
                     Col "Expected" width="130px" by=c.micro
-                        Text (c.micro > 0 ? money_u(c.cur, double(c.micro / 1000000)) : "")
+                        Text (c.micro > 0 ? money_w(c.cur, c.micro) : "")
                     Col "" width="48px" sort=false
                         MenuButton icon="menu" size=sm title=("Actions for " + c.name)
                             menu

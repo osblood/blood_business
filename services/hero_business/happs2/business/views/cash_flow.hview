@@ -5,23 +5,9 @@ import "widgets/frame"
 import "widgets/spans"
 import "widgets/fields"
 import "widgets/amounts"
+import "widgets/money"
 
 use blood_business.accounting
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
 fn money(c: string, m: int) -> string = money_c(c, m)
@@ -119,7 +105,7 @@ BizFrame active="cash_flow" title="Cash flow"
                 Grid columns=4 gap=3
                     StatCard "Cash and bank" value=smoney(runway.?result.?cash.orValue({amount=["eur", 0], negative=False}))
                     StatCard ("Net change, " + string(months_ok ? months : 3) + " months") value=smoney(runway.?result.?net_change.orValue({amount=["eur", 0], negative=False}))
-                    StatCard "Average monthly net" value=smoney(runway.?result.?avg_monthly_net.orValue({amount=["eur", 0], negative=False}))
+                    StatCard "Average monthly net" value=cel.bind(a, runway.?result.?avg_monthly_net.orValue({amount=["eur", 0], negative=False}), smoney({amount=[a.amount[0], to_cent(a.amount[1])], negative=a.negative}))
                     StatCard "Months of cash left" value=(runway.?result.?runway_months.hasValue() ? "%.1f".format([runway.?result.?runway_months.orValue(0.0)]) : "Not burning cash")
         if budget.?result.hasValue()
             Card title="Budget against actual" padding=4

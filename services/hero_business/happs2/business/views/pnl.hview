@@ -6,28 +6,15 @@ view pnl "Profit & loss"
 import "widgets/frame"
 import "widgets/edit"
 import "widgets/spans"
+import "widgets/money"
 
 use blood_business.finance
 use blood_business.accounting
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 # The record in the form: its sid, or "new".
 state edit: string = ""
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s
@@ -116,9 +103,9 @@ BizFrame active="pnl" title="Profit & loss"
             LoadError text=merr title="Could not read the ledger" method="blood_business.accounting.report_monthly"
         if merr == ""
             Dashboard min=200
-                StatCard "Revenue" value=(bcur + " " + string(int(m_rev)))
-                StatCard "Expense" value=(bcur + " " + string(int(m_exp)))
-                StatCard "Result" value=(bcur + " " + string(int(m_rev - m_exp))) tone=(m_rev - m_exp < 0.0 ? "danger" : "success") word=(m_rev - m_exp < 0.0 ? "loss" : "profit")
+                StatCard "Revenue" value=(money_d(bcur, m_rev))
+                StatCard "Expense" value=(money_d(bcur, m_exp))
+                StatCard "Result" value=(money_d(bcur, m_rev - m_exp)) tone=(m_rev - m_exp < 0.0 ? "danger" : "success") word=(m_rev - m_exp < 0.0 ? "loss" : "profit")
             Card title="Revenue and expense by month" padding=4
                 Chart mrows x="month" kind="bar" height=220 unit=bcur series=[{y="rev", label="Revenue", tone="success"}, {y="exp", label="Expense", tone="danger"}] empty="Nothing posted in this window yet." loading=mbusy
             Card title="Month by month" padding=4
@@ -126,15 +113,15 @@ BizFrame active="pnl" title="Profit & loss"
                     Col "Month" width="110px" by=m.month
                         Text day_s(m.month)
                     Col "Revenue" by=m.rev align=right
-                        Text (bcur + " " + string(int(m.rev)))
+                        Text (money_d(bcur, m.rev))
                     Col "Expense" by=m.exp align=right
-                        Text (bcur + " " + string(int(m.exp)))
+                        Text (money_d(bcur, m.exp))
                     Col "Result" by=m.net align=right
-                        Text (bcur + " " + string(int(m.net))) weight=bold tone=(m.net < 0.0 ? "danger" : "text")
+                        Text (money_d(bcur, m.net)) weight=bold tone=(m.net < 0.0 ? "danger" : "text")
                     Col "Cash change" by=m.cash align=right
-                        Text (bcur + " " + string(int(m.cash)))
+                        Text (money_d(bcur, m.cash))
                     Col "Cash at month end" by=m.close align=right
-                        Text (bcur + " " + string(int(m.close)))
+                        Text (money_d(bcur, m.close))
                     empty
                         EmptyState "Nothing posted in this window yet."
     else
@@ -178,7 +165,7 @@ BizFrame active="pnl" title="Profit & loss"
                     Col "Product" by=e.product
                         Text e.product tone=mut
                     Col "Amount" width="140px" by=e.amount align=right
-                        Text (e.cur + " " + string(int(e.amount)))
+                        Text (money_d(e.cur, e.amount))
                     Col "Memo" by=e.memo
                         Text e.memo tone=mut
                     Col "" width="160px" sort=false

@@ -3,19 +3,9 @@ view chart "Chart of accounts"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.accounting
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
 
 fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
 

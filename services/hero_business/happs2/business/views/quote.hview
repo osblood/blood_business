@@ -7,22 +7,10 @@ import "widgets/amounts"
 import "widgets/unsaved"
 import "widgets/values"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.crm
 use blood_business.deals
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 # The record in the form: its sid, or "new".
 state edit: string = ""
@@ -60,7 +48,7 @@ let pe_name = pps.filter(p, p.?sid.orValue("0000") == q.person_sid).map(p, strin
 let facts = [["Customer", co_name], ["Contact", pe_name], ["Status", string(q.status)], ["Issued", quote.?fresh.hasValue() ? day_s(day(q.issue_date)) : ""], ["Valid until", has(q.valid_until) ? day_s(day(q.valid_until)) : ""], ["Terms", q.terms], ["Notes", q.notes]].filter(f, size(f) > 1 && f[1] != "")
 
 # The new line: what is typed, when all of it can be read.
-let l_wrong = l_desc.trim() == "" || l_price.trim() == "" || l_qty.trim() == "" || wrong_plus(l_price) != "" || wrong_number(l_qty, false) != "" || wrong_share(l_disc) != "" || wrong_share(l_tax) != ""
+let l_wrong = l_desc.trim() == "" || l_price.trim() == "" || l_qty.trim() == "" || wrong_plus_in(l_price, cur) != "" || wrong_number(l_qty, false) != "" || wrong_share(l_disc) != "" || wrong_share(l_tax) != ""
 let new_line = {product_sid="", description=l_desc.trim(), quantity=number_of(l_qty), unit_price=[cur, micro_of(l_price)], discount_pct=number_of(l_disc), tax_pct=number_of(l_tax), amount=[cur, line_micro(number_of(l_qty), micro_of(l_price), number_of(l_disc))]}
 fn wrong_share(t: string) -> string = wrong_number(t, false) != "" ? wrong_number(t, false) : number_of(t) < 0.0 || number_of(t) > 100.0 ? "From 0 to 100" : ""
 # The quote with other lines, and the sums over them. Each line keeps its amount.
@@ -70,26 +58,27 @@ let total_text = money_c(cur, int(q.total[1]))
 
 # The quote is read again before it is saved, and only what was asked for changes in it.
 action set_status(to: string) = rpc(service="blood_business", domain="crm", method="quote_get", params=json.encode({sid=sid}))
-    on ok: write(row=json.decode(result).merge({status=to}), said="Saved")
+    on ok: write(row=json.decode(result).merge({status=to}), said="Saved", typed={})
     on err: toast danger err.message
-action add_line(l: any) = rpc(service="blood_business", domain="crm", method="quote_get", params=json.encode({sid=sid}))
-    on ok: write(row=cel.bind(r, json.decode(result), with_lines(r, r.lines + [l])), said="Line added")
+# `typed`: what stood in the fields when it was sent. What was typed since then stays.
+action add_line(l: any, typed: any) = rpc(service="blood_business", domain="crm", method="quote_get", params=json.encode({sid=sid}))
+    on ok: write(row=cel.bind(r, json.decode(result), with_lines(r, r.lines + [l])), said="Line added", typed=typed)
     on err: toast danger err.message
 # `seen`: the lines on the screen when it was asked.
 action drop_line(at: int, seen: any, what: string) = rpc(service="blood_business", domain="crm", method="quote_get", params=json.encode({sid=sid}))
     confirm {title="Take this line out of the quote?", effect="The totals are worked out again.", object=[["Line", what]], verb="Take it out"}
     on ok
         if json.encode(json.decode(result).lines) == json.encode(seen)
-            write(row=cel.bind(r, json.decode(result), with_lines(r, r.lines.slice(0, at) + r.lines.slice(at + 1))), said="Line taken out")
+            write(row=cel.bind(r, json.decode(result), with_lines(r, r.lines.slice(0, at) + r.lines.slice(at + 1))), said="Line taken out", typed={})
         else
             toast danger "The lines were changed elsewhere in the meantime: look again at which one goes"
             reload quote
     on err: toast danger err.message
-action write(row: any, said: string) = rpc(service="blood_business", domain="crm", method="quote_set", params=json.encode({data=row}))
+action write(row: any, said: string, typed: any) = rpc(service="blood_business", domain="crm", method="quote_set", params=json.encode({data=row}))
     on ok
-        if said == "Line added": set adding = false
-        if said == "Line added": set l_desc = ""
-        if said == "Line added": set l_price = ""
+        if typed.?desc == l_desc && typed.?price == l_price: set adding = false
+        if typed.?desc == l_desc: set l_desc = ""
+        if typed.?price == l_price: set l_price = ""
         toast success said
         reload quote
     on err: toast danger err.message
@@ -172,7 +161,7 @@ BizFrame active="quote" title=("Quote " + q_num)
                             TextInput value<=>l_desc
                         Field "Qty" error=wrong_number(l_qty, false)
                             TextInput value<=>l_qty
-                        Field "Unit price" error=wrong_plus(l_price)
+                        Field "Unit price" error=wrong_plus_in(l_price, cur)
                             TextInput value<=>l_price
                         Field "Discount %" error=wrong_share(l_disc)
                             TextInput value<=>l_disc
@@ -182,7 +171,7 @@ BizFrame active="quote" title=("Quote " + q_num)
                         Text ("This line: " + money_c(cur, new_line.amount[1])) tone=mut
                     Row gap=2
                         Button "Add to quote" tone=primary disabled=l_wrong busy=(add_line.running || write.running)
-                            on click: add_line(l=new_line)
+                            on click: add_line(l=new_line, typed={desc=l_desc, price=l_price})
                         Button "Cancel"
                             on click: set adding = false
     RecordEdit "quote" sid=edit

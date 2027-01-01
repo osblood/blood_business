@@ -3,19 +3,10 @@ view cost_centers "Cost centers"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.hr
 use blood_business.crm
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query ccs = blood_business.hr.cost_center_list_full()
     refresh every 30s
@@ -78,7 +69,7 @@ BizFrame active="cost_centers" title="Cost centers"
             Col "People" width="80px" by=c.staff
                 Text string(c.staff)
             Col "Monthly budget" width="160px" by=c.budget align="right"
-                Text (money_u(c.cur, double(c.budget)))
+                Text (money_d(c.cur, c.budget))
             Col "" width="48px" sort=false
                 MenuButton icon="menu" size=sm title=("Actions for " + c.name)
                     menu

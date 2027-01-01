@@ -4,6 +4,7 @@ view quotes "Quotes"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.crm
 
@@ -49,7 +50,7 @@ BizFrame active="quotes" title="Quotes"
             Col "Valid until" width="110px" by=q.valid
                 Text day_s(q.valid) tone=mut
             Col "Total" width="140px" by=q.total align=right
-                Text (q.cur + " " + string(int(q.total)))
+                Text (money_d(q.cur, q.total))
             empty
                 EmptyState "No quotes yet" icon="file"
     RecordEdit "quote" sid=edit given={number="Q-" + ui.today.substring(0, 4) + "-" + string(size(rows) + 1), status="draft", issue_date=int(timestamp(ui.today + "T00:00:00Z"))}

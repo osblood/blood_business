@@ -3,6 +3,7 @@ view person "Person"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.crm
 use blood_business.deals
@@ -146,7 +147,7 @@ BizFrame active="person" title=name
                         Col "Stage" width="120px" by=o.stage
                             Pill o.stage tone=info
                         Col "Value" width="140px" by=o.value align=right
-                            Text (o.cur + " " + string(int(o.value)))
+                            Text (money_d(o.cur, o.value))
                         empty
                             EmptyState "No deals with this person yet"
                 Card title=("Interactions · " + string(size(history))) padding=4

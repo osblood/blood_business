@@ -3,6 +3,7 @@ view contracts "Contracts"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.capital
 use blood_business.crm
@@ -22,7 +23,7 @@ fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (
 let cos = companies.?value.orValue([])
 let rows = contracts.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), type=c.contract_type, status=string(c.?state.orValue("draft")), company_sid=c.holder_company_sid, company=cos.filter(x, x.?sid.orValue("0000") == c.holder_company_sid).map(x, string(x.name)).join(""), cur=c.amount[0].upperAscii(), value=double(c.amount[1]) / 1000000.0, start=day_of(int(c.?start.orValue(0))), end=day_of(int(c.?ends_at.orValue(0))), end_at=int(c.?ends_at.orValue(0)), person=c.holder_person_sid, deal=c.deal_sid, signers=c.signer_sids, signed=int(c.?signed_at.orValue(0)), renewal=int(c.?renewal_at.orValue(0))})
 let curs = rows.filter(r, size(rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
-let totals = curs.map(c, c + " " + string(int(math.sum(rows.filter(r, r.cur == c).map(r, r.value))))).join("  ·  ")
+let totals = curs.map(c, money_d(c, math.sum(rows.filter(r, r.cur == c).map(r, r.value)))).join("  ·  ")
 
 action remove(s: string, n: string) = call blood_business.capital.contract_delete(sid=s)
     confirm {title=("Delete " + n + "?"), effect="The contract is removed. Its transactions stay, unlinked.", object=[["Contract", n]], verb="Delete", type=n}
@@ -55,7 +56,7 @@ BizFrame active="contracts" title="Contracts"
             Col "Status" width="120px" by=c.status filter=true
                 Pill c.status tone=(c.status == "active" ? "success" : (c.status == "signed" ? "info" : (c.status == "disputed" || c.status == "terminated" ? "danger" : "neutral")))
             Col "Value" width="160px" by=c.value align=right
-                Text (c.cur + " " + string(int(c.value)))
+                Text (money_d(c.cur, c.value))
             Col "Ends" width="110px" by=c.end_at
                 Text day_s(c.end) tone=mut
             Col "" width="160px" sort=false align=right

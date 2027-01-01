@@ -4,7 +4,7 @@ and must be what it was. The same from the pages with a form of their own. Then 
 and another won, a link goes, a file is kept, and a calendar is changed by hand, written to a file and read back.
 On the real service of this Hero, in windows that are not on the screen.
 
-    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | customer | money | lines | statement | inside | link | guard | pay | won | unlink | upload | days]...
+    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | customer | money | lines | statement | columns | inside | link | guard | pay | won | unlink | upload | days]...
 
 What it makes has a name that starts with test_ and is taken away again, also when something fails. `employee` and `pay`
 only run when they are named: a new employee leaves a line in the history of pay, which no method takes away.
@@ -477,7 +477,7 @@ def statement(ui, a, m):
         ui("ui_click", on=re.findall(r'^(\w+)  button "Remove"  at', ui("ui_elements", find="Remove"), re.M)[-1])
         becomes(lambda l: [(x["counterparty"], bool(x.get("account_sid"))) for x in l] == [("test_same", True), ("test_else", True)], "the wrong line went")
         # The file: one line of it is there already, and one can not be read.
-        ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=sid), "lines": now() + [line("Test fee", 5, bank_reference="test_ref_3")]})
+        ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=sid), "lines": now() + [{**line("Test fee", 5, bank_reference="test_ref_3"), "date": 1796342400}]})
         press(ui, "Import CSV")
         choose_file(ui, "Choose a CSV file", f"{ROOT}/integration_test/movements.csv")
         until(ui, "Add 2 lines")
@@ -489,6 +489,44 @@ def statement(ui, a, m):
         becomes(lambda l: len(l) == 5, "the lines of the file")
         got = [(x["counterparty"], x["communication"], x["amount"]["amount"][1], x["amount"]["negative"], x["bank_reference"]) for x in now()[3:]]
         assert got == [("Test, Sons & Co", "Rent; december", 1250500000, True, "test_ref_1"), ('Test "Quoted"', "Coffee", 12500000, False, "test_ref_2")], got
+
+
+def columns(ui, a, m):
+    """Files of other banks: out and in told by a word, or in two columns; and one in which the amount may be the balance, so that it is asked. The same line in each, and a reference that is known does not stand in the way of another movement."""
+    k, sid = m.kinds["bank_statement"], m.make("bank_statement")
+    day = lambda d: 1796083200 + (d - 1) * 86400  # December 2026
+    line = lambda d, micro, text, **more: {"date": day(d), "amount": {"amount": ["eur", abs(micro)], "negative": micro < 0}, "communication": text, **more}
+    row = ask("accounting", "bank_statement_get", sid=sid)
+    reset = lambda lines=[]: ask("accounting", "bank_statement_set", data={**row, "status": "open", "lines": lines})
+    want = [(day(2), -1250500000, "test_rent"), (day(3), 300000000, "test_sale")]
+    now = lambda: [(x["date"], x["amount"]["amount"][1] * (-1 if x["amount"]["negative"] else 1), x["communication"]) for x in stored(k, sid)["lines"]]
+    for file in ("sign", "apart", "bare"):
+        reset()
+        with Page(ui, a, f"bank_statement?sid={sid}"):
+            ui("ui_resize", width=1500, height=1300)
+            press(ui, "Import CSV")
+            choose_file(ui, "Choose a CSV file", f"{ROOT}/integration_test/movements_{file}.csv")
+            if file == "bare":
+                until(ui, "Which column holds the amount? It can not be told from the file, and a balance looks the same.")
+                press_off(ui, "Add 0 lines")
+                time.sleep(0.8)
+                if a.pictures: open(f"{a.pictures}/columns.png", "wb").write(ui.picture("ui_screenshot"))
+                ui("ui_click", on=tap(ui, "button", "Choose the column")[0])
+                ui("ui_click", on=tap(ui, "text", "Column 3: -1250.50")[0])
+            until(ui, "Add 2 lines")
+            time.sleep(0.8)
+            press(ui, "Add 2 lines")
+            end = time.time() + 8
+            while now() != want: assert time.time() < end, f"{file}: {now()}"; time.sleep(0.2)
+    # Of the file of `statement`: one line with a known reference and another day, and one that is there.
+    reset([line(3, 7000000, "test", bank_reference="test_ref_1"), line(4, -5000000, "test", bank_reference="test_ref_3")])
+    with Page(ui, a, f"bank_statement?sid={sid}"):
+        ui("ui_resize", width=1500, height=1300)
+        press(ui, "Import CSV")
+        choose_file(ui, "Choose a CSV file", f"{ROOT}/integration_test/movements.csv")
+        until(ui, "This reference is there, with another day or amount")
+        until(ui, "Seems to be there already")
+        until(ui, "Add 2 lines")
 
 
 def inside(ui, a, m):
@@ -581,7 +619,7 @@ if __name__ == "__main__":
                     if w == "deal": lost(ui, a, k, sid)
                     print("ok  ", w)
                 except Exception as e: bad += 1; print("BAD ", w, str(e)[:600])
-            for f in (new, customer, money, lines, statement, inside, link, guard, pay, won, unlink, upload, days):
+            for f in (new, customer, money, lines, statement, columns, inside, link, guard, pay, won, unlink, upload, days):
                 if a.kinds and f.__name__ not in a.kinds or f.__name__ in LEAVES and f.__name__ not in a.kinds: continue
                 try: f(ui, a, m); print("ok  ", f.__name__)
                 except Exception as e: bad += 1; print("BAD ", f.__name__, type(e).__name__, str(e)[:600])

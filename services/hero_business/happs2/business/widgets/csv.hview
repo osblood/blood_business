@@ -19,9 +19,53 @@ fn by_comma(ts: [string]) -> bool = ts.exists(t, bare(t).matches(",[0-9]{1,2}$")
 # The amount as this happ reads it, such as "-1250.50". "": it can not be read.
 fn csv_amount(t: string, comma: bool) -> string = cel.bind(b, bare(t), comma && b.matches("^-?([0-9]{1,3}([.][0-9]{3})+|[0-9]+)(,[0-9]{1,2})?$") ? b.replace(".", "").replace(",", ".") : !(comma && b.matches("[.,][0-9]{3}$")) && is_amount(b) ? plain(b) : "")
 
-# Where a column is, by the words of its head: -1 when no head has one of them.
-fn col_of(head: [string], words: [string]) -> int = lists.range(size(head)).filter(i, words.exists(w, head[i].lowerAscii().contains(w))).first().orValue(-1)
+# The columns. Each is a number, or: -1 none, -2 all text that is left, -3 it can not be told, and a person has to say it.
+# `amount` alone has its sign in it; with `plus` it is the money out, and `plus` the money in; `sign` says out or in for each line.
+
+# The heads that have one of the words, and none of `but`.
+fn heads_of(head: [string], words: [string], but: [string]) -> any = lists.range(size(head)).filter(i, words.exists(w, head[i].lowerAscii().contains(w)) && !but.exists(w, head[i].lowerAscii().contains(w)))
+fn one_of(at: any) -> int = size(at) == 0 ? -1 : size(at) == 1 ? at[0] : -3
+fn out_words() -> [string] = ["debit", "débit", "debet", "withdraw", "paid out", "money out", "soll", "uitgaven"]
+fn in_words() -> [string] = ["credit", "crédit", "deposit", "paid in", "money in", "haben", "inkomsten"]
+# -1 money out, 1 money in, 0: it is no such word.
+fn way_of(t: string) -> int = t.trim().lowerAscii() in ["d", "dt", "dr", "db", "debit", "débit", "debet", "af", "out", "-", "soll", "s"] ? -1 : t.trim().lowerAscii() in ["c", "ct", "cr", "credit", "crédit", "bij", "in", "+", "haben", "h"] ? 1 : 0
+fn reads(t: string) -> bool = csv_amount(t, by_comma([t])) != ""
+# Of the first lines, for it is asked of every column. A line that is shorter than the others tells nothing.
+fn column(rows: any, i: int) -> [string] = rows.slice(0, 200).filter(r, size(r) > i && size(r) > 1).map(r, r[i]).filter(f, f != "")
+fn all_ways(rows: any, i: int) -> bool = cel.bind(c, column(rows, i), size(c) > 0 && c.all(t, way_of(t) != 0))
+fn mostly_read(rows: any, i: int) -> bool = cel.bind(c, column(rows, i), size(c) > 0 && size(c.filter(t, csv_day(t) == "" && reads(t))) * 2 > size(c))
+# A first line with a name in every field, and no day and no amount.
+fn head_of(rows: any) -> any = size(rows) > 1 && size(rows[0]) > 1 && !rows[0].exists(f, csv_day(f) != "" || reads(f)) ? rows[0] : []
+fn body_of(rows: any) -> any = rows.slice(size(head_of(rows)) > 0 ? 1 : 0)
+fn wide_of(rows: any) -> int = rows.slice(0, 200).map(r, size(r)).sortBy(n, -n)[?0].orValue(0)
+fn cols_by_head(head: [string], rows: any) -> any = cel.bind(out, heads_of(head, out_words(), in_words()), cel.bind(plus, heads_of(head, in_words(), out_words() + ["creditor", "card"]), cel.bind(sums, heads_of(head, ["amount", "bedrag", "montant", "betrag"], ["balance", "saldo", "solde"]).filter(i, !(i in out) && !(i in plus)), {
+    day=heads_of(head, ["date", "datum"], []).filter(i, column(rows, i).exists(t, csv_day(t) != ""))[?0].orValue(-3),
+    amount=(size(sums) == 1 ? sums[0] : size(sums) == 0 && size(out) == 1 && size(plus) == 1 ? out[0] : -3),
+    plus=(size(sums) == 0 && size(out) == 1 && size(plus) == 1 ? plus[0] : -1),
+    sign=one_of(lists.range(size(head)).filter(i, all_ways(rows, i))),
+    text=heads_of(head, ["description", "communication", "omschrijving", "mededeling", "details", "libell", "memo", "text"], [])[?0].orValue(-1),
+    who=heads_of(head, ["counterparty", "name", "naam", "payee", "tegenpartij", "beneficiary"], ["account name"])[?0].orValue(-1),
+    ref=heads_of(head, ["reference", "referen", "transaction id", "transactie"], [])[?0].orValue(-1)})))
+# Without a head: the columns that hold days and amounts. Of more than one amount, one may be the balance.
+fn cols_by_look(rows: any) -> any = cel.bind(all, lists.range(wide_of(rows)), {
+    day=all.filter(i, column(rows, i).exists(t, csv_day(t) != ""))[?0].orValue(-3),
+    amount=cel.bind(at, all.filter(i, mostly_read(rows, i)), size(at) == 1 ? at[0] : -3),
+    plus=-1, sign=one_of(all.filter(i, all_ways(rows, i))), text=-2, who=-1, ref=-1})
+fn cols_of(rows: any) -> any = size(rows) == 0 ? {day=-1, amount=-1, plus=-1, sign=-1, text=-1, who=-1, ref=-1} : size(head_of(rows)) > 0 ? cols_by_head(head_of(rows), body_of(rows)) : cols_by_look(rows)
+# What a person still has to say. "": nothing.
+fn unsure(at: any) -> string = at.day == -3 ? "Which column holds the day?" : at.amount == -3 ? "Which column holds the amount? It can not be told from the file, and a balance looks the same." : at.sign == -3 ? "Which column says whether money goes out or comes in?" : ""
+# The name of a column with what stands in it first.
+fn col_name(rows: any, i: int) -> string = cel.bind(h, head_of(rows)[?i].orValue("Column " + string(i + 1)), cel.bind(x, column(body_of(rows), i)[?0].orValue(""), (h == "" ? "Column " + string(i + 1) : h) + (x == "" ? "" : ": " + text.end(x, 24))))
+
 # Whether a comma of an amount without quotes cut it in two: 12,50 as 12 and 50. Nobody can tell that from a text that ends in 12.
 fn is_cut(r: [string], head: int) -> bool = head > 0 ? size(r) > head : size(r) > 2 && r[size(r) - 1].matches("^[0-9]{2}$") && bare(r[size(r) - 2]).matches("^-?[0-9]+$")
-# The movements of a file: {day, amount, text, who, ref, cut}. Without a head: first the day, then the text, and the amount last.
-fn movements(t: string) -> any = cel.bind(rows, t.trim() == "" ? [] : csv_fields(t), cel.bind(head, size(rows) > 0 && !rows[0].exists(f, csv_day(f) != "") && col_of(rows[0], ["amount", "bedrag", "montant", "betrag"]) >= 0 ? rows[0] : [], cel.bind(at, {day=col_of(head, ["date", "datum"]), amount=col_of(head, ["amount", "bedrag", "montant", "betrag"]), text=col_of(head, ["description", "communication", "omschrijving", "mededeling", "details", "libell", "memo", "text"]), who=col_of(head, ["counterparty", "name", "naam", "payee", "tegenpartij", "beneficiary"]), ref=col_of(head, ["reference", "referen", "transaction id", "transactie"])}, rows.slice(size(head) > 0 ? 1 : 0).map(r, size(head) > 0 ? {day=r[?at.day].orValue(""), amount=r[?at.amount].orValue(""), text=(at.text < 0 ? "" : r[?at.text].orValue("")), who=(at.who < 0 ? "" : r[?at.who].orValue("")), ref=(at.ref < 0 ? "" : r[?at.ref].orValue("")), cut=is_cut(r, size(head))} : {cut=is_cut(r, 0), day=r[0], amount=(size(r) < 2 ? "" : r[size(r) - 1]), text=(size(r) < 3 ? "" : r.slice(1, size(r) - 1).filter(f, f != "").join(", ")), who="", ref=""}))))
+fn field(r: any, i: int) -> string = i < 0 ? "" : r[?i].orValue("")
+fn is_none(t: string) -> bool = t == "" || (is_amount(t) && to_micro(t) == 0)
+# The amount with its sign, such as "-12.50". "": it can not be read, `why` says more.
+fn signed_of(out: string, plus: string, way: int, at: any) -> string = at.plus >= 0 ? (is_none(out) ? plus : !is_none(plus) ? "" : out.startsWith("-") ? out : "-" + out) : at.sign < 0 ? out : way == 0 || (way > 0 && out.startsWith("-")) ? "" : way < 0 && !out.startsWith("-") && out != "" ? "-" + out : out
+# The movements of a file, by the columns `at`: {i, day, amount, said, text, who, ref, wrong}. `said`: the amount as the file has it.
+fn movements(rows: any, at: any) -> any = cel.bind(body, body_of(rows), cel.bind(comma, file_comma(rows, at), cel.bind(head, size(head_of(rows)), cel.bind(texts, lists.range(wide_of(rows)).filter(j, !(j in [at.day, at.amount, at.plus, at.sign, at.who, at.ref]) && !mostly_read(body, j)), lists.range(size(body)).map(i, {i=i, r=body[i]}).map(x, x.merge({day=csv_day(field(x.r, at.day)), a=csv_amount(field(x.r, at.amount), comma), b=csv_amount(field(x.r, at.plus), comma), said=(field(x.r, at.amount) + " " + field(x.r, at.plus)).trim()})).map(x, x.merge({amount=((x.a == "" && field(x.r, at.amount) != "") || (x.b == "" && field(x.r, at.plus) != "") ? "" : signed_of(x.a, x.b, way_of(field(x.r, at.sign)), at))})).map(x, {
+    i=x.i, day=x.day, amount=x.amount, said=x.said, raw=field(x.r, at.day), who=field(x.r, at.who), ref=field(x.r, at.ref),
+    text=(at.text == -2 ? texts.map(j, field(x.r, j)).filter(f, f != "").join(", ") : field(x.r, at.text)),
+    wrong=(x.day == "" && x.amount == "" ? "Not a movement" : is_cut(x.r, head) ? "Too many commas: an amount such as 12,50 needs quotes around it" : x.day == "" ? "The day can not be read" : x.amount != "" ? "" : at.sign >= 0 && x.a != "" ? "Out or in can not be told" : at.plus >= 0 && !is_none(x.a) && !is_none(x.b) ? "Money out and in on one line" : "The amount can not be read")})))))
+fn file_comma(rows: any, at: any) -> bool = by_comma(body_of(rows).map(r, field(r, at.amount)) + (at.plus < 0 ? [] : body_of(rows).map(r, field(r, at.plus))))

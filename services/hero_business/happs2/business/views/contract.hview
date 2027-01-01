@@ -4,26 +4,13 @@ view contract "Contract"
 import "widgets/frame"
 import "widgets/edit"
 import "widgets/inv_notes"
+import "widgets/money"
 
 use blood_business.capital
 use blood_business.crm
 
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
 # The record in the form: its sid, or "new".
 state edit: string = ""
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 state sid: string = "" route
 
@@ -57,7 +44,7 @@ let vers = versions.?value.orValue([]).filter(v, v.contract_sid == sid).map(v, {
 let signer_rows = signers.map(s, {sid=s, name=ppl.filter(p, p.?sid.orValue("0000") == s).map(p, string(p.name)).join(""), state=vers.filter(v, size(v.sigs.filter(g, g.sid == s)) > 0).map(v, string(v.n)).join(",")})
 let flows = txs.?value.orValue([]).filter(t, t.contract_sid == sid).map(t, {sid=t.?sid.orValue("0000"), day=day_of(int(t.date)), at=int(t.date), kind=string(t.kind), cur=t.amount[0].upperAscii(), signed=(string(t.flow) == "to_issuer" ? 1.0 : -1.0) * double(t.amount[1]) / 1000000.0, desc=t.memo})
 let curs = flows.filter(r, size(flows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
-let net_text = size(curs) == 0 ? "none" : curs.map(c, c + " " + string(int(math.sum(flows.filter(r, r.cur == c).map(r, r.signed))))).join("  ·  ")
+let net_text = size(curs) == 0 ? "none" : curs.map(c, money_d(c, math.sum(flows.filter(r, r.cur == c).map(r, r.signed)))).join("  ·  ")
 let inst_sid = con.?fresh.?instrument_sid.orValue("")
 let insts = instruments.?value.orValue([]).filter(i, inst_sid != "" && i.?sid.orValue("0000") == inst_sid).map(i, {sid=i.?sid.orValue("0000"), name=string(i.name), kind=string(i.kind)})
 let free_keys = ppl.filter(p, !(p.?sid.orValue("0000") in signers)).map(p, p.?sid.orValue("0000"))
@@ -177,7 +164,7 @@ BizFrame active="contract" title=name
                 Col "Kind" width="130px" by=t.kind
                     Pill t.kind
                 Col "Amount" width="170px" by=t.signed align=right
-                    Text ((t.signed >= 0.0 ? "+" : "") + t.cur + " " + string(t.signed)) tone=(t.signed >= 0.0 ? "ok" : "text")
+                    Text ((t.signed >= 0.0 ? "+" : "") + money_d(t.cur, t.signed)) tone=(t.signed >= 0.0 ? "ok" : "text")
                 Col "Memo" by=t.desc
                     Text t.desc tone=mut
                 empty

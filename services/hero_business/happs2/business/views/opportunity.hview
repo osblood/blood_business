@@ -7,6 +7,7 @@ import "widgets/amounts"
 import "widgets/fields"
 import "widgets/edit"
 import "widgets/deal_close"
+import "widgets/money"
 
 use blood_business.deals
 use blood_business.crm
@@ -44,10 +45,9 @@ let pe_name = people.?value.orValue([]).filter(p, p.?sid.orValue("0000") == pe_s
 let amount = double(o.value[1]) / 1000000.0
 let cur = o.value[0].upperAscii()
 let close_text = has(o.expected_close) ? string(timestamp(o.expected_close)).substring(0, 10) : ""
-let facts = [["Customer", co_name], ["Contact", pe_name], ["Kind", string(o.kind)], ["Stage", stage], ["Value", cur + " " + string(int(amount))], ["Chance", string(opp.?fresh.?probability.orValue(0)) + "%"], ["Expected close", close_text], ["Source", o.source], ["Next step", o.next_step], ["Lost because", o.lost_reason]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Customer", co_name], ["Contact", pe_name], ["Kind", string(o.kind)], ["Stage", stage], ["Value", money_d(cur, amount)], ["Chance", string(opp.?fresh.?probability.orValue(0)) + "%"], ["Expected close", close_text], ["Source", o.source], ["Next step", o.next_step], ["Lost because", o.lost_reason]].filter(f, size(f) > 1 && f[1] != "")
 let history = ints.?value.orValue([]).filter(i, sid in i.deal_sids).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), at=i.at})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.deal_sids)
-
 
 # The chance as it is typed; null: as it is stored.
 state chance: any = null

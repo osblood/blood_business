@@ -3,6 +3,7 @@ view instruments "Instruments"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.capital
 use blood_business.crm
@@ -53,7 +54,7 @@ BizFrame active="instruments" title="Instruments"
             Col "Company" by=i.company
                 Text i.company tone=mut
             Col "Size" width="160px" by=i.principal align=right
-                Text (i.has_p ? i.cur + " " + string(int(i.principal)) : "-")
+                Text (i.has_p ? money_d(i.cur, i.principal) : "-")
             Col "State" width="110px" by=i.state filter=true
                 Badge i.state tone=(i.state == "converted" || i.state == "active" ? "success" : "neutral")
             Col "" width="160px" sort=false align=right

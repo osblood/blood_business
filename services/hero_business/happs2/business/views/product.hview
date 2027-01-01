@@ -5,23 +5,13 @@ view product "Product"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.finance
 use blood_business.notes
 
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 # The record in the form: its sid, or "new".
 state edit: string = ""
@@ -137,7 +127,7 @@ BizFrame active="product" title=name
                 Col "Category" by=e.category
                     Text e.category
                 Col "Amount" width="140px" by=e.amount align=right
-                    Text (e.cur + " " + string(int(e.amount)))
+                    Text (money_d(e.cur, e.amount))
                 Col "Memo" by=e.memo
                     Text e.memo tone=mut
                 empty
@@ -147,7 +137,7 @@ BizFrame active="product" title=name
                 Col "Month" width="100px" by=r.month
                     Text day_s(r.month)
                 Col "Amount" width="140px" by=r.amount align=right
-                    Text (r.cur + " " + string(int(r.amount)))
+                    Text (money_d(r.cur, r.amount))
                 Col "Assumptions" by=r.notes
                     Text r.notes tone=mut
                 empty

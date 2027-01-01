@@ -4,6 +4,7 @@ view budgets "Budgets"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.finance
 use blood_business.hr
@@ -60,9 +61,9 @@ BizFrame active="budgets" title="Budgets"
                             Button "Delete" size=sm
                                 on click: set del = b.sid
                         Row gap=4 align=center wrap=true
-                            Stat "Planned" value=(b.cur + " " + string(int(b.planned)))
-                            Stat "Spent" value=(b.cur + " " + string(int(b.spent))) tone=(b.spent > b.planned ? "danger" : "")
-                            Stat (b.spent > b.planned ? "Over by" : "Left") value=(b.cur + " " + string(int(b.spent > b.planned ? b.spent - b.planned : b.planned - b.spent)))
+                            Stat "Planned" value=(money_d(b.cur, b.planned))
+                            Stat "Spent" value=(money_d(b.cur, b.spent)) tone=(b.spent > b.planned ? "danger" : "")
+                            Stat (b.spent > b.planned ? "Over by" : "Left") value=(money_d(b.cur, b.spent > b.planned ? b.spent - b.planned : b.planned - b.spent))
                         Progress value=(b.planned > 0.0 ? b.spent * 100.0 / b.planned : 0.0) tone=(b.spent > b.planned ? "danger" : (b.spent * 100.0 > b.planned * 80.0 ? "warning" : "success"))
                         if b.notes != ""
                             Text b.notes tone=mut

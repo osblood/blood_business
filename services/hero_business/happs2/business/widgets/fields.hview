@@ -40,8 +40,8 @@ component MoneyField(signed: bool = false, need: bool = false, label: string = "
     let cur = live ? code : is_unread(value) ? value.code : pair == null ? code : pair[0]
     fn wrong_in(t: string, signed: bool) -> string = signed ? wrong_amount(t) : wrong_plus(t)
     fn cur_ok(c: string) -> bool = c.trim().lowerAscii().matches("^[a-z0-9]{1,5}$")
-    fn made_of(t: string, c: string, signed: bool, need: bool) -> any = t.trim() == "" && !need ? null : t.trim() == "" || wrong_in(t, signed) != "" || !cur_ok(c) ? {not_read=t, code=c} : signed ? {amount=[c.trim().lowerAscii(), math.abs(to_micro(t))], negative=(to_micro(t) < 0)} : [c.trim().lowerAscii(), to_micro(t)]
-    let wrong = wrong_in(shown, signed)
+    fn made_of(t: string, c: string, signed: bool, need: bool) -> any = t.trim() == "" && !need ? null : t.trim() == "" || wrong_in(t, signed) != "" || wrong_cents(t, c) != "" || !cur_ok(c) ? {not_read=t, code=c} : signed ? {amount=[c.trim().lowerAscii(), math.abs(to_micro(t))], negative=(to_micro(t) < 0)} : [c.trim().lowerAscii(), to_micro(t)]
+    let wrong = wrong_in(shown, signed) != "" ? wrong_in(shown, signed) : live ? wrong_cents(shown, cur) : ""
     Column gap=1 width="fill"
         Row gap=1.5 width="fill" align=center
             TextInput value=shown fill=true label=(label != "" ? label : "Amount") invalid=(wrong != "")

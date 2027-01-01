@@ -3,29 +3,16 @@ view employee "Employee"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.hr
 use blood_business.crm
 use blood_business.capital
 
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
 # The record in the form: its sid, or "new".
 # The record in the form: its sid, or "new".
 state edit_grant: string = ""
 state edit: string = ""
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 state sid: string = "" route
 
@@ -76,12 +63,12 @@ let mine = leaves.?value.orValue([]).filter(l, l.employee_sid == sid).map(l, {si
 let vac = mine.filter(l, l.status == "approved" && l.kind == "vacation").map(l, l.days)
 let taken = size(vac) == 0 ? 0.0 : math.sum(vac)
 let entitlement = emp.?fresh.?leave_balance.orValue(0.0)
-let history = changes.?value.orValue([]).filter(c, c.employee_sid == sid).map(c, {sid=c.?sid.orValue("0000"), day=c.effective_date, cur=c.salary[0].upperAscii(), amount=int(double(c.salary[1]) / 1000000.0), period=string(c.salary_period), fte=c.fte, reason=c.reason, by=c.decided_by}).sortBy(c, -c.day)
+let history = changes.?value.orValue([]).filter(c, c.employee_sid == sid).map(c, {sid=c.?sid.orValue("0000"), day=c.effective_date, cur=c.salary[0].upperAscii(), amount=double(c.salary[1]) / 1000000.0, period=string(c.salary_period), fte=c.fte, reason=c.reason, by=c.decided_by}).sortBy(c, -c.day)
 let eq = grants.?value.orValue([]).filter(g, g.employee_sid == sid).map(g, {sid=g.?sid.orValue("0000"), kind=string(g.kind), qty=g.quantity, strike=money_c(g.strike[0], int(g.strike[1])), day=g.granted_date, vest=string(g.vest_years) + " y, " + string(g.cliff_months) + " m cliff, " + string(g.?vest_frequency.orValue("monthly")), ex=g.?exercised.orValue(0)})
 let owned = contracts.?value.orValue([]).filter(c, c.holder_person_sid == emp.?fresh.?person_sid.orValue("none")).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), kind=c.contract_type, status=string(c.?state.orValue("draft")), value=money_w(c.amount[0], int(c.amount[1]))})
 let ps_names = ps.map(p, {sid=p.?sid.orValue("0000"), name=p.name})
 let team = employees.?value.orValue([]).filter(t, dept_id != "" && t.department_sid == dept_id && t.?sid.orValue("0000") != sid && string(t.status) == "active").map(t, {sid=t.?sid.orValue("0000"), name=ps_names.filter(p, p.sid == t.person_sid).map(p, p.name).join(""), position=t.position})
-let facts = [["Person", pname], ["Employee no.", emp.?fresh.?employee_no.orValue("")], ["Position", emp.?fresh.?position.orValue("")], ["Department", dept], ["Cost center", cc], ["Office", office], ["Type", string(emp.?fresh.?employment_type.orValue("fulltime"))], ["Status", string(emp.?fresh.?status.orValue("active"))], ["Started", day_s(day_of(emp.?fresh.?start_date.orValue(0)))], ["Ended", day_s(day_of(emp.?fresh.?end_date.orValue(0)))], ["Pay", money_u(cur, double(amount)) + " / " + per(period)], ["FTE", string(fte)], ["Yearly cost", money_u(cur, double(yearly))], ["Vacation", entitlement > 0.0 ? string(taken) + " of " + string(entitlement) + " days taken" : ""], ["HR notes", emp.?fresh.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Person", pname], ["Employee no.", emp.?fresh.?employee_no.orValue("")], ["Position", emp.?fresh.?position.orValue("")], ["Department", dept], ["Cost center", cc], ["Office", office], ["Type", string(emp.?fresh.?employment_type.orValue("fulltime"))], ["Status", string(emp.?fresh.?status.orValue("active"))], ["Started", day_s(day_of(emp.?fresh.?start_date.orValue(0)))], ["Ended", day_s(day_of(emp.?fresh.?end_date.orValue(0)))], ["Pay", money_w(cur, micro) + " / " + per(period)], ["FTE", string(fte)], ["Yearly cost", money_u(cur, double(yearly))], ["Vacation", entitlement > 0.0 ? string(taken) + " of " + string(entitlement) + " days taken" : ""], ["HR notes", emp.?fresh.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 
 action drop_grant(s: string, label: string) = call blood_business.hr.share_grant_delete(sid=s)
     confirm {title=("Delete the grant " + label + "?"), effect="The grant and its vesting schedule are removed. This cannot be undone.", object=[["Grant", label]], verb="Delete"}
@@ -160,7 +147,7 @@ BizFrame active="employee" title=name
                 Col "From" width="110px" by=c.day
                     Text day_s(day_of(c.day))
                 Col "Gross" width="170px" by=c.amount
-                    Text (c.cur + " " + string(c.amount) + " / " + per(c.period))
+                    Text (money_d(c.cur, c.amount) + " / " + per(c.period))
                 Col "FTE" width="70px" by=c.fte
                     Text string(c.fte)
                 Col "Why" by=c.reason

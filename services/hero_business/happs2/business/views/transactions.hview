@@ -3,6 +3,7 @@ view transactions "Transactions"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.capital
 
@@ -22,7 +23,7 @@ fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 let cons = contracts.?value.orValue([])
 let rows = txs.?value.orValue([]).map(t, {sid=t.?sid.orValue("0000"), kind=string(t.kind), dir=string(t.flow), cur=t.amount[0].upperAscii(), amount=double(t.amount[1]) / 1000000.0, signed=(string(t.flow) == "to_issuer" ? 1.0 : -1.0) * double(t.amount[1]) / 1000000.0, at=int(t.date), day=day_of(int(t.date)), desc=t.memo, contract_sid=t.contract_sid, contract=cons.filter(c, c.?sid.orValue("0000") == t.contract_sid).map(c, string(c.name)).join(""), account=t.bank_account, ref=t.reference, tags=t.tags.join(", "), confirmed=t.confirmed})
 let curs = rows.filter(r, size(rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
-let net_text = curs.map(c, c + " " + string(int(math.sum(rows.filter(r, r.cur == c).map(r, r.signed))))).join("  ·  ")
+let net_text = curs.map(c, money_d(c, math.sum(rows.filter(r, r.cur == c).map(r, r.signed)))).join("  ·  ")
 let unconfirmed = size(rows.filter(r, !r.confirmed))
 
 action remove(s: string, n: string) = call blood_business.capital.transaction_delete(sid=s)
@@ -53,7 +54,7 @@ BizFrame active="transactions" title="Transactions"
             Col "Flow" width="110px" by=t.dir filter=true
                 Badge (t.dir == "to_issuer" ? "received" : "paid out") tone=(t.dir == "to_issuer" ? "success" : "warning")
             Col "Amount" width="150px" by=t.signed align=right
-                Text ((t.dir == "to_issuer" ? "+" : "-") + t.cur + " " + string(t.amount)) tone=(t.dir == "to_issuer" ? "ok" : "text")
+                Text ((t.dir == "to_issuer" ? "+" : "-") + money_d(t.cur, t.amount)) tone=(t.dir == "to_issuer" ? "ok" : "text")
             Col "Contract" by=t.contract
                 Text t.contract tone=mut
             Col "Memo" by=t.desc
@@ -65,7 +66,7 @@ BizFrame active="transactions" title="Transactions"
                     Button "Edit" size=sm
                         on click: set edit = t.sid
                     Button "Delete" size=sm tone=danger busy=remove.running
-                        on click: remove(s=t.sid, n=(t.kind + " " + t.cur + " " + string(t.amount)))
+                        on click: remove(s=t.sid, n=(t.kind + " " + money_d(t.cur, t.amount)))
             empty
                 EmptyState "No transactions recorded" icon="grid"
     RecordEdit "transaction" sid=edit given={date=int(ui.now)}

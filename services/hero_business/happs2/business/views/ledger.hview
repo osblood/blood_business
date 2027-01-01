@@ -6,27 +6,14 @@ import "widgets/unsaved"
 import "widgets/amounts"
 import "widgets/spans"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.accounting
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
 # The record in the form: its sid, or "new".
 # The record in the form: its sid, or "new".
 state edit_book: string = ""
 state edit: string = ""
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -80,7 +67,7 @@ let elist = entries.?value.orValue([]).filter(e, e.book_sid == book)
 let rows = elist.map(e, {sid=e.?sid.orValue("0000"), date=day(e.date), journal=jlist.filter(j, j.?sid.orValue("0000") == e.journal_sid).map(j, j.code).join(""), number=e.number, desc=e.description, lines=size(e.lines), total=units(math.sum(e.lines.map(l, int(l.debit[1]))), cur), status=string(e.status)})
 let e_debit = math.sum(e_lines.map(l, micro_of(l.debit)))
 let e_credit = math.sum(e_lines.map(l, micro_of(l.credit)))
-let e_valid = e_journal != "" && e_date != "" && e_desc != "" && e_debit > 0 && e_debit == e_credit && e_lines.filter(l, l.account == "" && (l.debit != "" || l.credit != "")).size() == 0 && e_lines.filter(l, wrong_plus(l.debit) != "" || wrong_plus(l.credit) != "").size() == 0
+let e_valid = e_journal != "" && e_date != "" && e_desc != "" && e_debit > 0 && e_debit == e_credit && e_lines.filter(l, l.account == "" && (l.debit != "" || l.credit != "")).size() == 0 && e_lines.filter(l, wrong_plus_in(l.debit, cur) != "" || wrong_plus_in(l.credit, cur) != "").size() == 0
 let r_from_ts = r_from != "" ? int(timestamp(r_from + "T00:00:00Z")) : 0
 let r_to_ts = r_to != "" ? int(timestamp(r_to + "T00:00:00Z")) : int(ui.now)
 
@@ -314,10 +301,10 @@ BizFrame active="ledger" title="Ledger"
                     Field "Account"
                         Select aids labels=alabels value=l.account width="300px"
                             on change: set e_lines = e_lines.slice(0, i) + [{account=value, debit=l.debit, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
-                    Field "Debit" error=wrong_plus(l.debit)
+                    Field "Debit" error=wrong_plus_in(l.debit, cur)
                         TextInput value=l.debit label=("Debit of line " + string(i + 1))
                             on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=value, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
-                    Field "Credit" error=wrong_plus(l.credit)
+                    Field "Credit" error=wrong_plus_in(l.credit, cur)
                         TextInput value=l.credit label=("Credit of line " + string(i + 1))
                             on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=l.debit, credit=value}] + e_lines.slice(i + 1, size(e_lines))
                     Button "Remove" size=sm

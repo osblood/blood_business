@@ -4,6 +4,7 @@ view leads "Leads"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.crm
 
@@ -49,7 +50,7 @@ BizFrame active="leads" title="Leads"
             Col "Campaign" width="140px" by=l.campaign
                 Text l.campaign tone=mut
             Col "Deal size" width="130px" by=l.value align=right
-                Text (l.cur == "" ? "" : l.cur + " " + string(int(l.value)))
+                Text (l.cur == "" ? "" : money_d(l.cur, l.value))
             empty
                 EmptyState "No leads yet" icon="people"
     RecordEdit "lead" sid=edit

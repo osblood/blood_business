@@ -4,6 +4,7 @@ view instrument "Instrument"
 import "widgets/frame"
 import "widgets/edit"
 import "widgets/inv_notes"
+import "widgets/money"
 
 use blood_business.capital
 use blood_business.crm
@@ -30,7 +31,7 @@ let co_name = companies.?value.orValue([]).filter(c, c.?sid.orValue("0000") == c
 let linked_cons = contracts.?value.orValue([]).filter(c, c.instrument_sid == sid).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), state=string(c.?state.orValue("draft"))})
 let p_cur = inst.?fresh.?size.orValue(["eur", 0])[0].upperAscii()
 let c_cur = inst.?fresh.?valuation_cap.orValue(["eur", 0])[0].upperAscii()
-let terms = [["Type", inst.?fresh.hasValue() ? string(inst.?fresh.?kind.orValue("equity")) : ""], ["State", inst.?fresh.hasValue() ? string(inst.?fresh.?state.orValue("open")) : ""], ["Issuer", co_name], ["Size / principal", inst.?fresh.?size.hasValue() ? p_cur + " " + string(int(double(inst.?fresh.?size.orValue(["eur", 0])[1]) / 1000000.0)) : ""], ["Interest rate", inst.?fresh.?interest_pct.hasValue() ? string(inst.?fresh.?interest_pct.orValue(0.0)) + "% p.a." : ""], ["Maturity", day_s(day_of(int(inst.?fresh.?maturity.orValue(0))))], ["Valuation cap", inst.?fresh.?valuation_cap.hasValue() ? c_cur + " " + string(int(double(inst.?fresh.?valuation_cap.orValue(["eur", 0])[1]) / 1000000.0)) : ""], ["Conversion discount", inst.?fresh.?discount_pct.hasValue() ? string(inst.?fresh.?discount_pct.orValue(0.0)) + "%" : ""]].filter(f, size(f) > 1 && f[1] != "")
+let terms = [["Type", inst.?fresh.hasValue() ? string(inst.?fresh.?kind.orValue("equity")) : ""], ["State", inst.?fresh.hasValue() ? string(inst.?fresh.?state.orValue("open")) : ""], ["Issuer", co_name], ["Size / principal", inst.?fresh.?size.hasValue() ? money_d(p_cur, double(inst.?fresh.?size.orValue(["eur", 0])[1]) / 1000000.0) : ""], ["Interest rate", inst.?fresh.?interest_pct.hasValue() ? string(inst.?fresh.?interest_pct.orValue(0.0)) + "% p.a." : ""], ["Maturity", day_s(day_of(int(inst.?fresh.?maturity.orValue(0))))], ["Valuation cap", inst.?fresh.?valuation_cap.hasValue() ? money_d(c_cur, double(inst.?fresh.?valuation_cap.orValue(["eur", 0])[1]) / 1000000.0) : ""], ["Conversion discount", inst.?fresh.?discount_pct.hasValue() ? string(inst.?fresh.?discount_pct.orValue(0.0)) + "%" : ""]].filter(f, size(f) > 1 && f[1] != "")
 
 # What went wrong with the lists beside it, when the instrument itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})

@@ -1,5 +1,7 @@
 # What a person types as an amount or a number. It is read exactly, or not at all: nothing typed is ever taken for something else.
 
+import "widgets/money"
+
 # Thousands may be set apart, as in "1,250.50" or "1 250.50". A comma before less than three digits is no sign of thousands.
 fn plain(s: string) -> string = s.trim().matches("^-?[0-9]{1,3}([, _][0-9]{3})+([.][0-9]*)?$") ? s.trim().replace(",", "").replace(" ", "").replace("_", "") : s.trim()
 # At most 12 digits before the point, which the service can hold, and 6 behind it.
@@ -13,6 +15,10 @@ fn to_number(s: string) -> double = cel.bind(t, plain(s), (t.startsWith("-") ? -
 # What to say of a text that can not be read. "": it can, or it is empty.
 fn wrong_amount(s: string) -> string = s.trim() == "" || is_amount(s) ? "" : s.contains(",") ? "An amount, please, such as 1,250.50, with a point before the cents" : "An amount, please, such as 1250.50"
 fn wrong_plus(s: string) -> string = wrong_amount(s) != "" ? wrong_amount(s) : s.trim() != "" && to_micro(s) < 0 ? "It can not be below zero" : ""
+# The same in a currency: one without cents takes none.
+fn wrong_cents(s: string, c: string) -> string = no_cents(c) && is_amount(s) && to_micro(s) % 1000000 != 0 ? c.trim().upperAscii() + " has no cents: a whole amount, please" : ""
+fn wrong_amount_in(s: string, c: string) -> string = wrong_amount(s) != "" ? wrong_amount(s) : wrong_cents(s, c)
+fn wrong_plus_in(s: string, c: string) -> string = wrong_plus(s) != "" ? wrong_plus(s) : wrong_cents(s, c)
 fn wrong_number(s: string, whole: bool) -> string = s.trim() == "" || (whole ? is_whole(s) : is_number(s)) ? "" : whole ? "A whole number, please" : "A number, please, such as 12.5"
 
 # What stands in a record in place of an amount or a number that can not be read, so that it is never saved for one.

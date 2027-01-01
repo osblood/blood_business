@@ -5,6 +5,7 @@ view pipeline "Pipeline"
 import "widgets/frame"
 import "widgets/edit"
 import "widgets/deal_close"
+import "widgets/money"
 
 use blood_business.deals
 use blood_business.crm
@@ -25,12 +26,12 @@ let cos = companies.?value.orValue([])
 let stages = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing", "won", "lost"]
 let labels = ["Lead", "Qualified", "Proposal", "Negotiation", "Due diligence", "Closing", "Won", "Lost"]
 let rows = opps.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii(), prob=o.?probability.orValue(0), next=o.next_step, desc=o.about, source=o.source, co_sid=o.company_sid, company=cos.filter(c, c.?sid.orValue("0000") == o.company_sid).map(c, string(c.name)).join("")})
-fn worth(l: any) -> string = l.map(r, r.cur).distinct().map(c, c + " " + string(int(math.sum(l.filter(r, r.cur == c).map(r, r.value))))).join(" · ")
+fn worth(l: any) -> string = l.map(r, r.cur).distinct().map(c, money_d(c, math.sum(l.filter(r, r.cur == c).map(r, r.value)))).join(" · ")
 let sums = lists.range(size(stages)).map(i, {stage=stages[i], label=labels[i], n=rows.filter(r, r.stage == stages[i]).size(), text=worth(rows.filter(r, r.stage == stages[i]))})
 let picked = rows.filter(r, r.sid == selected)
 let open_rows = rows.filter(r, !(r.stage in ["won", "lost"]))
 let open_curs = open_rows.filter(r, size(open_rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
-let open_value_text = open_curs.map(c, c + " " + string(int(0.0 + math.sum(open_rows.filter(r, r.cur == c).map(r, r.value))))).join(" · ")
+let open_value_text = open_curs.map(c, money_d(c, 0.0 + math.sum(open_rows.filter(r, r.cur == c).map(r, r.value)))).join(" · ")
 
 # A dragged card. Won and lost are asked about first: `deal_move` is for the open stages only.
 action move(s: string, to: string) = rpc(service="blood_business", domain="deals", method="deal_move", params=json.encode({req={deal_sid=s, stage=to, note=""}}))
@@ -47,7 +48,7 @@ component OppCard(name: string, company: string, value: double, cur: string, pro
         if company != ""
             Text company tone=mut size=12
         Row gap=2 align=center
-            Text (cur + " " + string(int(value))) size=12
+            Text (money_d(cur, value)) size=12
             Spacer
             Text (string(prob) + "%") tone=mut size=12
 
@@ -87,7 +88,7 @@ BizFrame active="pipeline" title="Pipeline"
             for o in picked key o.sid max 1
                 Card title=o.name padding=4
                     Column gap=3
-                        KeyValue [["Company", o.company], ["Stage", o.stage], ["Value", o.cur + " " + string(int(o.value))], ["Probability", string(o.prob) + "%"], ["Source", o.source], ["Next step", o.next]]
+                        KeyValue [["Company", o.company], ["Stage", o.stage], ["Value", money_d(o.cur, o.value)], ["Probability", string(o.prob) + "%"], ["Source", o.source], ["Next step", o.next]]
                         Text o.desc tone=mut
                         Row gap=2
                             if o.co_sid != ""

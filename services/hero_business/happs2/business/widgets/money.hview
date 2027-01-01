@@ -1,0 +1,24 @@
+# Money as people read it: the sign of the currency (€, £, $; else its code) and the thousands grouped, "€657,500" and
+# "€1,204.50". Amounts are micro-units. What is stored below a cent shows too: nothing stored is rounded away.
+
+fn zeros(n: int, wide: int) -> string = ("0000000" + string(n)).substring(7 + size(string(n)) - wide)
+fn by_three(n: int) -> string = n < 1000 ? string(n) : by_three(n / 1000) + "," + zeros(n % 1000, 3)
+# The currencies that have no cents.
+fn no_cents(c: string) -> bool = c.trim().lowerAscii() in ["bif", "clp", "djf", "gnf", "isk", "jpy", "kmf", "krw", "pyg", "rwf", "ugx", "uyi", "vnd", "vuv", "xaf", "xof", "xpf"]
+# Behind the point: ".50", and as many digits as are stored. Of a currency without cents only what should not be there.
+fn cents_of(c: string, m: int) -> string = cel.bind(p, math.abs(m) % 1000000, p == 0 && no_cents(c) ? "" : p % 10000 == 0 ? "." + zeros(p / 10000, 2) : p % 1000 == 0 ? "." + zeros(p / 1000, 3) : p % 100 == 0 ? "." + zeros(p / 100, 4) : p % 10 == 0 ? "." + zeros(p / 10, 5) : "." + zeros(p, 6))
+fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
+# With cents: "€1,204.50", "-€12.00".
+fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + by_three(math.abs(m) / 1000000) + cents_of(c, m)
+# Without them where there are none: "€657,500", "€12.50".
+fn money_w(c: string, m: int) -> string = m % 1000000 == 0 ? (m < 0 ? "-" : "") + cur_sign(c) + by_three(math.abs(m) / 1000000) : money_c(c, m)
+# The same of an amount in currency units.
+fn money_d(c: string, u: double) -> string = money_w(c, int(math.round(u * 1000000.0)))
+# An average or another amount that is worked out: to the cent.
+fn to_cent(m: int) -> int = (m < 0 ? -1 : 1) * ((math.abs(m) + 5000) / 10000 * 10000)
+# A sum or a forecast in currency units (a double), rounded to whole ones: "€657,500".
+fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + by_three(int((u < 0.0 ? -u : u) + 0.5))
+# "1,234.50 EUR"
+fn amount_text(c: string, m: int) -> string = (m < 0 ? "-" : "") + by_three(math.abs(m) / 1000000) + cents_of(c, m) + " " + c.upperAscii()
+# 1234500000 micro-units as "1234.5" to type in. No fraction of it is lost on the way.
+fn to_units(m: int) -> string = (m < 0 ? "-" : "") + string(math.abs(m) / 1000000) + (m % 1000000 == 0 ? "" : cents_of("", m))

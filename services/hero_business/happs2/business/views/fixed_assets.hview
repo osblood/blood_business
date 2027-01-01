@@ -6,25 +6,12 @@ import "widgets/fields"
 import "widgets/unsaved"
 import "widgets/amounts"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.accounting
 
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
 # The record in the form: its sid, or "new".
 state edit: string = ""
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -85,7 +72,7 @@ let held = assets.?value.orValue([]).filter(a, a.book_sid == book)
 let cost_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.cost[1])))
 let dep_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.depreciated[1])))
 let rows = held.map(a, {sid=a.?sid.orValue("0000"), code=a.code, name=a.name, since=day(a.in_service_date), method=string(a.method), cost=money(a.cost[0], a.cost[1]), dep=money(a.depreciated[0], a.depreciated[1]), left=units(int(a.cost[1]) - int(a.depreciated[1]), a.cost[0]), upto=a.?depreciated_until.hasValue() ? day(a.?depreciated_until.orValue(0)) : "", status=string(a.status)})
-let valid = f_code != "" && f_name != "" && f_bought != "" && f_cost.trim() != "" && wrong_plus(f_cost) == "" && wrong_plus(f_salvage) == "" && wrong_number(f_rate, false) == "" && number_of(f_rate) >= 0.0 && !is_unread(f_life) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
+let valid = f_code != "" && f_name != "" && f_bought != "" && f_cost.trim() != "" && wrong_plus_in(f_cost, cur) == "" && wrong_plus_in(f_salvage, cur) == "" && wrong_number(f_rate, false) == "" && number_of(f_rate) >= 0.0 && !is_unread(f_life) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
 
 action create() = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=number_of(f_rate), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
     on ok
@@ -202,9 +189,9 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 Field "In use from (empty = bought on)"
                     DateInput value<=>f_service
             Row gap=3
-                Field ("Cost (" + cur.upperAscii() + ")") error=wrong_plus(f_cost)
+                Field ("Cost (" + cur.upperAscii() + ")") error=wrong_plus_in(f_cost, cur)
                     TextInput value<=>f_cost
-                Field "Value left at the end" error=wrong_plus(f_salvage)
+                Field "Value left at the end" error=wrong_plus_in(f_salvage, cur)
                     TextInput value<=>f_salvage
             Row gap=3
                 Field "Depreciation"

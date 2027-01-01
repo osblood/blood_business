@@ -20,7 +20,6 @@ state edit: string = ""
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
-fn leave_json(sid: string, emp: string, kind: string, from: int, to: int, days: double, status: string, notes: string) -> string = "{\"data\":{\"sid\":" + sid + ",\"employee_sid\":" + emp + ",\"kind\":" + kind + ",\"from_date\":" + string(from) + ",\"to_date\":" + string(to) + ",\"days\":" + string(days) + ",\"status\":" + status + ",\"notes\":" + notes + "}}"
 
 let ps = people.?value.orValue([])
 let emps = employees.?value.orValue([]).map(e, {sid=e.?sid.orValue("0000"), name=ps.filter(p, p.?sid.orValue("0000") == e.person_sid).map(p, p.name).join(""), status=string(e.status), entitled=e.?leave_balance.orValue(0.0)})
@@ -28,9 +27,20 @@ let rows = leaves.?value.orValue([]).map(l, {sid=l.?sid.orValue("0000"), emp_sid
 let pending = rows.filter(r, r.status == "requested")
 let balances = emps.filter(e, e.status == "active" && e.entitled > 0.0).map(e, {sid=e.sid, name=e.name, entitled=e.entitled, taken=0.0 + math.sum(rows.filter(r, r.emp_sid == e.sid && r.status == "approved" && r.kind == "vacation").map(r, r.days))})
 
-action decide(s: string, emp: string, kind: string, from: int, to: int, days: double, status: string, notes: string) = rpc(service="blood_business", domain="hr", method="time_off_set", params=leave_json(json.encode(s), json.encode(emp), json.encode(kind), from, to, days, json.encode(status), json.encode(notes)))
+# The request is read again, and only the decision is written: what was changed elsewhere stays. Of another period than the one on the screen it is asked again.
+action decide(l: any, status: string) = rpc(service="blood_business", domain="hr", method="time_off_get", params=json.encode({sid=l.sid}))
     on ok
-        toast success ("Request " + status)
+        if cel.bind(r, json.decode(result), r.from_date == l.from && r.to_date == l.to && r.days == l.days && r.kind == l.kind && r.employee_sid == l.emp_sid)
+            write(row=json.decode(result).merge({status=status}))
+        else
+            toast danger "The request was changed in the meantime: look at it again"
+            reload leaves
+    on err
+        toast danger err.message
+        reload leaves
+action write(row: any) = rpc(service="blood_business", domain="hr", method="time_off_set", params=json.encode({data=row}))
+    on ok
+        toast success ("Request " + row.status)
         reload leaves
     on err: toast danger err.message
 
@@ -74,9 +84,9 @@ BizFrame active="time_off" title="Time off"
                 MenuButton icon="menu" size=sm title=("Actions for " + l.emp)
                     menu
                         MenuItem "Approve" disabled=(l.status == "approved")
-                            on click: decide(s=l.sid, emp=l.emp_sid, kind=l.kind, from=l.from, to=l.to, days=l.days, status="approved", notes=l.notes)
+                            on click: decide(l=l, status="approved")
                         MenuItem "Reject" disabled=(l.status == "rejected")
-                            on click: decide(s=l.sid, emp=l.emp_sid, kind=l.kind, from=l.from, to=l.to, days=l.days, status="rejected", notes=l.notes)
+                            on click: decide(l=l, status="rejected")
                         MenuItem "Edit"
                             on click: set edit = l.sid
                         MenuSeparator

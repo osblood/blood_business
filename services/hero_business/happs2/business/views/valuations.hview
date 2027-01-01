@@ -5,25 +5,12 @@ import "widgets/frame"
 import "widgets/unsaved"
 import "widgets/amounts"
 import "widgets/edit"
+import "widgets/money"
 
 use blood_business.finance
 
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
 # The record in the form: its sid, or "new".
 state edit: string = ""
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query vals = blood_business.finance.valuation_list_full()
     refresh every 30s
@@ -47,7 +34,7 @@ fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 let total_shares = math.sum(holders.?value.orValue([]).map(h, h.shares))
 let rows = vals.?value.orValue([]).map(v, {sid=v.?sid.orValue("0000"), at=int(v.date), day=day_of(int(v.date)), basis=v.basis, cur=v.post_money[0].upperAscii(), pre=double(v.pre_money[1]) / 1000000.0, raised=double(v.raised[1]) / 1000000.0, post=double(v.post_money[1]) / 1000000.0, notes=v.notes, pre_cur=v.pre_money[0].upperAscii(), raised_cur=v.raised[0].upperAscii(), price=(total_shares > 0 ? double(v.post_money[1]) / 1000000.0 / double(total_shares) : 0.0)})
 let latest = rows.filter(r, size(rows.filter(q, q.at > r.at)) == 0)
-let num_ok = f_pre.trim() != "" && wrong_plus(f_pre) == "" && wrong_plus(f_raised) == ""
+let num_ok = f_pre.trim() != "" && wrong_plus_in(f_pre, f_cur) == "" && wrong_plus_in(f_raised, f_cur) == ""
 let cur_code = f_cur.trim().lowerAscii()
 let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
 let pre_n = micro_of(f_pre)
@@ -92,20 +79,20 @@ BizFrame active="valuations" title="Valuations"
     elif vals.?value.hasValue()
         for l in latest key l.sid max 1
             Grid columns=3 gap=3
-                StatCard value=(l.cur + " " + string(int(l.post))) label="Latest post-money"
-                StatCard value=(l.cur + " " + string(int(l.pre))) label="Latest pre-money"
-                StatCard value=(total_shares > 0 ? l.cur + " " + string(l.price) : "-") label="Implied share price"
+                StatCard value=(money_d(l.cur, l.post)) label="Latest post-money"
+                StatCard value=(money_d(l.cur, l.pre)) label="Latest pre-money"
+                StatCard value=(total_shares > 0 ? money_c(l.cur, to_cent(int(math.round(l.price * 1000000.0)))) : "-") label="Implied share price"
         Table rows as v key=v.sid clamp=true
             Col "Date" width="120px" by=v.at
                 Text day_s(v.day)
             Col "Basis" by=v.basis
                 El v.basis tag="b"
             Col "Pre-money" width="170px" by=v.pre align=right
-                Text (v.pre_cur + " " + string(int(v.pre)))
+                Text (money_d(v.pre_cur, v.pre))
             Col "Raised" width="170px" by=v.raised align=right
-                Text (v.raised_cur + " " + string(int(v.raised)))
+                Text (money_d(v.raised_cur, v.raised))
             Col "Post-money" width="170px" by=v.post align=right
-                Text (v.cur + " " + string(int(v.post)))
+                Text (money_d(v.cur, v.post))
             Col "Notes" by=v.notes
                 Text v.notes tone=mut
             Col "" width="160px" sort=false align=right
@@ -128,9 +115,9 @@ BizFrame active="valuations" title="Valuations"
             Field "What set it" error=(tried && f_basis.trim() == "" ? "Say what set it." : "")
                 TextInput value<=>f_basis placeholder="Seed round, internal mark..."
             Row gap=3
-                Field "Pre-money" error=(tried && f_pre.trim() == "" ? "This is needed" : wrong_plus(f_pre))
+                Field "Pre-money" error=(tried && f_pre.trim() == "" ? "This is needed" : wrong_plus_in(f_pre, f_cur))
                     TextInput value<=>f_pre
-                Field "Raised" hint="Empty for a mark" error=wrong_plus(f_raised)
+                Field "Raised" hint="Empty for a mark" error=wrong_plus_in(f_raised, f_cur)
                     TextInput value<=>f_raised
             Text ("Post-money: " + money_c(f_cur, pre_n + raised_n)) tone=mut
             Field "Notes"
@@ -138,7 +125,7 @@ BizFrame active="valuations" title="Valuations"
         slot actions
             Button "Cancel"
                 on click: set editing = false
-            Button "Save" tone=primary disabled=(wrong_plus(f_pre) != "" || wrong_plus(f_raised) != "") busy=save.running
+            Button "Save" tone=primary disabled=(wrong_plus_in(f_pre, f_cur) != "" || wrong_plus_in(f_raised, f_cur) != "") busy=save.running
                 on click
                     set tried = true
                     if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save()

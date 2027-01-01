@@ -2,15 +2,9 @@
 
 import "widgets/kinds"
 import "widgets/amounts"
+import "widgets/money"
 
 fn words_of(s: string) -> string = s == "" ? "" : s.substring(0, 1).upperAscii() + s.substring(1).replace("_sids", "").replace("_sid", "").replace("_", " ")
-fn zeros(n: int, wide: int) -> string = ("0000000" + string(n)).substring(7 + size(string(n)) - wide)
-
-# 1234500000 micro-units as "1234.5" to type in. No fraction of it is lost on the way.
-fn to_units(m: int) -> string = (m < 0 ? "-" : "") + string(math.abs(m) / 1000000) + (m % 1000000 == 0 ? "" : math.abs(m) % 10000 == 0 ? "." + zeros(math.abs(m) % 1000000 / 10000, 2) : "." + zeros(math.abs(m) % 1000000, 6))
-fn by_three(n: int) -> string = n < 1000 ? string(n) : by_three(n / 1000) + "," + zeros(n % 1000, 3)
-# "1,234.50 EUR"
-fn amount_text(c: string, m: int) -> string = (m < 0 ? "-" : "") + by_three(math.abs(m) / 1000000) + "." + zeros(math.abs(m) % 1000000 / 10000, 2) + " " + c.upperAscii()
 
 fn day_text(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn time_text(t: int) -> string = string(timestamp(t)).substring(11, 16)

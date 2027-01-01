@@ -4,24 +4,10 @@ view invoices "Invoices"
 import "widgets/frame"
 import "widgets/unsaved"
 import "widgets/amounts"
+import "widgets/money"
 
 use blood_business.finance
 use blood_business.crm
-
-# Money as people read it: the currency's sign (€, £, $; else its code) and
-# the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
-
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
-fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
-# A whole number with its thousands grouped by commas (up to 999 trillion).
-fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
-fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -60,7 +46,7 @@ let sub = math.sum(l_amt)
 let tax = math.sum(f_lines.map(l, line_tax(line_amt(l.qty, l.price), l.tax)))
 let cc = f_cur.lowerAscii()
 let cur_ok = cc.matches("^[a-z0-9]{1,5}$")
-let valid = f_number != "" && f_company != "" && f_issue != "" && f_due != "" && cur_ok && sub > 0 && f_lines.filter(l, l.desc == "").size() == 0 && f_lines.filter(l, wrong_plus_number(l.qty) != "" || l.price.trim() == "" || wrong_plus(l.price) != "" || wrong_plus_number(l.tax) != "").size() == 0
+let valid = f_number != "" && f_company != "" && f_issue != "" && f_due != "" && cur_ok && sub > 0 && f_lines.filter(l, l.desc == "").size() == 0 && f_lines.filter(l, wrong_plus_number(l.qty) != "" || l.price.trim() == "" || wrong_plus_in(l.price, cc) != "" || wrong_plus_number(l.tax) != "").size() == 0
 
 action create() = call blood_business.finance.invoice_save(invoice={number=f_number, kind=json.decode(json.encode(f_kind), InvoiceKind).orValue("sales"), status="draft", company_sid=f_company, person_sid="", quote_sid="", contract_sid="", cost_center_sid="", issue_date=(f_issue != "" ? int(timestamp(f_issue + "T00:00:00Z")) : 0), due_date=(f_due != "" ? int(timestamp(f_due + "T00:00:00Z")) : 0), lines=f_lines.map(l, {description=l.desc, quantity=number_of(l.qty), unit_price=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), micro_of(l.price)], tax_pct=number_of(l.tax), amount=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), line_amt(l.qty, l.price)]}), subtotal=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub], tax=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), tax], total=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), sub + tax], paid=[(cc.matches("^[a-z0-9]{1,5}$") ? cc : "eur"), 0]})
     on ok
@@ -144,7 +130,7 @@ BizFrame active="invoices" title="Invoices"
                     Field "Quantity" error=wrong_plus_number(l.qty)
                         TextInput value=l.qty label=("Quantity of line " + string(i + 1))
                             on input: set f_lines = f_lines.slice(0, i) + [{desc=l.desc, qty=value, price=l.price, tax=l.tax}] + f_lines.slice(i + 1, size(f_lines))
-                    Field "Unit price" error=wrong_plus(l.price)
+                    Field "Unit price" error=wrong_plus_in(l.price, cc)
                         TextInput value=l.price label=("Unit price of line " + string(i + 1))
                             on input: set f_lines = f_lines.slice(0, i) + [{desc=l.desc, qty=l.qty, price=value, tax=l.tax}] + f_lines.slice(i + 1, size(f_lines))
                     Field "Tax %" error=wrong_plus_number(l.tax)
