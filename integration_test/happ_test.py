@@ -498,6 +498,9 @@ def columns(ui, a, m):
     line = lambda d, micro, text, **more: {"date": day(d), "amount": {"amount": ["eur", abs(micro)], "negative": micro < 0}, "communication": text, **more}
     row = ask("accounting", "bank_statement_get", sid=sid)
     reset = lambda lines=[]: ask("accounting", "bank_statement_set", data={**row, "status": "open", "lines": lines})
+    # The statement of the test before this one is of the same account.
+    for w, other in m.made:
+        if w == "bank_statement" and other != sid: ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=other), "lines": []})
     want = [(day(2), -1250500000, "test_rent"), (day(3), 300000000, "test_sale")]
     now = lambda: [(x["date"], x["amount"]["amount"][1] * (-1 if x["amount"]["negative"] else 1), x["communication"]) for x in stored(k, sid)["lines"]]
     for file in ("sign", "apart", "bare"):
