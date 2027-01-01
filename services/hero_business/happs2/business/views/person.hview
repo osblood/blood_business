@@ -28,7 +28,7 @@ query ints = blood_business.crm.interaction_list_full()
 query notes_q = blood_business.notes.note_list_full()
     refresh every 30s
 
-let name = person.?value.hasValue() ? string(person.?value.?name.orValue("Person")) : "Person"
+let name = person.?fresh.hasValue() ? string(person.?fresh.?name.orValue("Person")) : "Person"
 let cos = companies.?value.orValue([])
 let roles = ["investor", "employee", "advisor", "founder", "contact", "legal", "accountant", "consultant", "board_member"]
 let affil = links.?value.orValue([]).filter(l, l.person_sid == sid).map(l, {sid=l.?sid.orValue("0000"), co_sid=l.company_sid, company=cos.filter(c, c.?sid.orValue("0000") == l.company_sid).map(c, string(c.name)).join(""), role=string(l.role), title=l.title, primary=l.primary})
@@ -36,7 +36,7 @@ let primary_affil = affil.filter(a, a.primary).first().orValue(affil.first().orV
 let main_co = primary_affil.co_sid
 let main_name = primary_affil.company
 let other_affil = affil.filter(a, a.co_sid != main_co)
-let facts = [["Email", person.?value.?email.orValue("")], ["Phone", person.?value.?phone.orValue("")], ["Roles", person.?value.?roles.orValue([]).map(r, string(r)).join(", ")], ["Job title", person.?value.?title.orValue("")], ["Company", main_name], ["Country", person.?value.?country.orValue("")], ["Username", person.?value.?username.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Email", person.?fresh.?email.orValue("")], ["Phone", person.?fresh.?phone.orValue("")], ["Roles", person.?fresh.?roles.orValue([]).map(r, string(r)).join(", ")], ["Job title", person.?fresh.?title.orValue("")], ["Company", main_name], ["Country", person.?fresh.?country.orValue("")], ["Username", person.?fresh.?username.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 let deals = opps.?value.orValue([]).filter(o, sid in o.person_sids).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii()})
 let history = ints.?value.orValue([]).filter(i, sid in i.person_sids).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), dir=string(i.direction), at=i.at})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.person_sids)
@@ -63,13 +63,13 @@ action drop_note(nsid: string) = call blood_business.notes.note_delete(sid=nsid)
 let lists_err = [companies.?error.orValue({message="", code=0}), links.?error.orValue({message="", code=0}), opps.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0}), notes_q.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="person" title=name
-    PageHead name sub=person.?value.?title.orValue("")
-        if person.?value.hasValue()
+    PageHead name sub=person.?fresh.?title.orValue("")
+        if person.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
-        if person.?value.hasValue()
+        if person.?fresh.hasValue()
             Button "All about it" icon="link"
                 on click: go record(kind="person", sid=sid)
         Button "All people" icon="chevron"
@@ -84,12 +84,12 @@ BizFrame active="person" title=name
                 reload opps
                 reload ints
                 reload notes_q
-    if person.loading && !person.?value.hasValue()
+    if person.loading && !person.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No person is open." icon="file" action="All people"
             on action: go people()
-    elif person.?value.hasValue()
+    elif person.?fresh.hasValue()
         Row gap=4 align=start
             Column gap=4 grow=1
                 Card title="Details" padding=4
@@ -98,8 +98,8 @@ BizFrame active="person" title=name
                             KeyValue facts
                         else
                             Text "No details recorded." tone=mut
-                        if person.?value.?about.orValue("") != ""
-                            Text person.?value.?about.orValue("") tone=mut
+                        if person.?fresh.?about.orValue("") != ""
+                            Text person.?fresh.?about.orValue("") tone=mut
                 Row gap=2
                     Button "Put at a company" icon="plus" size=sm
                         on click: set edit_link = "new"

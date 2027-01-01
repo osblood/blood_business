@@ -7,7 +7,7 @@ import "widgets/links"
 
 # Open as long as `sid` is filled; "new" makes one, and `given` is what is known of it.
 component RecordEdit(w: string, sid: string, given: any = {})
-    event saved()
+    event saved(sid: string)
     event close()
     let ks = kind_list()
     let k = ks.filter(x, x.w == w).first().orValue({})
@@ -16,8 +16,7 @@ component RecordEdit(w: string, sid: string, given: any = {})
         when sid != ""
     query rec = rpc(service="blood_business", domain=k.d, method=w + "_get", params=json.encode({sid=sid}))
         when sid != "" && sid != "new"
-    # While another record is read, the one before it is still the answer.
-    let got = [is_new ? given : rec.?value.orValue({})].filter(r, (is_new || r.?sid.orValue("") == sid) && spec.?value.?components.hasValue())
+    let got = [is_new ? given : rec.?fresh.orValue({})].filter(r, (is_new || r != {}) && spec.?value.?components.hasValue())
     Modal ((is_new ? "New " : "Edit ") + k.?one.orValue("").lowerAscii()) open=(sid != "") width=780
         on close: emit close()
         LoadError of=rec method=(w + "_get") retry=true
@@ -28,7 +27,7 @@ component RecordEdit(w: string, sid: string, given: any = {})
             Skeleton rows=6
         for r in got key json.encode(r)
             RecordForm k start=r spec=spec.value ks=ks
-                on saved: emit saved()
+                on saved: emit saved(sid=sid)
                 on cancel: emit close()
             if !is_new
                 Row gap=2 align=center width="fill"
@@ -37,4 +36,19 @@ component RecordEdit(w: string, sid: string, given: any = {})
                     Spacer
                     if k.drop != ""
                         DeleteRecord w sid=sid name=name_of(w, r, ks, [])
-                            on gone: emit saved()
+                            on gone: emit saved(sid="")
+
+# One command of the service over the page that asks for it. `given`: what is known of its request.
+component CommandEdit(title: string, d: string, m: string, open: bool, given: any = {})
+    event done()
+    event close()
+    let ks = kind_list()
+    query spec = rpc(service="blood_business", domain=d, method="rpc.discover")
+        when open
+    Modal title open=open width=640
+        on close: emit close()
+        LoadError of=spec retry=true
+            on retry: reload spec
+        for x in (open ? spec.?value.?methods.orValue([]).filter(y, y.name == m) : []) key json.encode(given)
+            CommandForm x d=d spec=spec.value ks=ks given=given verb=title
+                on done: emit done()

@@ -7,7 +7,7 @@ It has the same schemas, method ids, answers and stored file as the Rust one, an
 make            # shows all it can do
 make check      # what must be good before a push
 make run        # builds it, installs it as blood_business, and starts it under hero_proc
-make ui-run    # the business in a window
+make happ       # its screens, in a window of hnav
 make test-all   # also under hero_proc with many writers, and beside the Rust one
 ```
 
@@ -16,25 +16,25 @@ It needs Blood 0.0.29, and `blood_lib` and `blood_oschema` beside this repo. `ma
 | Folder | What it holds |
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods, `<domain>_rules.blood` what a row must obey |
-| `services/hero_business` | the contract, copied from hero_business: schemas, screens and intents. `make contract` copies it again. Do not edit it here |
-| `ui` | the business in a window, the program `hbiz_ui`: it only calls `hbiz` |
+| `services/hero_business` | the contract, copied from hero_business: schemas and intents. `make contract` copies it again. Do not edit it here |
+| `services/hero_business/happs2/business` | the screens, which `hnav` shows. These are ours |
 | [compatibility_test](compatibility_test/README.md) | the same calls to Rust and to Blood, and the same file |
 | [integration_test](integration_test/README.md) | the server under hero_proc, with many writers and a `kill -9` |
 
 `server/gen/` and `lib/` are not in Git: `make gen` and `make libs` bring them.
 
-## The window
+## The screens
 
-`make ui-run` opens it on the service that runs here. It is made with BloodHeroUI.
+`make happ` opens them on the service that runs here; in the Navigator it is the app Business.
 
-- **Link** on any record finds anything else in the business in a few letters, and links the two, whichever of them holds the link. When there is more than one way it asks which.
-- **Links** shows every way in which a record is linked, and takes a link away or makes something new that is linked from the start. **Map** draws it, and pressing something puts that in the middle.
-- **Work** links a company, a person, a deal, an instrument or a contract with projects of the planner, and shows and adds their tasks.
-- **Every command** has a form for each method of the service. The window reads the contract from the service, so a new method or field is there without a change here.
+- **All records** finds, makes, changes and deletes a record of every kind, with a form made from the contract of the service. A change starts from the whole stored record, so nothing of it is lost.
+- **Links** of a record shows every way in which it is linked, links it with anything else, takes a link away, or makes something new that is linked from the start. **Map** draws it, and pressing something puts that in the middle.
+- **Work** ties a company, a person, a deal, an instrument or a contract with projects of the planner, and shows and adds their tasks. Without a planner only this part says so.
+- **Commands** has a form for each method that is not about keeping records. The forms read the contract from the service, so a new method or field is there without a change here. A new kind of record is a line in `widgets/kinds.hview`.
 
-`BUSINESS_SERVICE` and `PLANNER_SERVICE` name other services than `blood_business` and `hero_planner`; `BUSINESS_POLL` is how often, in seconds, it looks for what others changed (30; 0 is never). Times are in UTC.
+Keys: `Cmd+K` finds in everything, `Cmd+[` goes back, `Cmd+E` and `Cmd+Shift+L` show the form and the links of a record, `Cmd+S` saves. Times are in UTC.
 
-`make ui-test` does the main work in windows off the screen, on test servers that it takes away again: it also puts every record through its form unchanged, and looks on every page in three sizes for text that lies over other text.
+`make happ-test` puts a record of every kind through its form unchanged, and then does by hand what people do: win and lose a deal, take a link away, keep a file, move an event, and write and read iCal.
 
 ## The 13 domains
 

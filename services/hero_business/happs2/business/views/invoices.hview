@@ -39,6 +39,7 @@ state f_issue: string = ""
 state f_due: string = ""
 state f_cur: string = "eur"
 state f_lines: [{desc: string, qty: string, price: string, tax: string}] = [{desc="", qty="1", price="", tax="21"}]
+guard adding && (f_number != "" || f_company != "" || f_lines.exists(l, l.desc != "" || l.price != "")) "The invoice is not saved"
 
 query invoices = blood_business.finance.invoice_list_full()
     refresh every 30s

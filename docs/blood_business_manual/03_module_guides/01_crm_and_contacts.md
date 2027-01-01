@@ -17,20 +17,20 @@ The **Companies** and **People** workspaces (`crm` and `contacts` domains) track
 
 ## Universal Linking & the Relationship Map
 
-One of the defining workflows in `hbiz_ui` is **universal cross-domain linking**:
+Every record can be linked with every other that the contract allows:
 
-1. **Link anything in seconds:** Open any record and click **Link** in the top header. Type a few letters of any other company, person, deal, invoice, contract, note, or file. Blood Business detects whichever record holds the reference field — and if more than one relationship is possible (for example, linking a person to a company as a *Position* vs. *Owner*), it asks which one you want.
-2. **Manage all connections under Links:** Every record page includes a **Links (N)** tab listing all incoming and outgoing relationships. You can unlink records or create a new linked entity (such as a new deal or note) with the relationship pre-filled from the start.
-3. **Explore visually with Map:** Click **Map** in the left sidebar (or from any record) to open the interactive radial graph. Click any surrounding node to re-center the map on that entity and trace how addresses, staff, deals, books, instruments, files, and notes connect across the company.
+1. **Link it:** Open **All about it** on a record, then **Links**, and press **Link with a record**. Choose how the two belong together, and find the other in a few letters. Either of the two may hold the link.
+2. **See and undo:** **Links** lists all links in both directions. **Unlink** takes one away, and **New record for this** makes a deal or a note that is linked from the start.
+3. **Map:** draws the record with what is linked around it. Press something to put that in the middle.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Interactive Relationship Map in hbiz_ui (dark theme) centered on Acme Robotics, visualizing 22 of 28 linked addresses, staff positions, deals, accounting books, capital instruments, shareholders, files, and board notes." -->
+<!-- mdbooklet:image width="100%" align="center" caption="The map of Acme Robotics, with the addresses, positions, deals, books, instruments and notes around it." -->
 ![Interactive Relationship Map](../img/04_relationship_map.png)
 
 ## Interactions, Notes, Files & Support
 
-- **Interactions & Follow-Ups:** Log calls, emails, and meetings with a follow-up timestamp. Overdue follow-ups automatically appear in **Needs attention** on Overview and on the **Calendar** grid until you click **Follow-up done** (`interaction_done`).
+- **Interactions & Follow-Ups:** Log calls, emails, and meetings with a follow-up timestamp. Overdue follow-ups automatically appear in **Needs attention** on Overview and on the **Calendar** until it is done (`interaction_done`).
 - **Notes & Notebooks (`notes` domain):** Keep meeting minutes, board prep notes, and pinned briefings organized into notebooks, tagged, and linked directly to companies or deals.
-- **Files, External Links & Change Requests (`business` and `hub` domains):** Attach files (`attachment_upload`), store external URLs (`external_link`), and route governance approvals via **Requests** (`change_request_file` / `change_request_decide`).
+- **Files, External Links & Change Requests (`business` and `hub` domains):** Attach files (`attachment_upload`), store external URLs (`external_link`), and route governance approvals via **Change requests** (`change_request_file` / `change_request_decide`).
 - **Support Cases (`crm` domain):** Track customer tickets with status, priority, assignee, and linked company/contact.
 
 <!-- mdbooklet:page-break -->

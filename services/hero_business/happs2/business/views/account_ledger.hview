@@ -37,8 +37,8 @@ query account = blood_business.accounting.account_get(sid=sid)
 query partners = blood_business.accounting.partner_list_full()
     refresh every 30s
 
-let book = account.?value.?book_sid.orValue("0000")
-let title = account.?value.hasValue() ? (account.?value.?code.orValue("") + " " + account.?value.?name.orValue("")) : "Account"
+let book = account.?fresh.?book_sid.orValue("0000")
+let title = account.?fresh.hasValue() ? (account.?fresh.?code.orValue("") + " " + account.?fresh.?name.orValue("")) : "Account"
 let plist = partners.?value.orValue([]).filter(p, p.book_sid == book)
 let pids = [""] + plist.map(p, p.?sid.orValue("0000"))
 let plabels = ["Every partner"] + plist.map(p, p.name)
@@ -63,11 +63,11 @@ let opening = mine.map(r, smoney(r.opening)).first().orValue("")
 let closing = mine.map(r, smoney(r.closing)).first().orValue("")
 let debits = mine.map(r, money(r.debit[0], r.debit[1])).first().orValue("")
 let credits = mine.map(r, money(r.credit[0], r.credit[1])).first().orValue("")
-let reconcile = account.?value.?reconcile.orValue(False)
+let reconcile = account.?fresh.?reconcile.orValue(False)
 let rows = lines.?result.orValue([]).map(r, {key=r.entry_sid + r.number + string(r.debit[1]) + string(r.credit[1]) + r.description, date=day(r.date), number=r.number, partner=pname.filter(p, p.sid == r.?partner_sid.orValue("")).map(p, p.name).join(""), description=r.description, debit=(r.debit[1] != 0 ? money(r.debit[0], r.debit[1]) : ""), credit=(r.credit[1] != 0 ? money(r.credit[0], r.credit[1]) : ""), balance=smoney(r.balance), settled=r.?match_sid.hasValue()})
 
 BizFrame active="account_ledger" title=title
-    PageHead title sub=(account.?value.hasValue() ? (string(account.?value.?kind.orValue("asset")) + " account, balances are debit-positive: a credit balance shows as negative") : "")
+    PageHead title sub=(account.?fresh.hasValue() ? (string(account.?fresh.?kind.orValue("asset")) + " account, balances are debit-positive: a credit balance shows as negative") : "")
         Button "All accounts" icon="chevron"
             on click: go chart()
     LoadError of=account method="blood_business.accounting.account_get" retry=true
@@ -82,9 +82,9 @@ BizFrame active="account_ledger" title=title
     if sid == ""
         EmptyState "No account is open." icon="book" action="All accounts"
             on action: go chart()
-    elif account.loading && !account.?value.hasValue()
+    elif account.loading && !account.?fresh.hasValue()
         Skeleton rows=6
-    elif account.?value.hasValue()
+    elif account.?fresh.hasValue()
         Row gap=3 align=end wrap=true
             Field "From (empty = from the start)"
                 DateInput value<=>from

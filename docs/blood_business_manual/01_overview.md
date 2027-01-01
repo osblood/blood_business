@@ -1,6 +1,6 @@
 # Overview & Capabilities
 
-**Blood Business** (`blood_business`) is a complete company operations suite written in the Blood language. It unifies customer relationships, sales pipelines, commerce, invoicing, double-entry accounting, capital governance, human resources, calendar scheduling, notes, and cross-record linking behind a single fast binary (`hbiz`) and native GPU desktop window (`hbiz_ui`), while remaining wire- and schema-compatible with `hero_business`.
+**Blood Business** (`blood_business`) is a complete company operations suite written in the Blood language. It unifies customer relationships, sales pipelines, commerce, invoicing, double-entry accounting, capital governance, human resources, calendar scheduling, notes, and cross-record linking behind a single fast binary (`hbiz`), with its screens in Hero Navigator (`hnav`), while remaining wire- and schema-compatible with `hero_business`.
 
 > **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hbiz` is one of them.
 
@@ -8,20 +8,12 @@
 
 One service replaces a fragmented stack of spreadsheets and standalone SaaS tools. Every company, person, deal, invoice, journal entry, shareholder contract, employee record, and calendar event lives in the same transactional database, so records link freely across departments without manual copying.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Blood Business native desktop application (hbiz_ui, dark theme) showing live KPI cards, sales pipeline distribution, 12-month revenue/cost/result trends, overdue items needing attention, and top linked companies." -->
-![Blood Business Native Overview](img/01_overview_ui.png)
+<!-- mdbooklet:image width="100%" align="center" caption="The overview of Blood Business in Hero Navigator: open deals, unpaid invoices, what needs your attention, and the pipeline by step." -->
+![Blood Business Overview](img/01_overview_ui.png)
 
-## Two Ways to Work
+## Where You Work
 
-Blood Business ships with two first-class user interfaces that speak directly to the same `blood_business` binary RPC service:
-
-| Interface | Binary / Launch Command | Best For | Theme Support |
-|---|---|---|---|
-| **Native Business Window** | `hbiz_ui` (or `make ui-run`) | Daily power use: instant `⌘K` palette, interactive Relationship Map, drag-and-drop Sales Kanban, financial reports, planner integration, and the contract-driven *Every Command* explorer. | One-click **Light / Dark** toggle in the left sidebar |
-| **Hero Navigator Happ** | `hnav --app services/hero_business/happs2/business` | Unified Hero workspace alongside other Hero apps inside Hero Navigator (`hnav`), featuring dedicated screens for Today, Sales, Investments, Money, Accounting, and HR. | Light & dark themes controlled by Navigator |
-
-<!-- mdbooklet:image width="100%" align="center" caption="Blood Business running inside Hero Navigator (hnav, light theme) via the happs2/business app: Today overview with overdue invoice alerts, waiting quotes, and stage-by-stage pipeline bars." -->
-![Blood Business in Hero Navigator](img/02_overview_hnav.png)
+The screens of Blood Business are an app of Hero Navigator: open **Business** there, or only this app with `hnav --app services/hero_business/happs2/business`. It has pages for sales, investments, money, accounting, people and HR, and the calendar. **All records** holds every kind of record, and **Commands** every other method of the service.
 
 <!-- mdbooklet:page-break -->
 
@@ -45,5 +37,5 @@ Blood Business organizes company data into **13 domains** exposing **797 binary 
 
 - **Exact integer money arithmetic:** Every monetary value is stored as a `(currency, micro_units)` pair where `1.00` unit equals `1,000,000` micro-units. Totals never drift from floating-point rounding, and currencies are never silently mixed.
 - **All-or-nothing transactions:** Every write call runs inside a single SQLite write transaction backed by durable Foundry storage (`default/_osis/business/system`). Failed operations leave zero partial state.
-- **Universal linking and navigation:** From any record in `hbiz_ui`, click **Link** to connect it to any other entity across all 13 domains, inspect all incoming and outgoing references under **Links**, or explore the live neighborhood graph in **Map**.
-- **Contract-driven completeness:** `hbiz_ui` reads the full service schema directly from `hbiz` at startup, meaning every single RPC method is immediately available with an auto-generated form under **Every command**.
+- **Universal linking and navigation:** Every record has a page under **All records**: **Links** shows all that it is linked with and links it with anything else, and **Map** draws it.
+- **Contract-driven completeness:** The forms of **All records** and **Commands** are made from the schemas of the running service, so a new field or method has its form at once.

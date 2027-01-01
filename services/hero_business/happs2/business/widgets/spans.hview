@@ -1,0 +1,28 @@
+# The days of a report: spans that people ask for by name.
+
+fn month_first(y: int, m: int) -> string = string(y + (m - 1) / 12) + "-" + (((m - 1) % 12 + 1) < 10 ? "0" : "") + string((m - 1) % 12 + 1) + "-01"
+fn day_before(d: string) -> string = string(timestamp(d + "T00:00:00Z") - duration("24h")).substring(0, 10)
+fn year_of(d: string) -> int = int(d.substring(0, 4))
+fn month_of(d: string) -> int = int(d.substring(5, 7))
+fn span_from(w: string, d: string) -> string = w == "month" ? month_first(year_of(d), month_of(d)) : w == "quarter" ? month_first(year_of(d), month_of(d) - (month_of(d) - 1) % 3) : w == "year" ? string(year_of(d)) + "-01-01" : w == "last" ? string(year_of(d) - 1) + "-01-01" : ""
+fn span_to(w: string, d: string) -> string = w == "month" ? day_before(month_first(year_of(d), month_of(d) + 1)) : w == "quarter" ? day_before(month_first(year_of(d), month_of(d) - (month_of(d) - 1) % 3 + 3)) : w == "last" ? string(year_of(d) - 1) + "-12-31" : string(year_of(d)) + "-12-31"
+
+# The days `from` to `to`, by name or by hand. An empty `from` is the beginning of the books, an empty `to` is today.
+component SpanRow
+    bind from: string = ""
+    bind to: string = ""
+    event pick(from: string, to: string)
+    let words = ["month", "quarter", "year", "last", "all"]
+    let on = from == "" && to == "" ? "all" : words.filter(w, span_from(w, ui.today) == from && span_to(w, ui.today) == to).first().orValue("")
+    Field "Period"
+        Row gap=1.5 wrap=true
+            for w in words key w max 5
+                Chip {month="This month", quarter="This quarter", year="This year", last="Last year", all="Everything"}[w] on=(on == w)
+                    on click
+                        set from = span_from(w, ui.today)
+                        set to = (w == "all" ? "" : span_to(w, ui.today))
+                        emit pick(from=span_from(w, ui.today), to=(w == "all" ? "" : span_to(w, ui.today)))
+    Field "From (empty = from the start)"
+        DateInput value<=>from placeholder="No date"
+    Field "To (empty = today)"
+        DateInput value<=>to placeholder="No date"

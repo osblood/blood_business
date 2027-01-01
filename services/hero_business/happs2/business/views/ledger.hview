@@ -2,6 +2,7 @@
 view ledger "Ledger"
 
 import "widgets/frame"
+import "widgets/spans"
 import "widgets/edit"
 
 use blood_business.accounting
@@ -51,6 +52,7 @@ state e_journal: string = ""
 state e_date: string = ""
 state e_desc: string = ""
 state e_lines: [{account: string, debit: string, credit: string}] = [{account="", debit="", credit=""}, {account="", debit="", credit=""}]
+guard adding && (e_desc != "" || e_lines.exists(l, l.account != "" || l.debit != "" || l.credit != "")) "The journal entry is not saved"
 state r_kind: string = "trial"
 state r_from: string = ""
 state r_to: string = ""
@@ -131,7 +133,11 @@ action sheet() = call blood_business.accounting.report_balance_sheet(req={book_s
     on err: toast danger err.message
 action pnl() = call blood_business.accounting.report_profit_loss(req={book_sid=book, from=r_from_ts, to=r_to_ts})
     on err: toast danger err.message
+action posted() = call blood_business.accounting.report_ledger(req={book_sid=book, from=r_from_ts, to=r_to_ts})
+    on err: toast danger err.message
 
+let acc_names = accounts.?value.orValue([]).filter(a, a.book_sid == book).map(a, {sid=a.?sid.orValue(""), name=a.code + " " + a.name})
+let line_rows = lists.range(size(posted.?result.orValue([]))).map(i, {key=string(i), r=posted.result[i]}).map(x, {key=x.key, at=x.r.date, date=day_s(day(x.r.date)), number=x.r.number, account=acc_names.filter(a, a.sid == x.r.account_sid).map(a, a.name).first().orValue(x.r.account_sid), desc=x.r.description, debit=(x.r.debit[1] == 0 ? "" : money(x.r.debit[0], x.r.debit[1])), credit=(x.r.credit[1] == 0 ? "" : money(x.r.credit[0], x.r.credit[1])), balance=smoney(x.r.balance)})
 let trial_rows = trial.?result.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
 let sheet_rows = sheet.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
 let pnl_rows = pnl.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
@@ -204,16 +210,14 @@ BizFrame active="ledger" title="Ledger"
         else
             Row gap=3 align=end wrap=true
                 Field "Report"
-                    Segmented ["trial", "sheet", "pnl"] labels=["Trial balance", "Balance sheet", "Profit and loss"] value<=>r_kind
-                Field "From (empty = from the start)"
-                    DateInput value<=>r_from
-                Field "To (empty = today)"
-                    DateInput value<=>r_to
+                    Segmented ["trial", "sheet", "pnl", "lines"] labels=["Trial balance", "Balance sheet", "Profit and loss", "Every line"] value<=>r_kind
+                SpanRow from<=>r_from to<=>r_to
                 Button "Run" tone=primary
                     on click
                         if r_kind == "trial": trial()
                         if r_kind == "sheet": sheet()
                         if r_kind == "pnl": pnl()
+                        if r_kind == "lines": posted()
             Text "Balances are debit-positive: a credit balance shows as negative. Totals below are the server's, in natural sign." tone=mut size=12
             if r_kind == "trial"
                 Table trial_rows as r key=r.key page_size=100 clamp=true
@@ -262,6 +266,24 @@ BizFrame active="ledger" title="Ledger"
                         Text r.closing
                     empty
                         EmptyState "Run the report to see revenue and expense." icon="book"
+            if r_kind == "lines"
+                Table line_rows as r key=r.key page_size=100 clamp=true
+                    Col "Date" width="110px" by=r.at
+                        Text r.date
+                    Col "Number" width="140px" by=r.number
+                        Text r.number
+                    Col "Account" by=r.account filter=true
+                        Text r.account
+                    Col "Description" by=r.desc
+                        Text r.desc tone=mut
+                    Col "Debit" width="130px" align=right
+                        Text r.debit
+                    Col "Credit" width="130px" align=right
+                        Text r.credit
+                    Col "Balance" width="140px" align=right
+                        Text r.balance
+                    empty
+                        EmptyState "Run the report to see every posted line, one after the other." icon="book"
     Modal "New journal entry" open=adding width=760
         on close: set adding = False
         Column gap=3

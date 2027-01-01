@@ -29,19 +29,19 @@ query ints = blood_business.crm.interaction_list_full()
 query notes_q = blood_business.notes.note_list_full()
     refresh every 30s
 
-let o = opp.?value.orValue(draft)
-let name = opp.?value.hasValue() ? string(opp.?value.?name.orValue("Opportunity")) : "Opportunity"
-let stage = string(opp.?value.?stage.orValue("lead"))
+let o = opp.?fresh.orValue(draft)
+let name = opp.?fresh.hasValue() ? string(opp.?fresh.?name.orValue("Opportunity")) : "Opportunity"
+let stage = string(opp.?fresh.?stage.orValue("lead"))
 let stages = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing", "won", "lost"]
 let cos = companies.?value.orValue([])
-let co_sid = opp.?value.?company_sid.orValue("")
-let pe_sid = opp.?value.?person_sids.orValue([]).first().orValue("")
+let co_sid = opp.?fresh.?company_sid.orValue("")
+let pe_sid = opp.?fresh.?person_sids.orValue([]).first().orValue("")
 let co_name = cos.filter(c, c.?sid.orValue("0000") == co_sid).map(c, string(c.name)).join("")
 let pe_name = people.?value.orValue([]).filter(p, p.?sid.orValue("0000") == pe_sid).map(p, string(p.name)).join("")
 let amount = double(o.value[1]) / 1000000.0
 let cur = o.value[0].upperAscii()
 let close_text = has(o.expected_close) ? string(timestamp(o.expected_close)).substring(0, 10) : ""
-let facts = [["Customer", co_name], ["Contact", pe_name], ["Kind", string(o.kind)], ["Stage", stage], ["Value", cur + " " + string(int(amount))], ["Chance", string(opp.?value.?probability.orValue(0)) + "%"], ["Expected close", close_text], ["Source", o.source], ["Next step", o.next_step], ["Lost because", o.lost_reason]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Customer", co_name], ["Contact", pe_name], ["Kind", string(o.kind)], ["Stage", stage], ["Value", cur + " " + string(int(amount))], ["Chance", string(opp.?fresh.?probability.orValue(0)) + "%"], ["Expected close", close_text], ["Source", o.source], ["Next step", o.next_step], ["Lost because", o.lost_reason]].filter(f, size(f) > 1 && f[1] != "")
 let history = ints.?value.orValue([]).filter(i, sid in i.deal_sids).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), at=i.at})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.deal_sids)
 
@@ -82,12 +82,12 @@ let lists_err = [companies.?error.orValue({message="", code=0}), people.?error.o
 
 BizFrame active="opportunity" title=name
     PageHead name sub=o.about
-        if opp.?value.hasValue()
+        if opp.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
-        if opp.?value.hasValue()
+        if opp.?fresh.hasValue()
             Button "All about it" icon="link"
                 on click: go record(kind="deal", sid=sid)
         Button "Pipeline" icon="chevron"
@@ -101,12 +101,12 @@ BizFrame active="opportunity" title=name
                 reload people
                 reload ints
                 reload notes_q
-    if opp.loading && !opp.?value.hasValue()
+    if opp.loading && !opp.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No deal is open." icon="file" action="Pipeline"
             on action: go pipeline()
-    elif opp.?value.hasValue()
+    elif opp.?fresh.hasValue()
         Card title="Stage" padding=4
             Column gap=3
                 Row gap=2 wrap=true
@@ -117,9 +117,9 @@ BizFrame active="opportunity" title=name
                                 if s != stage && !(s in ["won", "lost"]): move(to=s)
                 Row gap=3 align=center
                     Text "Chance of winning" tone=mut
-                    NumberInput value=opp.?value.?probability.orValue(0) min=0 max=100 step=5 width="120px"
+                    NumberInput value=opp.?fresh.?probability.orValue(0) min=0 max=100 step=5 width="120px"
                         on change
-                            set draft = opp.?value.orValue(draft)
+                            set draft = opp.?fresh.orValue(draft)
                             set draft.probability = value
                             save_chance()
         Row gap=4 align=start

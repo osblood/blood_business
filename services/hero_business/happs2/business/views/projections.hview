@@ -35,19 +35,9 @@ query products = blood_business.finance.product_list_full()
 
 state scenario: string = "base"
 state cur: string = ""
-state creating: bool = false
-state tried: bool = false
 state del: string = ""
-state f_month: string = ""
-state f_product: string = ""
-state f_scenario: string = "base"
-state f_amount: string = ""
-state f_cur: string = "eur"
-state f_notes: string = ""
 
 let prods = products.?value.orValue([])
-let p_sids = [""] + prods.map(p, p.?sid.orValue("0000"))
-let p_names = ["Whole company"] + prods.map(p, p.name)
 let scoped = projections.?value.orValue([]).filter(r, r.scenario == scenario)
 let actuals = pnl.?value.orValue([]).filter(e, e.kind == "revenue")
 let all_curs = (scoped.map(r, r.amount[0]) + actuals.map(e, e.amount[0])).distinct()
@@ -57,15 +47,6 @@ let total = math.sum(in_cur.map(r, double(r.amount[1]) / 1000000.0))
 let months = (in_cur.filter(r, r.month > 0).map(r, r.month) + actuals.filter(e, e.amount[0] == ccur && e.month > 0).map(e, e.month)).distinct().sort()
 let chart = months.map(m, {month=day_s(string(timestamp(m)).substring(0, 7)), actual=math.sum(actuals.filter(e, e.month == m && e.amount[0] == ccur).map(e, double(e.amount[1]) / 1000000.0)), projected=math.sum(in_cur.filter(r, r.month == m).map(r, double(r.amount[1]) / 1000000.0))})
 let rows = scoped.map(r, {sid=r.?sid.orValue("0000"), at=r.month, month=r.month > 0 ? string(timestamp(r.month)).substring(0, 7) : "no month", product=r.product_sid == "" ? "whole company" : prods.filter(p, p.?sid.orValue("0000") == r.product_sid).map(p, p.name).join(""), amount=double(r.amount[1]) / 1000000.0, cur=r.amount[0].upperAscii(), notes=r.notes})
-let amount_ok = f_amount.trim() != "" && double(f_amount) >= 0.0
-let month_ok = f_month.trim().size() == 10
-
-action create() = call blood_business.finance.revenue_projection_set(data={month=int(timestamp(f_month + "T00:00:00Z")), product_sid=f_product, scenario=(f_scenario == "optimistic" ? "optimistic" : (f_scenario == "pessimistic" ? "pessimistic" : "base")), amount=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), int(math.round(double(f_amount) * 1000000.0))], notes=f_notes.trim()})
-    on ok
-        set creating = false
-        toast success "Projection added"
-        reload projections
-    on err: toast danger err.message
 
 action remove() = call blood_business.finance.revenue_projection_delete(sid=del)
     on ok
@@ -78,15 +59,7 @@ BizFrame active="projections" title="Revenue projections"
     PageHead "Revenue projections" sub="Forward revenue by scenario, against booked actuals."
         Segmented ["base", "optimistic", "pessimistic"] value<=>scenario
         Button "Add projection" tone=primary icon="plus"
-            on click
-                set f_month = ""
-                set f_product = ""
-                set f_scenario = scenario
-                set f_amount = ""
-                set f_cur = ccur
-                set f_notes = ""
-                set tried = false
-                set creating = true
+            on click: set edit = "new"
     LoadError of=projections method="blood_business.finance.revenue_projection_list_full" retry=true
         on retry: reload projections
     if projections.loading && !projections.?value.hasValue()
@@ -120,34 +93,10 @@ BizFrame active="projections" title="Revenue projections"
                             on click: set del = r.sid
                 empty
                     EmptyState "No projections for this scenario: add one."
-    Modal "Add projection" open=creating width=520
-        on close: set creating = false
-        Form gap=3
-            Field "Month (first day)" error=(tried && !month_ok ? "Pick the first day of the month." : "")
-                DateInput value<=>f_month
-            Row gap=3
-                Field "Product"
-                    Select p_sids labels=p_names value<=>f_product placeholder="Whole company"
-                Field "Scenario"
-                    Select ["base", "optimistic", "pessimistic"] value<=>f_scenario
-            Row gap=3
-                Field "Amount" error=(tried && !amount_ok ? "Enter an amount, 0 or more." : "")
-                    TextInput value<=>f_amount placeholder="10000"
-                Field "Currency"
-                    Select ["eur", "usd", "gbp", "chf"] value<=>f_cur
-            Field "Assumptions"
-                TextArea value<=>f_notes rows=3
-        slot actions
-            Button "Cancel"
-                on click: set creating = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if month_ok && amount_ok: create()
     Confirm ("Delete the projection of " + rows.filter(r, r.sid == del).map(r, r.product + ", " + day_s(r.month)).join("") + "?") open=(del != "") effect="The projection is removed for good." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""
-    RecordEdit "revenue_projection" sid=edit
+    RecordEdit "revenue_projection" sid=edit given={scenario=scenario, amount=[ccur, 0]}
         on saved
             set edit = ""
             reload projections

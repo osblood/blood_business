@@ -120,7 +120,7 @@ component OneField(n: string, p: any, type: string, need: bool, all: any, ks: an
     let q = full(p, all)
     let to = about != "" ? about : kind_for(p, n, type, ks)
     let h = how(n, q, all, to)
-    let hint = cel.bind(d, p.?description.orValue(""), h == "moment" || h == "money" || d.contains("?=") || d.contains("\"\"=") || d.startsWith("SmartID") ? "" : d)
+    let hint = cel.bind(d, p.?description.orValue(""), h == "moment" || h == "money" || d.contains("?=") || d.contains(" sids;") || d.contains("\"\"=") || d.startsWith("SmartID") ? "" : d)
     Field (words_of(n) + (need && h != "bool" ? " *" : "")) hint=hint error=(tried && need && h != "bool" && h != "rows" && value == null ? "This is needed" : tried && need && h in ["text", "record"] && value == "" ? "This is needed" : "")
         if h == "bool"
             Switch "" value=(value == true)

@@ -43,31 +43,31 @@ fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 
-let name = deal.?value.hasValue() ? string(deal.?value.?name.orValue("Deal")) : "Deal"
-let co_sid = deal.?value.?company_sid.orValue("")
+let name = deal.?fresh.hasValue() ? string(deal.?fresh.?name.orValue("Deal")) : "Deal"
+let co_sid = deal.?fresh.?company_sid.orValue("")
 let co_name = companies.?value.orValue([]).filter(c, c.?sid.orValue("0000") == co_sid).map(c, string(c.name)).join("")
 let cons = contracts.?value.orValue([]).filter(c, c.deal_sid == sid).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), status=string(c.?state.orValue("draft")), cur=c.amount[0].upperAscii(), value=double(c.amount[1]) / 1000000.0})
 let con_sids = cons.map(c, c.sid)
-let deal_inst_sid = deal.?value.?instrument_sid.orValue("")
+let deal_inst_sid = deal.?fresh.?instrument_sid.orValue("")
 let insts = instruments.?value.orValue([]).filter(i, i.deal_sid == sid || (deal_inst_sid != "" && i.?sid.orValue("0000") == deal_inst_sid)).map(i, {sid=i.?sid.orValue("0000"), name=string(i.name), kind=string(i.kind), cur=(has(i.size) ? i.size[0].upperAscii() : ""), amount=double(i.?size.orValue(["eur", 0])[1]) / 1000000.0})
 let flows = txs.?value.orValue([]).filter(t, t.contract_sid in con_sids).map(t, {sid=t.?sid.orValue("0000"), day=day_of(int(t.date)), at=int(t.date), kind=string(t.kind), dir=string(t.flow), cur=t.amount[0].upperAscii(), signed=(string(t.flow) == "to_issuer" ? 1.0 : -1.0) * double(t.amount[1]) / 1000000.0, desc=t.memo})
 let curs = flows.filter(r, size(flows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
 let net_text = size(curs) == 0 ? "none" : curs.map(c, c + " " + string(int(math.sum(flows.filter(r, r.cur == c).map(r, r.signed))))).join("  ·  ")
-let facts = [["Company", co_name], ["Kind", (deal.?value.hasValue() ? string(deal.?value.?kind.orValue("other")) : "")], ["Stage", (deal.?value.hasValue() ? string(deal.?value.?stage.orValue("lead")) : "")], ["Amount", money_w(deal.?value.?value.orValue(["eur", 0])[0], int(deal.?value.?value.orValue(["eur", 0])[1]))], ["Closed", day_s(day_of(int(deal.?value.?closed_at.orValue(0))))], ["Net cash flow", net_text]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Company", co_name], ["Kind", (deal.?fresh.hasValue() ? string(deal.?fresh.?kind.orValue("other")) : "")], ["Stage", (deal.?fresh.hasValue() ? string(deal.?fresh.?stage.orValue("lead")) : "")], ["Amount", money_w(deal.?fresh.?value.orValue(["eur", 0])[0], int(deal.?fresh.?value.orValue(["eur", 0])[1]))], ["Closed", day_s(day_of(int(deal.?fresh.?closed_at.orValue(0))))], ["Net cash flow", net_text]].filter(f, size(f) > 1 && f[1] != "")
 
 # What went wrong with the lists beside it, when the deal itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0}), instruments.?error.orValue({message="", code=0}), txs.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="deal" title=name
-    PageHead name sub=(!deal.?value.hasValue() ? "" : string(size(cons)) + " contracts · " + string(size(insts)) + " instruments")
-        if deal.?value.hasValue()
+    PageHead name sub=(!deal.?fresh.hasValue() ? "" : string(size(cons)) + " contracts · " + string(size(insts)) + " instruments")
+        if deal.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "All about it" icon="link"
                 on click: go record(kind="deal", sid=sid)
         Button "All deals" icon="chevron"
             on click: go deals()
-        if deal.?value.hasValue()
+        if deal.?fresh.hasValue()
             if co_sid != ""
                 Button "Open company"
                     on click: go company(sid=co_sid)
@@ -80,12 +80,12 @@ BizFrame active="deal" title=name
                 reload contracts
                 reload instruments
                 reload txs
-    if deal.loading && !deal.?value.hasValue()
+    if deal.loading && !deal.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No deal is open." icon="file" action="All deals"
             on action: go deals()
-    elif deal.?value.hasValue()
+    elif deal.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Contracts · " + string(size(cons))) padding=4

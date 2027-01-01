@@ -10,7 +10,8 @@ icon   = "chart"
 group  = "Work"
 
 [needs]
-services = ["blood_business", "hero_planner"]
+# The planner may be missing: then only what is about work says so.
+services = ["blood_business"]
 rpc      = ["blood_business.accounting.*", "blood_business.business.*", "blood_business.capital.*", "blood_business.calendar.*", "blood_business.commerce.*", "blood_business.contacts.*", "blood_business.crm.*", "blood_business.deals.*", "blood_business.finance.*", "blood_business.hr.*", "blood_business.hub.*", "blood_business.notes.*", "blood_business.system.*", "hero_planner.project.*", "hero_planner.board.*", "hero_planner.todo.*"]
 streams  = []
 mutating = true

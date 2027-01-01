@@ -25,6 +25,8 @@ let cos = companies.?value.orValue([])
 let stages = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing", "won", "lost"]
 let labels = ["Lead", "Qualified", "Proposal", "Negotiation", "Due diligence", "Closing", "Won", "Lost"]
 let rows = opps.?value.orValue([]).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii(), prob=o.?probability.orValue(0), next=o.next_step, desc=o.about, source=o.source, co_sid=o.company_sid, company=cos.filter(c, c.?sid.orValue("0000") == o.company_sid).map(c, string(c.name)).join("")})
+fn worth(l: any) -> string = l.map(r, r.cur).distinct().map(c, c + " " + string(int(math.sum(l.filter(r, r.cur == c).map(r, r.value))))).join(" · ")
+let sums = lists.range(size(stages)).map(i, {stage=stages[i], label=labels[i], n=rows.filter(r, r.stage == stages[i]).size(), text=worth(rows.filter(r, r.stage == stages[i]))})
 let picked = rows.filter(r, r.sid == selected)
 let open_rows = rows.filter(r, !(r.stage in ["won", "lost"]))
 let open_curs = open_rows.filter(r, size(open_rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
@@ -69,6 +71,13 @@ BizFrame active="pipeline" title="Pipeline"
                             set closing_to = column
                         else
                             move(s=key, to=column)
+                    head c
+                        for s in sums.filter(s, s.stage == c) key s.stage max 1
+                            Row gap=2 align=center width="fill"
+                                Text s.label weight=medium
+                                Text string(s.n) tone=mut size=12.5
+                            if s.text != ""
+                                Text s.text tone=mut size=12
                     item o
                         OppCard o.name company=o.company value=o.value cur=o.cur prob=o.prob
             for o in picked key o.sid max 1

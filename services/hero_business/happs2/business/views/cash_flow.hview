@@ -2,6 +2,7 @@
 view cash_flow "Cash flow"
 
 import "widgets/frame"
+import "widgets/spans"
 
 use blood_business.accounting
 
@@ -27,6 +28,7 @@ state bookpick: string = ""
 state ran: int = 0
 state from: string = ""
 state to: string = ""
+state months: int = 3
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s
@@ -41,7 +43,7 @@ let to_ts = to != "" ? int(timestamp(to + "T00:00:00Z")) : int(ui.now)
 # Report calls are writes to the checker, so they run as actions. Every figure comes from the server, in the book's currency.
 action flow() = call blood_business.accounting.report_cash_flow(req={book_sid=book, from=from_ts, to=to_ts})
     on err: toast danger err.message
-action runway() = call blood_business.accounting.report_runway(req={book_sid=book, as_of=to_ts, months=3})
+action runway() = call blood_business.accounting.report_runway(req={book_sid=book, as_of=math.least(to_ts, int(ui.now)), months=months})
     on err: toast danger err.message
 action budget() = call blood_business.accounting.report_budget_vs_actual(req={book_sid=book, from=(from != "" ? from_ts : int(ui.now) - 7776000), to=to_ts})
     on err: toast danger err.message
@@ -71,10 +73,10 @@ BizFrame active="cash_flow" title="Cash flow"
                 budget()
     if book != "0000"
         Row gap=3 align=end wrap=true
-            Field "From (empty = from the start)"
-                DateInput value<=>from
-            Field "To (empty = today)"
-                DateInput value<=>to
+            SpanRow from<=>from to<=>to
+                on pick: set ran = 0
+            Field "Months to look back for the runway"
+                NumberInput value<=>months min=1 max=120 width="120px"
             Button "Show" tone=primary
                 on click
                     flow()
@@ -110,7 +112,7 @@ BizFrame active="cash_flow" title="Cash flow"
             Card title="Runway" padding=4
                 Grid columns=4 gap=3
                     StatCard "Cash and bank" value=smoney(runway.?result.?cash.orValue({amount=["eur", 0], negative=False}))
-                    StatCard "Net change, trailing months" value=smoney(runway.?result.?net_change.orValue({amount=["eur", 0], negative=False}))
+                    StatCard ("Net change, " + string(months) + " months") value=smoney(runway.?result.?net_change.orValue({amount=["eur", 0], negative=False}))
                     StatCard "Average monthly net" value=smoney(runway.?result.?avg_monthly_net.orValue({amount=["eur", 0], negative=False}))
                     StatCard "Months of cash left" value=(runway.?result.?runway_months.hasValue() ? "%.1f".format([runway.?result.?runway_months.orValue(0.0)]) : "Not burning cash")
         if budget.?result.hasValue()

@@ -33,6 +33,8 @@ state selected: string = ""
 # The record in the form: its sid, or "new". And the calendar.
 state edit: string = ""
 state edit_cal: string = ""
+# The calendar that an iCal file goes into, while it is asked for.
+state ics_to: string = ""
 state given: any = {}
 state due: bool = true
 # The event to delete, when it is asked.
@@ -63,10 +65,8 @@ let cal_names = cals.map(c, c.name)
 let cal_opts = ["all"] + cal_sids
 let cal_opt_names = ["All calendars"] + cal_names
 let all = events.?value.orValue([]).filter(o, cal_filter == "all" || o.event.calendar_sid == cal_filter)
-let times = all.map(o, {id="event|" + o.event.sid + "|" + string(o.?recurrence_id.orValue(0)), sid=o.event.sid, rid=o.?recurrence_id.orValue(0), title=o.event.title, allday=o.event.is_all_day, from=o.start_time, to=o.end_time, place=o.event.locations.map(l, l.name).join(", "), notes=o.event.?description.orValue(""), status=string(o.event.status), people=o.event.attendees.map(x, [x.?name.orValue(x.?email.orValue(ps.filter(y, y.?sid.orValue("") == x.?person_sid.orValue("")).map(y, string(y.name)).join(""))), string(x.status).replace("_", " ")]), cal_name=cals.filter(c, c.?sid.orValue("") == o.event.calendar_sid).map(c, c.name).join("")})
-# An event of more days stands on each of them.
-let sight = lists.range(days).map(i, int(from_at) + i * 86400)
-let parts = times.filter(t, t.allday || t.to - t.from <= 86400 && string(timestamp(t.from)).substring(0, 10) == string(timestamp(t.to - 1)).substring(0, 10)).map(t, {id=t.id, title=t.title, allday=t.allday, start=string(timestamp(t.from)), end=string(timestamp(t.to))}) + sight.map(d, times.filter(t, !t.allday && string(timestamp(t.from)).substring(0, 10) != string(timestamp(t.to - 1)).substring(0, 10) && t.from < d + 86400 && t.to > d).map(t, {id=t.id, title=t.title, allday=false, start=string(timestamp(math.greatest(t.from, d))), end=string(timestamp(math.least(t.to, d + 86400 - 60)))})).flatten()
+let times = all.map(o, {id="event|" + o.event.sid + "|" + string(o.?recurrence_id.orValue(0)), sid=o.event.sid, event=o.event, series=o.event.?rrule.orValue("") != "", parent=o.event.?recurrence_parent_sid.orValue(""), rid=o.?recurrence_id.orValue(0), title=o.event.title, allday=o.event.is_all_day, from=o.start_time, to=o.end_time, place=o.event.locations.map(l, l.name).join(", "), notes=o.event.?description.orValue(""), status=string(o.event.status), people=o.event.attendees.map(x, [x.?name.orValue(x.?email.orValue(ps.filter(y, y.?sid.orValue("") == x.?person_sid.orValue("")).map(y, string(y.name)).join(""))), string(x.status).replace("_", " ")]), cal_name=cals.filter(c, c.?sid.orValue("") == o.event.calendar_sid).map(c, c.name).join("")})
+let parts = times.map(t, {id=t.id, title=t.title, allday=t.allday, start=string(timestamp(t.from)), end=string(timestamp(t.to))})
 let due_rows = !due ? [] : lists.range(size(dues())).map(i, dated.?value.orValue([])[?i].orValue([]).filter(r, r[?dues()[i].at].orValue(0) >= int(from_at) && r[?dues()[i].at].orValue(0) < int(from_at) + days * 86400 && is_due(dues()[i].w, r)).map(r, {id=dues()[i].w + "|" + r.sid, title=due_name(dues()[i].w, r), allday=true, start=string(timestamp(r[dues()[i].at])), end=string(timestamp(r[dues()[i].at]))})).flatten()
 let shown = parts + due_rows
 let picked = times.filter(t, t.id == selected)
@@ -76,15 +76,36 @@ action open_new(d: string, hour: int) = local
         set given = {calendar_sid=(cal_filter == "all" ? cal_sids.first().orValue("") : cal_filter), start_time=int(timestamp(d + "T00:00:00Z")) + hour * 3600, end_time=int(timestamp(d + "T00:00:00Z")) + hour * 3600 + 3600, status="published", priority="normal", transparency="busy"}
         set edit = "new"
 
-# One time of an event that repeats.
-action skip(s: string, rid: int) = rpc(service="blood_business", domain="calendar", method="event_skip_occurrence", params=json.encode({req={event_sid=s, recurrence_id=rid}}))
+# Leaves out one time of an event that repeats. A time that was changed has a row of its own, which goes too.
+action skip(t: any) = rpc(service="blood_business", domain="calendar", method="event_skip_occurrence", params=json.encode({req={event_sid=(t.series ? t.sid : t.parent), recurrence_id=t.rid}}))
     confirm {title="Leave out this one time?", effect="The other times of the event stay.", verb="Leave it out"}
     on ok
         set selected = ""
         toast success "Left out"
-        reload events
+        if t.series: reload events
+        if !t.series: drop_row(s=t.sid)
+    on err: toast danger err.message
+action drop_row(s: string) = rpc(service="blood_business", domain="calendar", method="event_delete", params=json.encode({sid=s}))
+    on ok: reload events
     on err: toast danger err.message
 
+# Another time for an event. Of one that repeats only this time changes: it gets a row of its own, tied to the series.
+fn retimed(t: any, from: int, to: int) -> any = (t.series ? t.event.keys().filter(k, !(k in ["sid", "created_at", "updated_at", "rrule"])).transformMapEntry(i, k, {(k): t.event[k]}).merge({exdates=[], recurrence_parent_sid=t.sid, recurrence_id=t.rid}) : t.event).merge({start_time=from, end_time=to})
+action put(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method="event_set", params=json.encode({data=retimed(t, from, to)}))
+    on ok
+        set selected = ""
+        toast success (t.series ? "Only this time is changed" : "Changed")
+        reload events
+    on err
+        toast danger err.message
+        reload events
+
+action read_ics(c: string, text: string) = rpc(service="blood_business", domain="calendar", method="calendar_import_ics", params=json.encode({req={calendar_sid=c, ics=text}}))
+    on ok
+        set ics_to = ""
+        toast success ("Read: " + json.decode(result).keys().map(k, string(json.decode(result)[k]) + " " + k.replace("_", " ")).join(", "))
+        reload events
+    on err: toast danger err.message
 action ics(c: string, n: string) = rpc(service="blood_business", domain="calendar", method="calendar_get_ics", params=json.encode({calendar_sid=c}))
     on ok: save {name=n + ".ics", text=json.decode(result)}
     on err: toast danger err.message
@@ -108,8 +129,9 @@ BizFrame active="calendar" title="Calendar"
                         on click: set edit_cal = c.?sid.orValue("")
                     MenuItem ("Save " + c.name + " as iCal") icon="download"
                         on click: ics(c=c.?sid.orValue(""), n=c.name)
-                MenuItem "Read an iCal text" icon="upload"
-                    on click: go commands(domain="calendar", picked="calendar_import_ics")
+                if size(cals) > 0
+                    MenuItem "Read an iCal file…" icon="upload"
+                        on click: set ics_to = (cal_filter == "all" ? cal_sids.first().orValue("") : cal_filter)
         Button "New event" tone=primary icon="plus" disabled=(cals.size() == 0)
             on click: open_new(d=today, hour=9)
     LoadError of=events retry=true
@@ -139,6 +161,12 @@ BizFrame active="calendar" title="Calendar"
                         if id.startsWith("event|"): set selected = id
                         if !id.startsWith("event|"): go record(kind=id.split("|")[0], sid=id.split("|")[1])
                     on slot: open_new(d=day, hour=hour)
+                    on move
+                        if id.startsWith("event|"): put(t=times.filter(t, t.id == id).first().orValue({}), from=int(timestamp(start)), to=int(timestamp(end)))
+                        if !id.startsWith("event|"): toast info "This day is that of a record: open it to change the day."
+                    on resize
+                        if id.startsWith("event|"): put(t=times.filter(t, t.id == id).first().orValue({}), from=int(timestamp(start)), to=int(timestamp(end)))
+                        if !id.startsWith("event|"): toast info "This day is that of a record: open it to change the day."
                     menu ev
                         if string(ev.id).startsWith("event|")
                             MenuItem "Edit" icon="edit"
@@ -163,11 +191,11 @@ BizFrame active="calendar" title="Calendar"
                         if size(p.people) > 0
                             KeyValue p.people
                         Row gap=2 wrap=true
-                            Button (p.rid > 0 ? "Edit all times" : "Edit") size=sm
+                            Button (p.series ? "Edit all times" : "Edit") size=sm
                                 on click: set edit = p.sid
                             if p.rid > 0
                                 Button "Leave out this time" size=sm
-                                    on click: skip(s=p.sid, rid=p.rid)
+                                    on click: skip(t=p)
                             Button "All about it" size=sm
                                 on click: go record(kind="event", sid=p.sid)
     RecordEdit "event" sid=edit given=given
@@ -180,6 +208,13 @@ BizFrame active="calendar" title="Calendar"
             set edit_cal = ""
             reload calendars
         on close: set edit_cal = ""
+    Modal "Read an iCal file" open=(ics_to != "") width=460
+        on close: set ics_to = ""
+        Column gap=3
+            Field "Into the calendar"
+                Select cal_sids labels=cal_names value<=>ics_to width="100%"
+            Upload text="Choose the file" accept=".ics" hint="What was read before from the same file is changed, not added again."
+                on file: read_ics(c=ics_to, text=file.text)
     Confirm ("Delete " + times.filter(t, t.sid == del).map(t, t.title).first().orValue("the event") + "?") open=(del != "") effect="The event is removed for good, with all its times." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""

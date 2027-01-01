@@ -51,26 +51,6 @@ query contracts = blood_business.capital.contract_list_full()
     refresh every 30s
 
 state pay_open: bool = false
-state p_cur: string = "eur"
-state p_salary: int = 0
-state p_period: string = "yearly"
-state p_fte: int = 100
-state p_from: string = ""
-state p_reason: string = ""
-state p_error: string = ""
-state p_tried: bool = false
-
-state g_open: bool = false
-state g_kind: string = "options"
-state g_qty: int = 0
-state g_strike: int = 0
-state g_date: string = ""
-state g_cliff: int = 12
-state g_years: int = 4
-state g_freq: string = "monthly"
-state g_ex: int = 0
-state g_notes: string = ""
-state g_error: string = ""
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -79,45 +59,28 @@ fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 fn per(p: string) -> string = p == "monthly" ? "month" : "year"
 
 let ps = people.?value.orValue([])
-let pname = (emp.?value.?person_sid.hasValue() ? ps.filter(p, p.?sid.orValue("0000") == emp.?value.?person_sid.orValue("")).map(p, p.name).join("") : "")
+let pname = (emp.?fresh.?person_sid.hasValue() ? ps.filter(p, p.?sid.orValue("0000") == emp.?fresh.?person_sid.orValue("")).map(p, p.name).join("") : "")
 let name = pname != "" ? pname : "Employee"
-let cur = emp.?value.?salary.orValue(["eur", 0])[0]
-let micro = emp.?value.?salary.orValue(["eur", 0])[1]
+let cur = emp.?fresh.?salary.orValue(["eur", 0])[0]
+let micro = emp.?fresh.?salary.orValue(["eur", 0])[1]
 let amount = double(micro) / 1000000.0
-let period = string(emp.?value.?salary_period.orValue("yearly"))
-let fte = emp.?value.?fte.orValue(1.0)
+let period = string(emp.?fresh.?salary_period.orValue("yearly"))
+let fte = emp.?fresh.?fte.orValue(1.0)
 let yearly = (period == "monthly" ? 12.0 : 1.0) * amount * fte
-let dept_id = emp.?value.?department_sid.orValue("")
+let dept_id = emp.?fresh.?department_sid.orValue("")
 let dept = depts.?value.orValue([]).filter(d, d.?sid.orValue("0000") == dept_id).map(d, d.name).join("")
-let cc = ccs.?value.orValue([]).filter(c, c.?sid.orValue("0000") == emp.?value.?cost_center_sid.orValue("")).map(c, c.name).join("")
-let office = offices.?value.orValue([]).filter(o, o.?sid.orValue("0000") == emp.?value.?office_sid.orValue("")).map(o, o.name).join("")
+let cc = ccs.?value.orValue([]).filter(c, c.?sid.orValue("0000") == emp.?fresh.?cost_center_sid.orValue("")).map(c, c.name).join("")
+let office = offices.?value.orValue([]).filter(o, o.?sid.orValue("0000") == emp.?fresh.?office_sid.orValue("")).map(o, o.name).join("")
 let mine = leaves.?value.orValue([]).filter(l, l.employee_sid == sid).map(l, {sid=l.?sid.orValue("0000"), kind=string(l.kind), from=l.from_date, to=l.to_date, days=l.days, status=string(l.status), notes=l.notes})
 let vac = mine.filter(l, l.status == "approved" && l.kind == "vacation").map(l, l.days)
 let taken = size(vac) == 0 ? 0.0 : math.sum(vac)
-let entitlement = emp.?value.?leave_balance.orValue(0.0)
+let entitlement = emp.?fresh.?leave_balance.orValue(0.0)
 let history = changes.?value.orValue([]).filter(c, c.employee_sid == sid).map(c, {sid=c.?sid.orValue("0000"), day=c.effective_date, cur=c.salary[0].upperAscii(), amount=int(double(c.salary[1]) / 1000000.0), period=string(c.salary_period), fte=c.fte, reason=c.reason, by=c.decided_by}).sortBy(c, -c.day)
 let eq = grants.?value.orValue([]).filter(g, g.employee_sid == sid).map(g, {sid=g.?sid.orValue("0000"), kind=string(g.kind), qty=g.quantity, strike=money_c(g.strike[0], int(g.strike[1])), day=g.granted_date, vest=string(g.vest_years) + " y, " + string(g.cliff_months) + " m cliff, " + string(g.?vest_frequency.orValue("monthly")), ex=g.?exercised.orValue(0)})
-let owned = contracts.?value.orValue([]).filter(c, c.holder_person_sid == emp.?value.?person_sid.orValue("none")).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), kind=c.contract_type, status=string(c.?state.orValue("draft")), value=money_w(c.amount[0], int(c.amount[1]))})
+let owned = contracts.?value.orValue([]).filter(c, c.holder_person_sid == emp.?fresh.?person_sid.orValue("none")).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), kind=c.contract_type, status=string(c.?state.orValue("draft")), value=money_w(c.amount[0], int(c.amount[1]))})
 let ps_names = ps.map(p, {sid=p.?sid.orValue("0000"), name=p.name})
 let team = employees.?value.orValue([]).filter(t, dept_id != "" && t.department_sid == dept_id && t.?sid.orValue("0000") != sid && string(t.status) == "active").map(t, {sid=t.?sid.orValue("0000"), name=ps_names.filter(p, p.sid == t.person_sid).map(p, p.name).join(""), position=t.position})
-let facts = [["Person", pname], ["Employee no.", emp.?value.?employee_no.orValue("")], ["Position", emp.?value.?position.orValue("")], ["Department", dept], ["Cost center", cc], ["Office", office], ["Type", string(emp.?value.?employment_type.orValue("fulltime"))], ["Status", string(emp.?value.?status.orValue("active"))], ["Started", day_s(day_of(emp.?value.?start_date.orValue(0)))], ["Ended", day_s(day_of(emp.?value.?end_date.orValue(0)))], ["Pay", money_u(cur, double(amount)) + " / " + per(period)], ["FTE", string(fte)], ["Yearly cost", money_u(cur, double(yearly))], ["Vacation", entitlement > 0.0 ? string(taken) + " of " + string(entitlement) + " days taken" : ""], ["HR notes", emp.?value.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
-let pay_error = p_reason.trim() == "" ? "Say why the pay changes" : p_from == "" ? "Pick the day it applies from" : ""
-let g_error_now = g_qty <= 0 ? "Units granted must be above 0" : g_date == "" ? "Pick the grant date" : ""
-
-action record_pay = call blood_business.hr.compensation_record(req={employee_sid=sid, effective_date=at(p_from), salary=[(p_cur == "usd" ? "usd" : p_cur == "gbp" ? "gbp" : p_cur == "chf" ? "chf" : "eur"), p_salary * 1000000], salary_period=json.decode(json.encode(p_period), SalaryPeriod).orValue("yearly"), fte=double(p_fte) / 100.0, reason=p_reason.trim(), change_request_sid=""})
-    on ok
-        set pay_open = false
-        toast success "Pay change recorded"
-        reload emp
-        reload changes
-    on err: set p_error = err.message
-
-action add_grant = call blood_business.hr.share_grant_set(data={employee_sid=sid, kind=json.decode(json.encode(g_kind), GrantKind).orValue("options"), quantity=g_qty, strike=[cur, g_strike * 1000000], granted_date=at(g_date), vest_years=g_years, cliff_months=g_cliff, vest_frequency=json.decode(json.encode(g_freq), VestFrequency).orValue("monthly"), exercised=g_ex, notes=g_notes})
-    on ok
-        set g_open = false
-        toast success "Grant added"
-        reload grants
-    on err: set g_error = err.message
+let facts = [["Person", pname], ["Employee no.", emp.?fresh.?employee_no.orValue("")], ["Position", emp.?fresh.?position.orValue("")], ["Department", dept], ["Cost center", cc], ["Office", office], ["Type", string(emp.?fresh.?employment_type.orValue("fulltime"))], ["Status", string(emp.?fresh.?status.orValue("active"))], ["Started", day_s(day_of(emp.?fresh.?start_date.orValue(0)))], ["Ended", day_s(day_of(emp.?fresh.?end_date.orValue(0)))], ["Pay", money_u(cur, double(amount)) + " / " + per(period)], ["FTE", string(fte)], ["Yearly cost", money_u(cur, double(yearly))], ["Vacation", entitlement > 0.0 ? string(taken) + " of " + string(entitlement) + " days taken" : ""], ["HR notes", emp.?fresh.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 
 action drop_grant(s: string, label: string) = call blood_business.hr.share_grant_delete(sid=s)
     confirm {title=("Delete the grant " + label + "?"), effect="The grant and its vesting schedule are removed. This cannot be undone.", object=[["Grant", label]], verb="Delete"}
@@ -130,20 +93,11 @@ action drop_grant(s: string, label: string) = call blood_business.hr.share_grant
 let lists_err = [employees.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), depts.?error.orValue({message="", code=0}), ccs.?error.orValue({message="", code=0}), offices.?error.orValue({message="", code=0}), leaves.?error.orValue({message="", code=0}), changes.?error.orValue({message="", code=0}), grants.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="employee" title=name
-    PageHead name sub=emp.?value.?position.orValue("")
-        if emp.?value.hasValue()
+    PageHead name sub=emp.?fresh.?position.orValue("")
+        if emp.?fresh.hasValue()
             Button "Record pay change" icon="plus"
-                on click
-                    set p_cur = cur
-                    set p_salary = int(amount)
-                    set p_period = period
-                    set p_fte = int(fte * 100.0)
-                    set p_from = ui.today
-                    set p_reason = ""
-                    set p_error = ""
-                    set p_tried = false
-                    set pay_open = true
-        if emp.?value.hasValue()
+                on click: set pay_open = true
+        if emp.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "All about it" icon="link"
@@ -164,12 +118,12 @@ BizFrame active="employee" title=name
                 reload changes
                 reload grants
                 reload contracts
-    if emp.loading && !emp.?value.hasValue()
+    if emp.loading && !emp.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No employee is open." icon="file" action="All employees"
             on action: go employees()
-    elif emp.?value.hasValue()
+    elif emp.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Time off · " + string(size(mine))) padding=4
@@ -206,18 +160,7 @@ BizFrame active="employee" title=name
             Row gap=2
                 Spacer
                 Button "Add grant" size=sm icon="plus"
-                    on click
-                        set g_kind = "options"
-                        set g_qty = 0
-                        set g_strike = 0
-                        set g_date = ""
-                        set g_cliff = 12
-                        set g_years = 4
-                        set g_freq = "monthly"
-                        set g_ex = 0
-                        set g_notes = ""
-                        set g_error = ""
-                        set g_open = true
+                    on click: set edit_grant = "new"
             Table eq as g key=g.sid search=false clamp=true
                 Col "Kind" width="100px" by=g.kind
                     Pill g.kind
@@ -262,74 +205,19 @@ BizFrame active="employee" title=name
                     Text t.position tone=mut
                 empty
                     EmptyState "No colleagues." icon="people"
-    Modal "Record a pay change" open=pay_open width=560
-        on close: set pay_open = false
-        Form gap=3
-            Text "Updates the employee and keeps the old pay in the history." tone=mut
-            Row gap=3
-                Field "Currency"
-                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>p_cur
-                Field "Gross salary (whole units)"
-                    NumberInput value<=>p_salary min=0 max=1000000000 step=500
-                Field "Per"
-                    Select ["monthly", "yearly"] labels=["Month", "Year"] value<=>p_period
-            Row gap=3
-                Field "FTE (%)"
-                    NumberInput value<=>p_fte min=0 max=100 step=10
-                Field "Applies from"
-                    DateInput value<=>p_from
-            Field "Why" error=(p_tried ? pay_error : "")
-                TextInput value<=>p_reason label="Why" placeholder="Yearly review"
-            if p_error != ""
-                LoadError text=p_error title="Could not record the pay change" method="blood_business.hr.compensation_record"
-        slot actions
-            Button "Cancel"
-                on click: set pay_open = false
-            Button "Record" tone=primary disabled=record_pay.running
-                on click
-                    set p_tried = true
-                    set p_error = ""
-                    if pay_error == "": record_pay()
-    Modal "New equity grant" open=g_open width=600
-        on close: set g_open = false
-        Form gap=3
-            Row gap=3
-                Field "Kind"
-                    Select ["options", "shares", "rsu"] labels=["Options", "Shares", "RSUs"] value<=>g_kind
-                Field "Units granted"
-                    NumberInput value<=>g_qty min=0 max=1000000000 step=100
-                Field ("Strike per unit (" + cur.upperAscii() + ")")
-                    NumberInput value<=>g_strike min=0 max=1000000
-            Row gap=3
-                Field "Granted on"
-                    DateInput value<=>g_date
-                Field "Cliff (months)"
-                    NumberInput value<=>g_cliff min=0 max=120
-                Field "Vests over (years)"
-                    NumberInput value<=>g_years min=0 max=20
-            Row gap=3
-                Field "Vests"
-                    Select ["monthly", "quarterly", "yearly"] labels=["Monthly", "Quarterly", "Yearly"] value<=>g_freq
-                Field "Already exercised"
-                    NumberInput value<=>g_ex min=0 max=1000000000 step=100
-            Field "Plan or board approval"
-                TextInput value<=>g_notes label="Plan or board approval"
-            if g_error != ""
-                LoadError text=g_error title="Could not add the grant" method="blood_business.hr.share_grant_set"
-        slot actions
-            Button "Cancel"
-                on click: set g_open = false
-            Button "Add grant" tone=primary disabled=add_grant.running
-                on click
-                    set g_error = g_error_now
-                    if g_error_now == "": add_grant()
     RecordEdit "employee" sid=edit
         on saved
             set edit = ""
             reload emp
         on close: set edit = ""
-    RecordEdit "share_grant" sid=edit_grant
+    RecordEdit "share_grant" sid=edit_grant given={employee_sid=sid, kind="options", strike=[cur, 0], granted_date=int(timestamp(ui.today + "T00:00:00Z")), vest_years=4, cliff_months=12, vest_frequency="monthly"}
         on saved
             set edit_grant = ""
             reload grants
         on close: set edit_grant = ""
+    CommandEdit "Record a pay change" d="hr" m="compensation_record" open=pay_open given=json.decode(json.encode(emp.?fresh.orValue({}))).merge({employee_sid=sid, effective_date=int(timestamp(ui.today + "T00:00:00Z"))})
+        on done
+            set pay_open = false
+            reload emp
+            reload changes
+        on close: set pay_open = false

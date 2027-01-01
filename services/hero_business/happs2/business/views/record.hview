@@ -30,7 +30,7 @@ query rec = rpc(service="blood_business", domain=k.d, method=w + "_get", params=
     when sid != ""
 let spec = specs.?value.orValue([])[?0].orValue({})
 let all = spec.?components.?schemas.orValue({})
-let r = rec.?value.?sid.orValue("") == sid && sid != "" ? rec.value : {}
+let r = rec.?fresh.orValue({})
 
 let need = named_by(w, ks)
 query lists = each need.slice(1) -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
@@ -44,6 +44,14 @@ let commands = sid == "" ? [] : lists.range(size(doms)).map(i, {d=doms[i], s=spe
 let now_doing = commands.filter(c, c.m.name == doing)
 let maker = spec.?methods.orValue([]).filter(m, m.name == k.make)
 let service_kept = r == {} ? [] : kept().filter(n, n in all[?k.t].?properties.orValue({}) && !is_open(r[?n])).map(n, [words_of(n), n in ["created_at", "updated_at"] ? value_text(int(r[n]), n, {format="otime"}, all, "", ks, known) : value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
+
+# The fields are the form. Saving has mod+s.
+command fields "Change it" keys="mod+e"
+    set tab = "fields"
+command links "Links" keys="mod+shift+l"
+    set tab = "links"
+command again "Read it again" keys="mod+shift+r"
+    reload rec
 
 BizFrame active="records" title=name
     PageHead name sub=(k.one + (r.?status.hasValue() ? " · " + string(r.status).replace("_", " ") : r.?state.hasValue() ? " · " + string(r.state).replace("_", " ") : ""))

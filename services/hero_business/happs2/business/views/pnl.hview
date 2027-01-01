@@ -5,6 +5,7 @@ view pnl "Profit & loss"
 
 import "widgets/frame"
 import "widgets/edit"
+import "widgets/spans"
 
 use blood_business.finance
 use blood_business.accounting
@@ -38,26 +39,20 @@ query products = blood_business.finance.product_list_full()
 state book_sid: string = ""
 state src: string = ""
 state loaded_for: string = ""
+state from: string = ""
+state to: string = ""
 state mdata: [MonthRow] = []
 state mbusy: bool = false
 state merr: string = ""
 state cur: string = ""
-state creating: bool = false
-state tried: bool = false
 state del: string = ""
-state f_month: string = ""
-state f_kind: string = "revenue"
-state f_category: string = ""
-state f_amount: string = ""
-state f_cur: string = "eur"
-state f_product: string = ""
-state f_desc: string = ""
 
 let bl = books.?value.orValue([])
 let view_src = src != "" ? src : (bl.size() > 0 ? "ledger" : "hand")
 let bsids = bl.map(b, b.?sid.orValue("0000"))
 let bsid = bl.size() == 0 ? "0000" : (book_sid != "" ? book_sid : bsids.first().orValue("0000"))
 let bcur = bl.filter(b, b.?sid.orValue("0000") == bsid).map(b, b.currency.upperAscii()).join("")
+let wanted = bsid + from + "/" + to
 let mrows = mdata.map(m, {month=m.month, rev=(m.revenue.negative ? -1.0 : 1.0) * double(m.revenue.amount[1]) / 1000000.0, exp=(m.expense.negative ? -1.0 : 1.0) * double(m.expense.amount[1]) / 1000000.0, net=(m.net_result.negative ? -1.0 : 1.0) * double(m.net_result.amount[1]) / 1000000.0, cash=(m.cash_change.negative ? -1.0 : 1.0) * double(m.cash_change.amount[1]) / 1000000.0, close=(m.closing_cash.negative ? -1.0 : 1.0) * double(m.closing_cash.amount[1]) / 1000000.0})
 let m_rev = math.sum(mrows.map(m, m.rev))
 let m_exp = math.sum(mrows.map(m, m.exp))
@@ -74,14 +69,10 @@ let cat_keys = mine.map(e, string(e.kind) + "|" + e.category).distinct()
 let cats = cat_keys.map(k, {k=k, kind=k.split("|").first().orValue(""), category=k.split("|").last().orValue(""), total=math.sum(mine.filter(e, string(e.kind) + "|" + e.category == k).map(e, double(e.amount[1]) / 1000000.0))})
 let lines = mine.map(e, {sid=e.?sid.orValue("0000"), month=e.month > 0 ? string(timestamp(e.month)).substring(0, 7) : "no month", at=e.month, kind=string(e.kind), category=e.category, memo=e.description, amount=double(e.amount[1]) / 1000000.0, cur=e.amount[0].upperAscii(), product=products.?value.orValue([]).filter(p, p.?sid.orValue("0000") == e.product_sid).map(p, p.name).join("")})
 let prods = products.?value.orValue([])
-let p_sids = [""] + prods.map(p, p.?sid.orValue("0000"))
-let p_names = ["None"] + prods.map(p, p.name)
-let amount_ok = f_amount.trim() != "" && double(f_amount) >= 0.0
-let month_ok = f_month.trim().size() == 10
 
-action load_months() = call blood_business.accounting.report_monthly(req={book_sid=bsid, to=int(ui.now)})
+action load_months() = rpc(service="blood_business", domain="accounting", method="report_monthly", params=json.encode({req={book_sid=bsid, to=(to == "" ? int(ui.now) : int(timestamp(to + "T00:00:00Z")) + 86399)}.merge(from == "" ? {} : {from=int(timestamp(from + "T00:00:00Z"))})}))
     on ok
-        set mdata = result
+        set mdata = json.decode(result)
         set mbusy = false
         set merr = ""
     on err
@@ -90,19 +81,12 @@ action load_months() = call blood_business.accounting.report_monthly(req={book_s
 
 action kick() = local
     do
-        set loaded_for = bsid
+        set loaded_for = wanted
         set mbusy = true
         load_months()
 
 every 1s
-    if view_src == "ledger" && bl.size() > 0 && loaded_for != bsid: kick()
-
-action create() = call blood_business.finance.pnl_entry_set(data={month=int(timestamp(f_month + "T00:00:00Z")), kind=(f_kind == "cost" ? "cost" : "revenue"), category=f_category.trim(), amount=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), int(math.round(double(f_amount) * 1000000.0))], cost_center_sid="", product_sid=f_product, company_sid="", description=f_desc.trim()})
-    on ok
-        set creating = false
-        toast success "Figures booked"
-        reload entries
-    on err: toast danger err.message
+    if view_src == "ledger" && bl.size() > 0 && loaded_for != wanted: kick()
 
 action remove() = call blood_business.finance.pnl_entry_delete(sid=del)
     on ok
@@ -121,6 +105,8 @@ BizFrame active="pnl" title="Profit & loss"
         PageHead "Profit & loss" sub="Read from the posted entries of the book; closing entries left out."
             Select bsids labels=bl.map(b, b.name) value=bsid
                 on change: set book_sid = value
+        Row gap=3 align=end wrap=true
+            SpanRow from<=>from to<=>to
         if merr != ""
             LoadError text=merr title="Could not read the ledger" method="blood_business.accounting.report_monthly"
         if merr == ""
@@ -149,16 +135,7 @@ BizFrame active="pnl" title="Profit & loss"
     else
         PageHead "Profit & loss" sub="Figures typed in by hand, kept in the finance domain; they are not read from the ledger."
             Button "Add figures" tone=primary icon="plus"
-                on click
-                    set f_month = ""
-                    set f_kind = "revenue"
-                    set f_category = ""
-                    set f_amount = ""
-                    set f_cur = ccur
-                    set f_product = ""
-                    set f_desc = ""
-                    set tried = false
-                    set creating = true
+                on click: set edit = "new"
         LoadError of=entries method="blood_business.finance.pnl_entry_list_full" retry=true
             on retry: reload entries
         if entries.loading && !entries.?value.hasValue()
@@ -207,36 +184,10 @@ BizFrame active="pnl" title="Profit & loss"
                                 on click: set del = e.sid
                     empty
                         EmptyState "No figures yet: add the first month."
-    Modal "Book P&L figures" open=creating width=520
-        on close: set creating = false
-        Form gap=3
-            Field "Month (first day)" error=(tried && !month_ok ? "Pick the first day of the month." : "")
-                DateInput value<=>f_month
-            Row gap=3
-                Field "Kind"
-                    Select ["revenue", "cost"] value<=>f_kind
-                Field "Category" error=(tried && f_category.trim() == "" ? "Name the category." : "")
-                    TextInput value<=>f_category placeholder="subscriptions, salaries"
-            Row gap=3
-                Field "Amount" error=(tried && !amount_ok ? "Enter an amount, 0 or more." : "")
-                    TextInput value<=>f_amount placeholder="1000"
-                Field "Currency"
-                    Select ["eur", "usd", "gbp", "chf"] value<=>f_cur
-            Field "Product"
-                Select p_sids labels=p_names value<=>f_product placeholder="None"
-            Field "Memo"
-                TextInput value<=>f_desc
-        slot actions
-            Button "Cancel"
-                on click: set creating = false
-            Button "Book" tone=primary
-                on click
-                    set tried = true
-                    if month_ok && amount_ok && f_category.trim() != "": create()
     Confirm ("Delete " + lines.filter(r, r.sid == del).map(r, r.category + ", " + day_s(r.month)).join("") + "?") open=(del != "") effect="The figure is removed from the P&L for good." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""
-    RecordEdit "pnl_entry" sid=edit
+    RecordEdit "pnl_entry" sid=edit given={kind="revenue", amount=[ccur, 0]}
         on saved
             set edit = ""
             reload entries

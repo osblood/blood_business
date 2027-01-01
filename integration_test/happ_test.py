@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The happ loses nothing: a record of each kind with every field filled is opened in its form, saved without a change,
-and must be what it was. The same from the pages with a form of their own, and a deal that is lost needs a reason.
+and must be what it was. The same from the pages with a form of their own. Then what people do with them: a deal is lost
+and another won, a link goes, a file is kept, and a calendar is changed by hand, written to a file and read back.
 On the real service of this Hero, in windows that are not on the screen.
 
-    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND]...
+    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | guard | pay | won | unlink | upload | days]...
 
-What it makes has a name that starts with test_ and is taken away again, also when something fails.
+What it makes has a name that starts with test_ and is taken away again, also when something fails. `employee` and `pay`
+only run when they are named: a new employee leaves a line in the history of pay, which no method takes away.
 """
 import argparse, json, os, re, sys, time, urllib.request
 
@@ -16,6 +18,8 @@ sys.path.insert(0, f"{NAVIGATOR}/examples/test")
 from tour_test import Router, Ui
 
 SERVICE = os.environ.get("BUSINESS_SERVICE") or "blood_business"
+# A new employee leaves a line in the history of pay that no method takes away: only done when it is named.
+LEAVES = ("employee", "pay")
 
 
 class Refused(Exception): pass
@@ -79,6 +83,8 @@ class Maker:
         return out if top else {n: "test" if n == "sid" else v for n, v in out.items()}
 
     def sid(self, w):
+        if w in LEAVES:
+            for s in ask("hr", "employee_list"): return s
         for k, s in self.made:
             if k == w: return s
         return self.make(w)
@@ -174,6 +180,202 @@ def lost(ui, a, k, sid):
     assert set(differ(was, now)) <= {"stage", "lost_reason", "closed_at", "probability"}, f"more than the end changed: {differ(was, now)}"
 
 
+def tap(ui, role, start, seconds=8):
+    """What begins with `start`: its id and its place."""
+    end = time.time() + seconds
+    while True:
+        m = re.search(rf'^(\w+)  {role} "{re.escape(start)}[^\n]*?"[^\n]*?  at (\d+),(\d+) size (\d+)x(\d+)', ui("ui_elements", find=start), re.M)
+        if m: return m[1], *map(int, m.groups()[1:])
+        assert time.time() < end, f"no {role} `{start}`"
+        time.sleep(0.1)
+
+
+def choose_file(ui, button, path):
+    ui("ui_click", on=tap(ui, "text field", "Path of a file")[0])
+    ui("ui_type", text=path)
+    press(ui, button)
+
+
+def won(ui, a, m):
+    sid = m.make("deal")
+    ask("deals", "deal_move", req={"deal_sid": sid, "stage": "negotiation", "note": ""})
+    was = stored(m.kinds["deal"], sid)
+    with Page(ui, a, f"opportunity?sid={sid}"):
+        press(ui, "won")
+        press(ui, "Close as won")
+        until(ui, was["name"] + " is won")
+    now = stored(m.kinds["deal"], sid)
+    assert now["stage"] == "won" and now.get("closed_at") and now["lost_reason"] == "", now
+    assert set(differ(was, now)) <= {"stage", "closed_at", "probability", "lost_reason"}, f"more than the end changed: {differ(was, now)}"
+
+
+def write(ui, field, text, seconds=8):
+    """In the field under the word `field`."""
+    _, x, y, _, _ = tap(ui, "text", field, seconds)
+    boxes = [(int(b[2]) - y, b[0]) for b in re.findall(r'^(\w+)  (?:text|number) field [^\n]*?  at (\d+),(\d+)', ui("ui_elements", find="field"), re.M) if abs(int(b[1]) - x) < 12 and int(b[2]) > y]
+    ui("ui_click", on=min(boxes)[1])
+    ui("ui_key", keys=["cmd+a"])
+    ui("ui_type", text=text)
+
+
+def new(ui, a, m):
+    """Made from the button on a page: any currency, with cents."""
+    ours = lambda: [p for p in ask("finance", "product_list_full") if p["name"] == "test_happ_new"]
+    try:
+        with Page(ui, a, "products"):
+            press(ui, "New product")
+            until(ui, "Make it")
+            write(ui, "Name", "test_happ_new")
+            write(ui, "Price", "1250.75")
+            ui("ui_click", on=tap(ui, "text field", "Currency")[0])
+            ui("ui_key", keys=["cmd+a"])
+            ui("ui_type", text="sek")
+            press(ui, "Make it")
+            until(ui, "Product made")
+        assert [p["price"] for p in ours()] == [["sek", 1250750000]], ours()
+    finally:
+        for p in ours(): ask("finance", "product_delete", sid=p["sid"])
+
+
+def guard(ui, a, m):
+    """What is not saved is asked about on the way out, and what did not change is not."""
+    sid = m.sid("product")
+    was = stored(m.kinds["product"], sid)
+    asked = lambda: '"Product is not saved"' in ui("ui_elements", find="is not saved")
+    with Page(ui, a, f"product?sid={sid}"):
+        press(ui, "Edit")
+        until(ui, "Cancel")
+        ui("ui_key", keys=["Escape"])
+        time.sleep(0.5)
+        assert not asked() and "button \"Save\"" not in ui("ui_elements", find="Save"), "asks for a form that did not change"
+        press(ui, "Edit")
+        until(ui, "Cancel")
+        write(ui, "Name", "test_changed")
+        ui("ui_key", keys=["cmd+["])
+        until(ui, "Product is not saved")
+        press(ui, "Cancel")
+        time.sleep(0.5)
+        assert "test_changed" in ui("ui_elements", find="test_changed"), "what was typed is gone"
+        ui("ui_key", keys=["cmd+s"])
+        until(ui, "Product saved")
+    assert differ(was, stored(m.kinds["product"], sid)) == {"name": (was["name"], "test_changed")}
+
+
+def pay(ui, a, m):
+    """A change of pay keeps what it does not name, and the history has it beside the first pay. Both stay when the employee goes, so it is only done when it is named."""
+    sid = m.make("employee")
+    was = stored(m.kinds["employee"], sid)
+    with Page(ui, a, f"employee?sid={sid}"):
+        press(ui, "Record pay change")
+        write(ui, "Salary *", "4321.50")
+        press(ui, "Record a pay change")
+        until(ui, "Compensation record: done")
+    changes = [c for c in ask("hr", "compensation_change_list_full") if c["employee_sid"] == sid]
+    now = stored(m.kinds["employee"], sid)
+    assert differ(was, now) == {"salary": (was["salary"], [was["salary"][0], 4321500000])} and len(changes) == 2, (differ(was, now), changes)
+
+
+def unlink(ui, a, m):
+    sid, k = m.make("activity"), m.kinds["activity"]
+    was = stored(k, sid)
+    company = ask("crm", "company_get", sid=was["company_sid"])["name"]
+    with Page(ui, a, f"record?kind=activity&sid={sid}&tab=links"):
+        until(ui, company)
+        # The button beside the company.
+        y = tap(ui, "(?:button|link|row)", company)[2]
+        end = time.time() + 8
+        while True:
+            beside = [b for b in re.findall(r'^(\w+)  button "Unlink"  at \d+,(\d+)', ui("ui_elements", find="Unlink"), re.M) if abs(int(b[1]) - y) < 20]
+            if beside: break
+            assert time.time() < end, "no button Unlink beside the company"
+        ui("ui_click", on=beside[0][0])
+        until(ui, "Take this link away?")
+        ui("ui_click", on=re.findall(r'^(\w+)  button "Unlink"  at', ui("ui_elements", find="Unlink"), re.M)[-1])
+        until(ui, "Unlinked")
+    assert differ(was, stored(k, sid)) == {"company_sid": (was["company_sid"], "")}, differ(was, stored(k, sid))
+
+
+def upload(ui, a, m):
+    """A page with its own list of files, and the files of any record."""
+    path = f"{ROOT}/services/hero_business/happs2/business/happ.otoml"
+    size = os.path.getsize(path)
+    for w, page in (("contract", "contract?sid="), ("company", "record?kind=company&tab=files&sid=")):
+        sid = m.sid(w)
+        mine = lambda: [f for f in ask("business", "attachment_list_full") if sid in f[w + "_sids"] and f["name"] == "happ.otoml"]
+        with Page(ui, a, page + sid):
+            ui("ui_resize", width=1300, height=2400)
+            choose_file(ui, "Upload a file", path)
+            end = time.time() + 8
+            while not mine(): assert time.time() < end, f"no file on the {w}"; time.sleep(0.2)
+        for f in mine(): m.made.append(("attachment", f["sid"]))
+        assert [f["size"] for f in mine()] == [size], mine()
+
+
+def days(ui, a, m):
+    """An event that repeats: one time left out, another moved by hand. One that does not: longer by hand. Then out as iCal, and in again."""
+    import datetime as D
+    monday = D.datetime.combine(D.date.today() - D.timedelta(days=D.date.today().weekday()), D.time(9), D.timezone.utc)
+    at = lambda day, hour=0: int((monday + D.timedelta(days=day, hours=hour)).timestamp())
+    cal = ask("calendar", "calendar_set", data={"name": "test_happ_calendar", "is_public": False})
+    m.made.append(("calendar", cal))
+    event = lambda title, day, **more: ask("calendar", "event_set", data={"title": title, "calendar_sid": cal, "start_time": at(day), "end_time": at(day, 1), "status": "published", "priority": "normal", "transparency": "busy", **more})
+    daily = event("test_daily", 0, rrule="FREQ=DAILY;COUNT=4")
+    once = event("test_once", 5)
+    mine = lambda: [e for e in ask("calendar", "event_list_full") if e["calendar_sid"] == cal]
+    times = lambda: sorted((o["event"]["title"], o["start_time"], o["end_time"]) for o in ask("calendar", "event_get_in_range", req={"start_time": at(-1), "end_time": at(8)}) if o["event"]["calendar_sid"] == cal)
+    want = [("test_daily", at(d), at(d, 1)) for d in range(4)] + [("test_once", at(5), at(5, 1))]
+    assert times() == want, times()
+    saved = os.path.expanduser("~/Downloads/test_happ_calendar.ics")
+    assert not os.path.exists(saved), saved + " is there already"
+
+    def becomes(what):
+        end = time.time() + 8
+        while times() != what: assert time.time() < end, f"{times()} and not {what}"; time.sleep(0.2)
+
+    day = lambda d: (monday + D.timedelta(days=d)).strftime("%a %-d %b")
+    try:
+        with Page(ui, a, f"calendar?cal_filter={cal}"):
+            ui("ui_resize", width=1500, height=1000)
+            # An hour of the grid and a day of it, in points, from where two of the events lie.
+            one, two = tap(ui, r"[\w ]+", f"test_daily, {day(0)}"), tap(ui, r"[\w ]+", f"test_daily, {day(1)}")
+            wide, hour = two[1] - one[1], one[4] + 2
+            # The third time goes.
+            ui("ui_click", on=tap(ui, r"[\w ]+", f"test_daily, {day(2)}")[0])
+            press(ui, "Leave out this time")
+            press(ui, "Leave it out")
+            del want[2]
+            becomes(want)
+            # The second time goes to Sunday, two hours later: only that time.
+            x, y, w, h = tap(ui, r"[\w ]+", f"test_daily, {day(1)}")[1:]
+            x0, x5 = x, tap(ui, r"[\w ]+", f"test_once, {day(5)}")[1]
+            ui("ui_drag", x=x + w // 2, y=y + h // 3, to_x=x + w // 2 + (x5 - x0) * 5 // 4, to_y=y + h // 3 + 2 * hour)
+            want[1] = ("test_daily", at(6, 2), at(6, 3))
+            becomes(sorted(want))
+            # Its changed time goes as well, and the series stays.
+            ui("ui_click", on=tap(ui, r"[\w ]+", f"test_daily, {day(6)}")[0])
+            press(ui, "Leave out this time")
+            press(ui, "Leave it out")
+            del want[1]
+            becomes(want)
+            # The single one is pulled an hour longer.
+            x, y, w, h = tap(ui, r"[\w ]+", f"test_once, {day(5)}")[1:]
+            ui("ui_drag", x=x + w // 2, y=y + h - 2, to_x=x + w // 2, to_y=y + h - 2 + hour)
+            want[-1] = ("test_once", at(5), at(5, 2))
+            becomes(want)
+            press(ui, "Calendars")
+            press(ui, "Save test_happ_calendar as iCal")
+            until(ui, "Saved as " + saved)
+            for e in sorted(mine(), key=lambda e: e.get("recurrence_parent_sid") == ""): ask("calendar", "event_delete", sid=e["sid"])
+            assert times() == []
+            press(ui, "Calendars")
+            press(ui, "Read an iCal file…")
+            choose_file(ui, "Choose the file", saved)
+            becomes(want)
+    finally:
+        if os.path.exists(saved): os.remove(saved)
+        for e in mine(): ask("calendar", "event_delete", sid=e["sid"])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--hnav", default=os.path.expanduser("~/hero/bin/hnav"))
@@ -185,12 +387,17 @@ if __name__ == "__main__":
         try:
             for w, k in m.kinds.items():
                 # A payslip belongs to a pay run, which pays the real employees of this Hero.
-                if a.kinds and w not in a.kinds or not k["full"] or not k["save"] or w == "payslip": continue
+                if a.kinds and w not in a.kinds or not k["full"] or not k["save"] or w == "payslip" or w in LEAVES and w not in a.kinds: continue
                 try:
-                    keeps(ui, a, k, m.sid(w))
-                    if w in PAGES: keeps(ui, a, k, m.sid(w), PAGES[w] + m.sid(w), edit=True)
-                    if w == "deal": lost(ui, a, k, m.sid(w))
+                    sid = m.make(w) if w in LEAVES else m.sid(w)
+                    keeps(ui, a, k, sid)
+                    if w in PAGES: keeps(ui, a, k, sid, PAGES[w] + sid, edit=True)
+                    if w == "deal": lost(ui, a, k, sid)
                     print("ok  ", w)
                 except Exception as e: bad += 1; print("BAD ", w, str(e)[:600])
+            for f in (new, guard, pay, won, unlink, upload, days):
+                if a.kinds and f.__name__ not in a.kinds or f.__name__ in LEAVES and f.__name__ not in a.kinds: continue
+                try: f(ui, a, m); print("ok  ", f.__name__)
+                except Exception as e: bad += 1; print("BAD ", f.__name__, type(e).__name__, str(e)[:600])
         finally: m.clean()
     sys.exit(bad > 0)

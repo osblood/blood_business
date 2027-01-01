@@ -24,10 +24,10 @@ query opps = blood_business.deals.deal_list_full()
 query ints = blood_business.crm.interaction_list_full()
     refresh every 30s
 
-let name = company.?value.hasValue() ? string(company.?value.?name.orValue("Company")) : "Company"
-let co_stage = company.?value.?stage.hasValue() ? string(company.?value.?stage.orValue("seed")) : ""
-let co_types = company.?value.?types.hasValue() ? company.?value.?types.orValue(["prospect"]).map(k, string(k)).join(", ") : ""
-let facts = [["Industry", company.?value.?industry.orValue("")], ["Country", company.?value.?country.orValue("")], ["Stage", co_stage], ["Website", company.?value.?website.orValue("")], ["Type", co_types], ["Phone", company.?value.?phone.orValue("")], ["Email", company.?value.?emails.orValue([]).first().orValue("")], ["VAT", company.?value.?vat_number.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let name = company.?fresh.hasValue() ? string(company.?fresh.?name.orValue("Company")) : "Company"
+let co_stage = company.?fresh.?stage.hasValue() ? string(company.?fresh.?stage.orValue("seed")) : ""
+let co_types = company.?fresh.?types.hasValue() ? company.?fresh.?types.orValue(["prospect"]).map(k, string(k)).join(", ") : ""
+let facts = [["Industry", company.?fresh.?industry.orValue("")], ["Country", company.?fresh.?country.orValue("")], ["Stage", co_stage], ["Website", company.?fresh.?website.orValue("")], ["Type", co_types], ["Phone", company.?fresh.?phone.orValue("")], ["Email", company.?fresh.?emails.orValue([]).first().orValue("")], ["VAT", company.?fresh.?vat_number.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 let ppl = people.?value.orValue([])
 let staff = links.?value.orValue([]).filter(l, l.company_sid == sid).map(l, {link=l.?sid.orValue(""), sid=l.person_sid, name=ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, string(p.name)).join(""), role=string(l.role), title=(l.title != "" ? l.title : ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, p.title).join("")), email=ppl.filter(p, p.?sid.orValue("0000") == l.person_sid).map(p, p.email).join("")})
 let deals = opps.?value.orValue([]).filter(o, o.company_sid == sid).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii()})
@@ -45,13 +45,13 @@ action remove() = call blood_business.crm.company_delete(sid=sid)
 let lists_err = [people.?error.orValue({message="", code=0}), links.?error.orValue({message="", code=0}), opps.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="company" title=name
-    PageHead name sub=company.?value.?about.orValue("")
-        if company.?value.hasValue()
+    PageHead name sub=company.?fresh.?about.orValue("")
+        if company.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
-        if company.?value.hasValue()
+        if company.?fresh.hasValue()
             Button "All about it" icon="link"
                 on click: go record(kind="company", sid=sid)
         Button "All companies" icon="chevron"
@@ -65,12 +65,12 @@ BizFrame active="company" title=name
                 reload links
                 reload opps
                 reload ints
-    if company.loading && !company.?value.hasValue()
+    if company.loading && !company.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No company is open." icon="file" action="All companies"
             on action: go companies()
-    elif company.?value.hasValue()
+    elif company.?fresh.hasValue()
         Card title="Details" padding=4
             if size(facts) > 0
                 KeyValue facts

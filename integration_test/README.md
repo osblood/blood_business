@@ -28,3 +28,8 @@ integration_test/happ_test.py            # about two minutes; or only some kinds
 
 Makes a `test_` record of each kind with every field filled, opens its form in the happ of this checkout (`hnav --app`, not
 on the screen), saves it without a change, and it must be what it was. It uses the real service of this Hero and removes what it made.
+
+Then it does what people do: makes a product from its page (`new`), goes away from a form that is not saved (`guard`), closes a deal as won (`won`), takes a link away (`unlink`),
+keeps a file on a contract and on a company (`upload`), and in the calendar (`days`) leaves out one time of an event, drags another,
+pulls an event longer, writes the calendar to a file and reads it back. `employee` and `pay` only run when they are named:
+a new employee leaves a line in the history of pay, which no method takes away.

@@ -36,6 +36,7 @@ state f_pre: string = ""
 state f_raised: string = ""
 state f_cur: string = "eur"
 state f_notes: string = ""
+guard editing && (f_basis != "" || f_pre != "" || f_notes != "") "The valuation is not recorded"
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.

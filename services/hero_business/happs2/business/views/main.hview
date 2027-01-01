@@ -87,6 +87,9 @@ state all_shown: bool = false
 let recent = (cos.map(c, {t=int(c.?created_at.orValue("0")), text=string(c.name) + " was added as a customer", kind="company", sid=c.?sid.orValue("0000")}) + ppl.map(p, {t=int(p.?created_at.orValue("0")), text=string(p.name) + " was added as a customer", kind="person", sid=p.?sid.orValue("0000")}) + all_opps.map(o, {t=int(o.?created_at.orValue("0")), text="Deal " + string(o.name) + " was added", kind="opportunity", sid=o.?sid.orValue("0000")}) + quotes.?value.orValue([]).map(q, {t=int(q.?created_at.orValue("0")), text="Quote " + q.name + " was made", kind="quote", sid=q.?sid.orValue("0000")})).sortBy(r, -r.t)
 
 let rows = open_opps.map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii(), prob=o.?probability.orValue(0), next=o.next_step})
+# What names a company: deals, contracts, quotes, invoices and talks.
+let named = all_opps.map(o, o.company_sid) + contracts.?value.orValue([]).map(c, c.company_sid) + quotes.?value.orValue([]).map(q, q.company_sid) + invoices.?value.orValue([]).map(i, i.company_sid) + touches.?value.orValue([]).map(t, t.company_sid)
+let busiest = cos.map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), n=named.filter(s, s == c.?sid.orValue("0000")).size()}).filter(c, c.n > 0).sortBy(c, -c.n)
 let loading = opps.loading && !opps.?value.hasValue()
 
 # The first of the reads that failed: its number is a dash, never a zero.
@@ -162,6 +165,16 @@ BizFrame active="main" title="Overview"
                         on click: open_item(kind=r.kind, sid=r.sid)
             if recent.size() == 0 && lists_err.message == ""
                 Text "Nothing yet. Add your first customer." tone=mut
+    if size(busiest) > 0
+        Card title="Companies with most links" padding=4
+            Column gap=2
+                for c in busiest key c.sid max 6
+                    Row gap=3 align=center
+                        El c.name tag="b"
+                        Text (string(c.n) + (c.n == 1 ? " deal, contract, quote, invoice or talk" : " deals, contracts, quotes, invoices and talks")) tone=mut size=13
+                        Spacer
+                        Button "Open" size=sm
+                            on click: go company(sid=c.sid)
     if !opps.?error.hasValue()
         Card title="Open opportunities" padding=4
             if loading

@@ -1,12 +1,11 @@
 # Architecture & Domain Overview
 
-Blood Business implements the full `hero_business` service contract in Blood using a **binary-RPC-only, single-daemon architecture** paired with two native UI clients (`hbiz_ui` and the Hero Navigator `happs2/business` happ).
+Blood Business implements the full `hero_business` service contract in Blood using a **binary-RPC-only, single-daemon architecture** with its screens in Hero Navigator (the happ `happs2/business`).
 
 ## System Layout
 
 1. **Service Daemon (`hbiz`):** Speaks the Hero binary RPC protocol (`rpcbin`) exclusively over a Unix domain socket (`~/hero/var/sockets/local/blood_business/rpc_bin.sock`). It carries its own schemas, happs, and intents inside the binary (`hbiz --meta`), requiring no external checkout or HTTP server.
-2. **Native Desktop Client (`hbiz_ui`):** Built with BloodHeroUI (GPU-accelerated native widgets). It connects to `blood_business` (and optionally `hero_planner` for the **Work** tab) over `rpcbin`, introspects the live service contract at startup, and polls or refreshes on live domain changes.
-3. **Hero Navigator Happ (`services/hero_business/happs2/business`):** A declarative `.hview` application rendered inside `hnav` that calls the exact same `blood_business` RPC methods.
+2. **Screens (`services/hero_business/happs2/business`):** A happ: `.hview` files that `hnav` shows, and that call the same `blood_business` methods. Its forms are made from the live contract. The **Work** pages also call `hero_planner`; without it only they say so.
 
 ## Storage, Transactions & Multi-Vault Isolation
 

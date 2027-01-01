@@ -4,28 +4,28 @@ The **Accounting** workspace (`accounting` domain) is a complete double-entry bo
 
 ## Real-Time Financial Reports
 
-Clicking **Accounting** opens directly onto the **Reports** tab. Pick an accounting **Book** (for example, *Acme Robotics NV*) and a time span (**This month**, **This quarter**, **This year**, **Last year**, or **Everything**) to generate live figures directly from posted journal entries.
+The reports stand under **Ledger**, **Profit & loss**, **Cash flow** and **Open items**. Pick an accounting **Book** (for example, *Acme Robotics NV*) and a time span (**This month**, **This quarter**, **This year**, **Last year**, or **Everything**) to generate live figures directly from posted journal entries.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Accounting workspace in hbiz_ui (light theme) displaying the Profit and Loss report for Acme Robotics NV across the 2026 fiscal year, with one-click tabs for Balance sheet, By month, Cash flow, Runway, Open items, Budget, Trial balance, and Ledger." -->
+<!-- mdbooklet:image width="100%" align="center" caption="Profit and loss of Acme Robotics NV, month by month." -->
 ![Accounting Profit and Loss Report](../img/06_accounting_reports.png)
 
 ### The Nine Built-In Reports
 
 <!-- mdbooklet:avoid-break-start -->
-| Report Tab | RPC Method | What It Shows |
+| Report | RPC Method | What It Shows |
 |---|---|---|
-| **Profit and loss** | `report_profit_loss` | Total revenue, total expense, net result, and account-by-account closing balances for the selected period. |
-| **Balance sheet** | `report_balance_sheet` | Assets, liabilities, and equity snapshot as of the end date. |
-| **By month** | `report_monthly` | Month-by-month revenue, cost, and net result table paired with an interactive multi-series line chart. |
-| **Cash flow** | `report_cash_flow` | Cash inflows and outflows categorized by operating, investing, and financing movements. |
-| **Runway** | `report_runway` | Current cash position, average burn rate, and remaining months of runway. |
+| **Profit and loss** (Ledger) | `report_profit_loss` | Total revenue, total expense, net result, and account-by-account closing balances for the selected period. |
+| **Balance sheet** (Ledger) | `report_balance_sheet` | Assets, liabilities, and equity snapshot as of the end date. |
+| **By month** (Profit & loss) | `report_monthly` | Month-by-month revenue, cost, and net result table paired with an chart. |
+| **Cash flow** (Cash flow) | `report_cash_flow` | Cash inflows and outflows categorized by operating, investing, and financing movements. |
+| **Runway** (Cash flow) | `report_runway` | Current cash position, average burn rate, and remaining months of runway. |
 | **Open items** | `report_open_items` | Unmatched receivable and payable items aged by partner and due date. |
-| **Budget** | `report_budget_vs_actual` | Side-by-side comparison of planned cost-center budgets against actual posted ledger spend. |
-| **Trial balance** | `report_trial_balance` | Every account's opening balance, period debits, period credits, and closing balance. |
-| **Ledger** | `report_ledger` | Chronological line-by-line general ledger movements with journal and partner references. |
+| **Budget** (Cash flow) | `report_budget_vs_actual` | Side-by-side comparison of planned cost-center budgets against actual posted ledger spend. |
+| **Trial balance** (Ledger) | `report_trial_balance` | Every account's opening balance, period debits, period credits, and closing balance. |
+| **Every line** (Ledger) | `report_ledger` | Chronological line-by-line general ledger movements with journal and partner references. |
 <!-- mdbooklet:avoid-break-end -->
 
-## Core Bookkeeping Tabs & Workflows
+## Core Bookkeeping Pages & Workflows
 
 ### Setting Up a Book (`book_setup`)
 

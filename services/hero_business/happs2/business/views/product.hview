@@ -41,7 +41,7 @@ query projections = blood_business.finance.revenue_projection_list_full()
 query notes_q = blood_business.notes.note_list_full()
     refresh every 30s
 
-let p = product.?value.orValue({name="", sku="", category="", description="", billing="monthly", status="active", price=["eur", 0]})
+let p = product.?fresh.orValue({name="", sku="", category="", description="", billing="monthly", status="active", price=["eur", 0]})
 let name = p.name == "" ? "Product" : p.name
 let price = p.price
 let mine = pnl.?value.orValue([]).filter(e, e.product_sid == sid)
@@ -82,12 +82,12 @@ let lists_err = [pnl.?error.orValue({message="", code=0}), projections.?error.or
 
 BizFrame active="product" title=name
     PageHead name sub=p.description
-        if product.?value.hasValue()
+        if product.?fresh.hasValue()
             Button "All about it" icon="link"
                 on click: go record(kind="product", sid=sid)
         Button "All products" icon="chevron"
             on click: go products()
-        if product.?value.hasValue()
+        if product.?fresh.hasValue()
             Button "Edit"
                 on click: set edit = sid
             Button "Delete" tone=danger
@@ -100,12 +100,12 @@ BizFrame active="product" title=name
                 reload pnl
                 reload projections
                 reload notes_q
-    if product.loading && !product.?value.hasValue()
+    if product.loading && !product.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No product is open." icon="file" action="All products"
             on action: go products()
-    elif product.?value.hasValue()
+    elif product.?fresh.hasValue()
         Dashboard min=220
             StatCard "Booked revenue" value=booked_txt hint=(string(rev.size()) + " revenue lines")
             StatCard ("Projected, " + scenario) value=proj_txt hint=(string(projs.size()) + " projections")

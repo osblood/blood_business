@@ -39,23 +39,23 @@ query candidates = blood_business.hr.candidate_list_full()
 query ccs = blood_business.hr.cost_center_list_full()
     refresh every 30s
 
-let name = dept.?value.?name.orValue("Department")
+let name = dept.?fresh.?name.orValue("Department")
 let ps = people.?value.orValue([])
 let team = employees.?value.orValue([]).filter(e, e.department_sid == sid && string(e.status) == "active").map(e, {sid=e.?sid.orValue("0000"), name=ps.filter(p, p.?sid.orValue("0000") == e.person_sid).map(p, p.name).join(""), position=e.position, kind=string(e.employment_type), fte=e.fte, cur=e.salary[0], yearly=(string(e.salary_period) == "monthly" ? 12.0 : 1.0) * double(e.salary[1]) / 1000000.0 * e.fte})
-let lead = team.filter(t, t.sid == dept.?value.?lead_sid.orValue("")).map(t, t.name).join("")
+let lead = team.filter(t, t.sid == dept.?fresh.?lead_sid.orValue("")).map(t, t.name).join("")
 let curs = team.map(t, t.cur).sortBy(x, x)
 let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first().orValue("eur") in curs.slice(0, i))).map(i, curs.slice(i, i + 1).first().orValue("eur"))
 let payroll = cur_names.map(c, money_u(c, double(math.sum(team.filter(t, t.cur == c).map(t, t.yearly)))) + "/year").join(" · ")
 let roles = openings.?value.orValue([]).filter(o, o.department_sid == sid).map(o, {sid=o.?sid.orValue("0000"), title=o.title, status=string(o.status), location=o.location, cands=candidates.?value.orValue([]).filter(c, c.opening_sid == o.?sid.orValue("0000") && !(string(c.stage) in ["hired", "rejected"])).size()})
 let centers = ccs.?value.orValue([]).filter(c, c.department_sid == sid).map(c, {sid=c.?sid.orValue("0000"), code=c.code, name=c.name, budget=money_w(c.monthly_budget[0], int(c.monthly_budget[1])) + "/month"})
-let facts = [["Lead", lead], ["Active people", string(size(team))], ["Payroll (FTE-weighted)", payroll], ["Mandate", dept.?value.?description.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Lead", lead], ["Active people", string(size(team))], ["Payroll (FTE-weighted)", payroll], ["Mandate", dept.?fresh.?description.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 
 # What went wrong with the lists beside it, when the department itself is there.
 let lists_err = [employees.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), openings.?error.orValue({message="", code=0}), candidates.?error.orValue({message="", code=0}), ccs.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="department" title=name
-    PageHead name sub=(dept.?value.hasValue() ? "Department" : "")
-        if dept.?value.hasValue()
+    PageHead name sub=(dept.?fresh.hasValue() ? "Department" : "")
+        if dept.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "All about it" icon="link"
@@ -72,12 +72,12 @@ BizFrame active="department" title=name
                 reload openings
                 reload candidates
                 reload ccs
-    if dept.loading && !dept.?value.hasValue()
+    if dept.loading && !dept.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No department is open." icon="file" action="All departments"
             on action: go departments()
-    elif dept.?value.hasValue()
+    elif dept.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Team · " + string(size(team))) padding=4

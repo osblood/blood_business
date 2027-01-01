@@ -20,7 +20,7 @@ fn time_text(t: int) -> string = string(timestamp(t)).substring(11, 16)
 fn full(p: any, all: any) -> any = p[?"$ref"].hasValue() ? all[?(p["$ref"].split("/").last())].orValue({}) : p
 
 # The kind of record that a field names, "" when it names none.
-fn kind_for(q: any, n: string, type: string, ks: any) -> string = cel.bind(x, q[?"x-ref"].orValue(q.?items[?"x-ref"].orValue("")), x != "" ? ks.filter(k, k.t == x).map(k, k.w).first().orValue("") : type == "BookAccounts" ? "account" : n.endsWith("_sids") ? ks.filter(k, k.w == ref_word(n.replace("_sids", ""))).map(k, k.w).first().orValue("") : n.endsWith("_sid") ? ks.filter(k, k.w == ref_word(n.replace("_sid", ""))).map(k, k.w).first().orValue("") : "")
+fn kind_for(q: any, n: string, type: string, ks: any) -> string = cel.bind(x, q[?"x-ref"].orValue(q.?items[?"x-ref"].orValue("")), x != "" ? ks.filter(k, k.t == x).map(k, k.w).first().orValue("") : type == "BookAccounts" ? "account" : n == "signers" ? "person" : n.endsWith("_sids") ? ks.filter(k, k.w == ref_word(n.replace("_sids", ""))).map(k, k.w).first().orValue("") : n.endsWith("_sid") ? ks.filter(k, k.w == ref_word(n.replace("_sid", ""))).map(k, k.w).first().orValue("") : "")
 
 # How a field is filled in.
 fn how_list(n: string, i: any, to: string) -> string = size(i.?enum.orValue([])) > 0 ? "choices" : i.?format == "otime" ? "moments" : i.?properties.hasValue() ? "rows" : i.?type == "string" ? (to != "" ? "records" : "words") : "json"

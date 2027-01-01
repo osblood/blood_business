@@ -54,24 +54,24 @@ query books = blood_business.accounting.book_list_full()
 query banks = blood_business.accounting.bank_account_list_full()
     refresh every 30s
 
-let status = string(inv.?value.?status.orValue("draft"))
-let kind = string(inv.?value.?kind.orValue("sales"))
-let cur = inv.?value.?total.orValue(["eur", 0])[0]
-let total = int(inv.?value.?total.orValue(["eur", 0])[1])
-let paid = int(inv.?value.?paid.orValue(["eur", 0])[1])
+let status = string(inv.?fresh.?status.orValue("draft"))
+let kind = string(inv.?fresh.?kind.orValue("sales"))
+let cur = inv.?fresh.?total.orValue(["eur", 0])[0]
+let total = int(inv.?fresh.?total.orValue(["eur", 0])[1])
+let paid = int(inv.?fresh.?paid.orValue(["eur", 0])[1])
 let open = total - paid
-let number = inv.?value.?number.orValue("")
-let company = companies.?value.orValue([]).filter(c, c.?sid.orValue("0000") == inv.?value.?company_sid.orValue("")).map(c, c.name).join("")
-let booked = inv.?value.?journal_entry_sid.hasValue()
+let number = inv.?fresh.?number.orValue("")
+let company = companies.?value.orValue([]).filter(c, c.?sid.orValue("0000") == inv.?fresh.?company_sid.orValue("")).map(c, c.name).join("")
+let booked = inv.?fresh.?journal_entry_sid.hasValue()
 let blist = books.?value.orValue([]).filter(b, string(b.status) == "active")
 let bids = blist.map(b, b.?sid.orValue("0000"))
 let bnames = blist.map(b, b.name)
-let book = booked ? inv.?value.?book_sid.orValue("") : b_book
+let book = booked ? inv.?fresh.?book_sid.orValue("") : b_book
 let bk = banks.?value.orValue([]).filter(b, b.book_sid == book && b.active)
 let bkids = [""] + bk.map(b, b.?sid.orValue("0000"))
 let bknames = ["The book's only bank account"] + bk.map(b, b.name)
-let line_rows = inv.?value.?lines.orValue([]).map(l, {key=l.description + money(l.amount[0], l.amount[1]), desc=l.description, qty=string(l.quantity), price=money(l.unit_price[0], l.unit_price[1]), tax=string(l.?tax_pct.orValue(0.0)) + " %", amount=money(l.amount[0], l.amount[1])})
-let facts = [["Company", company], ["Kind", kind], ["Status", status], ["Issued", day_s(day(inv.?value.?issue_date.orValue(0)))], ["Due", day_s(day(inv.?value.?due_date.orValue(0)))], ["Subtotal", money(inv.?value.?subtotal.orValue(["eur", 0])[0], inv.?value.?subtotal.orValue(["eur", 0])[1])], ["Tax", money(inv.?value.?tax.orValue(["eur", 0])[0], inv.?value.?tax.orValue(["eur", 0])[1])], ["Total", money(inv.?value.?total.orValue(["eur", 0])[0], inv.?value.?total.orValue(["eur", 0])[1])], ["Paid", money(inv.?value.?paid.orValue(["eur", 0])[0], inv.?value.?paid.orValue(["eur", 0])[1])], ["Still open", units(open, cur)], ["In the accounts", booked ? "booked as entry " + inv.?value.?journal_entry_sid.orValue("") : "not booked yet"], ["Notes", inv.?value.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
+let line_rows = inv.?fresh.?lines.orValue([]).map(l, {key=l.description + money(l.amount[0], l.amount[1]), desc=l.description, qty=string(l.quantity), price=money(l.unit_price[0], l.unit_price[1]), tax=string(l.?tax_pct.orValue(0.0)) + " %", amount=money(l.amount[0], l.amount[1])})
+let facts = [["Company", company], ["Kind", kind], ["Status", status], ["Issued", day_s(day(inv.?fresh.?issue_date.orValue(0)))], ["Due", day_s(day(inv.?fresh.?due_date.orValue(0)))], ["Subtotal", money(inv.?fresh.?subtotal.orValue(["eur", 0])[0], inv.?fresh.?subtotal.orValue(["eur", 0])[1])], ["Tax", money(inv.?fresh.?tax.orValue(["eur", 0])[0], inv.?fresh.?tax.orValue(["eur", 0])[1])], ["Total", money(inv.?fresh.?total.orValue(["eur", 0])[0], inv.?fresh.?total.orValue(["eur", 0])[1])], ["Paid", money(inv.?fresh.?paid.orValue(["eur", 0])[0], inv.?fresh.?paid.orValue(["eur", 0])[1])], ["Still open", units(open, cur)], ["In the accounts", booked ? "booked as entry " + inv.?fresh.?journal_entry_sid.orValue("") : "not booked yet"], ["Notes", inv.?fresh.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 
 action send() = call blood_business.finance.invoice_save(invoice=draft)
     on ok
@@ -110,18 +110,18 @@ let lists_err = [companies.?error.orValue({message="", code=0}), books.?error.or
 
 BizFrame active="invoice" title=("Invoice " + number)
     PageHead ((kind == "purchase" ? "Bill " : "Invoice ") + number) sub=company
-        if inv.?value.hasValue() && status == "draft" && !booked
+        if inv.?fresh.hasValue() && status == "draft" && !booked
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "All about it" icon="link"
                 on click: go record(kind="invoice", sid=sid)
         Button "All invoices" icon="chevron"
             on click: go invoices()
-        if inv.?value.hasValue()
+        if inv.?fresh.hasValue()
             if status == "draft" && !booked
                 Button "Mark sent"
                     on click
-                        set draft = inv.?value.orValue(draft)
+                        set draft = inv.?fresh.orValue(draft)
                         set draft.status = "sent"
                         send()
                 Button "Delete" tone=danger busy=remove.running
@@ -153,12 +153,12 @@ BizFrame active="invoice" title=("Invoice " + number)
                 reload companies
                 reload books
                 reload banks
-    if inv.loading && !inv.?value.hasValue()
+    if inv.loading && !inv.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No invoice is open." icon="file" action="All invoices"
             on action: go invoices()
-    elif inv.?value.hasValue()
+    elif inv.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue facts
         Card title="Lines" padding=4

@@ -49,6 +49,7 @@ state f_accum: string = ""
 state f_expense: string = ""
 state f_journal: string = ""
 state f_partner: string = ""
+guard adding && (f_code != "" || f_name != "" || f_cost != "") "The asset is not added"
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s

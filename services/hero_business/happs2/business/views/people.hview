@@ -2,13 +2,12 @@
 view people "People"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.crm
 
-# What may be saved as an e-mail address and as a phone number; empty is fine.
-fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
-fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
-
+# The record in the form: its sid, or "new".
+state edit: string = ""
 query people = blood_business.crm.person_list_full()
     refresh every 30s
 query companies = blood_business.crm.company_list_full()
@@ -16,34 +15,14 @@ query companies = blood_business.crm.company_list_full()
 query links = blood_business.crm.affiliation_list_full()
     refresh every 30s
 
-state creating: bool = false
-state tried: bool = false
-state f_name: string = ""
-state f_role: string = "contact"
-state draft: Person = {name="-", email="", emails=[], phone="", title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true}
-
 let cos = companies.?value.orValue([])
 let affils = links.?value.orValue([])
-let roles = ["investor", "employee", "advisor", "founder", "contact", "legal", "accountant", "consultant", "board_member"]
 let rows = people.?value.orValue([]).map(p, {sid=p.?sid.orValue("0000"), name=string(p.name), role=p.roles.map(r, string(r)).join(", "), title=p.title, email=p.email, phone=p.phone, company=affils.filter(a, a.person_sid == p.?sid.orValue("0000")).map(a, cos.filter(c, c.?sid.orValue("0000") == a.company_sid).map(c, string(c.name)).join("")).first().orValue("")})
-
-action create() = call blood_business.crm.person_save(data=draft)
-    on ok
-        set creating = false
-        toast success ("Added " + string(draft.name))
-        reload people
-        go person(sid=result)
-    on err: toast danger err.message
 
 BizFrame active="people" title="People"
     PageHead "People" sub=(people.?value.hasValue() ? string(size(rows)) + " in the CRM" : "")
         Button "New person" tone=primary icon="plus"
-            on click
-                set draft = {name="-", email="", emails=[], phone="", title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true}
-                set f_name = ""
-                set f_role = "contact"
-                set tried = false
-                set creating = true
+            on click: set edit = "new"
     LoadError of=people method="blood_business.crm.person_list_full" retry=true
         on retry: reload people
     if people.loading && !people.?value.hasValue()
@@ -65,38 +44,9 @@ BizFrame active="people" title="People"
                 Text p.phone tone=mut
             empty
                 EmptyState "No people yet" icon="people"
-    Modal "New person" open=creating width=520
-        on close: set creating = false
-        Form gap=3
-            on submit
-                set tried = true
-                if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
-                    set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                    set draft.roles = [json.decode(json.encode(f_role), PersonRole).orValue("contact")]
-                    create()
-            Field "Name" error=(tried && f_name.trim() == "" ? "Give them a name." : "")
-                TextInput value<=>f_name placeholder="Full name"
-            Row gap=3
-                Field "Email" error=(tried && !mail_ok(draft.email) ? "Check the e-mail address: it should look like name@example.com." : "")
-                    TextInput value<=>draft.email
-                Field "Phone" error=(tried && !phone_ok(draft.phone) ? "Check the phone number: digits, spaces and + only." : "")
-                    TextInput value<=>draft.phone
-            Row gap=3
-                Field "Role"
-                    Select roles value<=>f_role
-                Field "Job title"
-                    TextInput value<=>draft.title
-            Field "Country"
-                TextInput value<=>draft.country
-            Field "Notes"
-                TextArea value<=>draft.about rows=3
-        slot actions
-            Button "Cancel"
-                on click: set creating = false
-            Button "Add person" tone=primary
-                on click
-                    set tried = true
-                    if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
-                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                        set draft.roles = [json.decode(json.encode(f_role), PersonRole).orValue("contact")]
-                        create()
+    RecordEdit "person" sid=edit given={roles=["contact"], active=true}
+        on saved
+            set edit = ""
+            reload people
+            if sid != "": go person(sid=sid)
+        on close: set edit = ""

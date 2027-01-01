@@ -43,36 +43,26 @@ query instruments = blood_business.capital.instrument_list_full()
 state adding_signer: string = ""
 state draft: blood_business/capital/Contract = {name="-", holder_company_sid="", holder_person_sid="", instrument_sid="", deal_sid="", contract_type="", state="draft", amount=["eur", 0], units=0.0, signer_sids=[], documents=[], notes=""}
 state m_version: bool = false
-state tried: bool = false
-state v_title: string = ""
-state v_summary: string = ""
-state v_terms: string = ""
-state v_value: string = ""
-state v_cur: string = "eur"
-state v_signers: [string] = []
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 
-let name = con.?value.hasValue() ? string(con.?value.?name.orValue("Contract")) : "Contract"
-let co_sid = con.?value.?holder_company_sid.orValue("")
+let name = con.?fresh.hasValue() ? string(con.?fresh.?name.orValue("Contract")) : "Contract"
+let co_sid = con.?fresh.?holder_company_sid.orValue("")
 let co_name = companies.?value.orValue([]).filter(c, c.?sid.orValue("0000") == co_sid).map(c, string(c.name)).join("")
 let ppl = people.?value.orValue([])
-let signers = con.?value.?signer_sids.orValue([]).filter(s, s != "")
+let signers = con.?fresh.?signer_sids.orValue([]).filter(s, s != "")
 let vers = versions.?value.orValue([]).filter(v, v.contract_sid == sid).map(v, {sid=v.?sid.orValue("0000"), n=v.version, title=string(v.title), summary=v.summary, status=string(v.state), value=v.?value.hasValue() ? money_w(v.?value.orValue(["eur", 0])[0], int(v.?value.orValue(["eur", 0])[1])) : "", sigs=v.signatures.map(s, {sid=s.person_sid, who=ppl.filter(p, p.?sid.orValue("0000") == s.person_sid).map(p, string(p.name)).join(""), done=s.?signed_at.hasValue(), day=day_of(int(s.?signed_at.orValue(0)))})})
 let signer_rows = signers.map(s, {sid=s, name=ppl.filter(p, p.?sid.orValue("0000") == s).map(p, string(p.name)).join(""), state=vers.filter(v, size(v.sigs.filter(g, g.sid == s)) > 0).map(v, string(v.n)).join(",")})
 let flows = txs.?value.orValue([]).filter(t, t.contract_sid == sid).map(t, {sid=t.?sid.orValue("0000"), day=day_of(int(t.date)), at=int(t.date), kind=string(t.kind), cur=t.amount[0].upperAscii(), signed=(string(t.flow) == "to_issuer" ? 1.0 : -1.0) * double(t.amount[1]) / 1000000.0, desc=t.memo})
 let curs = flows.filter(r, size(flows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
 let net_text = size(curs) == 0 ? "none" : curs.map(c, c + " " + string(int(math.sum(flows.filter(r, r.cur == c).map(r, r.signed))))).join("  ·  ")
-let inst_sid = con.?value.?instrument_sid.orValue("")
+let inst_sid = con.?fresh.?instrument_sid.orValue("")
 let insts = instruments.?value.orValue([]).filter(i, inst_sid != "" && i.?sid.orValue("0000") == inst_sid).map(i, {sid=i.?sid.orValue("0000"), name=string(i.name), kind=string(i.kind)})
 let free_keys = ppl.filter(p, !(p.?sid.orValue("0000") in signers)).map(p, p.?sid.orValue("0000"))
 let free_labels = ppl.filter(p, !(p.?sid.orValue("0000") in signers)).map(p, string(p.name))
-let v_cur_code = v_cur.trim().lowerAscii()
-let v_cur_ok = v_value == "" || v_cur_code.matches("^[a-z0-9]{1,5}$")
-let v_ok = v_value == "" || v_value.matches("^[0-9]+([.][0-9]+)?$")
-let facts = [["Company", co_name], ["Type", con.?value.?contract_type.orValue("")], ["Status", con.?value.hasValue() ? string(con.?value.?state.orValue("draft")) : ""], ["Value", con.?value.hasValue() ? money_w(con.?value.?amount.orValue(["eur", 0])[0], int(con.?value.?amount.orValue(["eur", 0])[1])) : ""], ["Start", day_s(day_of(int(con.?value.?start.orValue(0))))], ["End", day_s(day_of(int(con.?value.?ends_at.orValue(0))))], ["Signed", day_s(day_of(int(con.?value.?signed_at.orValue(0))))], ["Renewal", day_s(day_of(int(con.?value.?renewal_at.orValue(0))))], ["Notes", con.?value.?notes.orValue("")], ["Net cash flow", net_text]].filter(f, size(f) > 1 && f[1] != "")
+let facts = [["Company", co_name], ["Type", con.?fresh.?contract_type.orValue("")], ["Status", con.?fresh.hasValue() ? string(con.?fresh.?state.orValue("draft")) : ""], ["Value", con.?fresh.hasValue() ? money_w(con.?fresh.?amount.orValue(["eur", 0])[0], int(con.?fresh.?amount.orValue(["eur", 0])[1])) : ""], ["Start", day_s(day_of(int(con.?fresh.?start.orValue(0))))], ["End", day_s(day_of(int(con.?fresh.?ends_at.orValue(0))))], ["Signed", day_s(day_of(int(con.?fresh.?signed_at.orValue(0))))], ["Renewal", day_s(day_of(int(con.?fresh.?renewal_at.orValue(0))))], ["Notes", con.?fresh.?notes.orValue("")], ["Net cash flow", net_text]].filter(f, size(f) > 1 && f[1] != "")
 
 action set_signers() = call blood_business.capital.contract_set(data=draft)
     on ok
@@ -88,22 +78,6 @@ action remove_signer(label: string) = call blood_business.capital.contract_set(d
         reload con
     on err: toast danger err.message
 
-action add_version() = call blood_business.capital.contract_version_add(req={contract_sid=sid, title=v_title.trim(), summary=v_summary, terms=v_terms, document_sid="", signers=v_signers})
-    on ok
-        set m_version = false
-        toast success "Version added"
-        reload versions
-        reload con
-    on err: toast danger err.message
-
-action add_version_priced() = call blood_business.capital.contract_version_add(req={contract_sid=sid, title=v_title.trim(), summary=v_summary, terms=v_terms, document_sid="", signers=v_signers, value=[v_cur_code.matches("^[a-z0-9]{1,5}$") ? v_cur_code : "eur", int(double(v_value) * 1000000.0)]})
-    on ok
-        set m_version = false
-        toast success "Version added"
-        reload versions
-        reload con
-    on err: toast danger err.message
-
 action sign(s: string, t: string) = call blood_business.capital.contract_version_sign(sid=s)
     confirm {title=("Sign " + t + "?"), effect="Records your signature. When every signer has signed, this version is in force.", object=[["Version", t]], verb="Sign", tone="primary"}
     on ok
@@ -116,15 +90,15 @@ action sign(s: string, t: string) = call blood_business.capital.contract_version
 let lists_err = [companies.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), versions.?error.orValue({message="", code=0}), txs.?error.orValue({message="", code=0}), instruments.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
 BizFrame active="contract" title=name
-    PageHead name sub=(!con.?value.hasValue() ? "" : string(size(signers)) + " signers · " + string(size(vers)) + " versions")
-        if con.?value.hasValue()
+    PageHead name sub=(!con.?fresh.hasValue() ? "" : string(size(signers)) + " signers · " + string(size(vers)) + " versions")
+        if con.?fresh.hasValue()
             Button "Edit" icon="edit"
                 on click: set edit = sid
             Button "All about it" icon="link"
                 on click: go record(kind="contract", sid=sid)
         Button "All contracts" icon="chevron"
             on click: go contracts()
-        if con.?value.hasValue()
+        if con.?fresh.hasValue()
             if co_sid != ""
                 Button "Open company"
                     on click: go company(sid=co_sid)
@@ -138,12 +112,12 @@ BizFrame active="contract" title=name
                 reload versions
                 reload txs
                 reload instruments
-    if con.loading && !con.?value.hasValue()
+    if con.loading && !con.?fresh.hasValue()
         Skeleton rows=4
     elif sid == ""
         EmptyState "No contract is open." icon="file" action="All contracts"
             on action: go contracts()
-    elif con.?value.hasValue()
+    elif con.?fresh.hasValue()
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Signers · " + string(size(signer_rows))) padding=4
@@ -156,7 +130,7 @@ BizFrame active="contract" title=name
                     Col "" width="110px" sort=false align=right
                         Button "Remove" size=sm
                             on click
-                                set draft = con.?value.orValue(draft)
+                                set draft = con.?fresh.orValue(draft)
                                 set draft.signer_sids = signers.filter(x, x != s.sid)
                                 remove_signer(label=(s.name == "" ? "this person" : s.name))
                     empty
@@ -166,7 +140,7 @@ BizFrame active="contract" title=name
                         Select free_keys labels=free_labels value<=>adding_signer placeholder="Choose a person..."
                     Button "Add" disabled=(adding_signer == "")
                         on click
-                            set draft = con.?value.orValue(draft)
+                            set draft = con.?fresh.orValue(draft)
                             set draft.signer_sids = signers + [adding_signer]
                             set_signers()
         Card title=("Versions · " + string(size(vers))) padding=4
@@ -191,14 +165,7 @@ BizFrame active="contract" title=name
                         EmptyState "No version yet: add the original agreement" icon="grid"
                 Row gap=2
                     Button "Add a version"
-                        on click
-                            set v_title = ""
-                            set v_summary = ""
-                            set v_terms = ""
-                            set v_value = ""
-                            set v_signers = []
-                            set tried = false
-                            set m_version = true
+                        on click: set m_version = true
         Card title=("Cash flow · " + string(size(flows))) padding=4
             Table flows as t key=t.sid search=false clamp=true
                 Col "Date" width="120px" by=t.at
@@ -221,35 +188,14 @@ BizFrame active="contract" title=name
                 empty
                     EmptyState "No instrument linked to this contract" icon="grid"
         InvNotes kind="contract" sid=sid
-    Modal "Add a version" open=m_version width=520
-        on close: set m_version = false
-        Form gap=3
-            Field "Title" error=(tried && v_title.trim() == "" ? "Give the version a title." : "")
-                TextInput value<=>v_title placeholder="Amendment 1: day rate"
-            Field "What changes"
-                TextArea value<=>v_summary rows=2
-            Field "Terms (when there is no document)"
-                TextArea value<=>v_terms rows=3
-            Row gap=3
-                Field "Contract value as of this version" error=(tried && !v_ok ? "Enter a number." : "")
-                    TextInput value<=>v_value
-                Field "Currency" error=(tried && !v_cur_ok ? "Use 1 to 5 letters or digits." : "")
-                    TextInput value<=>v_cur
-            Field "Who signs" hint="None: in force as soon as added"
-                Row gap=2 wrap=true
-                    for p in ppl key p.?sid.orValue("0000") max 200
-                        Chip string(p.name) on=(p.?sid.orValue("0000") in v_signers)
-                            on click: set v_signers = (p.?sid.orValue("0000") in v_signers ? v_signers.filter(x, x != p.?sid.orValue("0000")) : v_signers + [p.?sid.orValue("0000")])
-        slot actions
-            Button "Cancel"
-                on click: set m_version = false
-            Button "Add" tone=primary
-                on click
-                    set tried = true
-                    if v_title.trim() != "" && v_ok && v_cur_ok && v_value == "": add_version()
-                    if v_title.trim() != "" && v_ok && v_cur_ok && v_value != "": add_version_priced()
     RecordEdit "contract" sid=edit
         on saved
             set edit = ""
             reload con
         on close: set edit = ""
+    CommandEdit "Add a version" d="capital" m="contract_version_add" open=m_version given={contract_sid=sid}
+        on done
+            set m_version = false
+            reload versions
+            reload con
+        on close: set m_version = false

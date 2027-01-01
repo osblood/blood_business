@@ -4,6 +4,10 @@
 # is still writing does not stop the rest from checking.
 
 component BizFrame(active: string, title: string = "Business")
+    command find "Find in everything" keys="mod+k"
+        browse "records"
+    command earlier "Back" keys="mod+["
+        go back
     AppShell clock="" app="apps/business/views/main"
         AppWindow title layout="wide"
             Side "Business" icon="chart"

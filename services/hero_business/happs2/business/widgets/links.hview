@@ -4,7 +4,7 @@ import "widgets/kinds"
 import "widgets/values"
 import "widgets/record"
 
-fn links_kept(f: string) -> bool = f in kept() || f.startsWith("converted_")
+fn links_kept(f: string) -> bool = f in kept()
 
 component RecordLinks(w: string, sid: string, r: any, name: string)
     event changed()

@@ -2,6 +2,7 @@
 view expense_claims "Expense claims"
 
 import "widgets/frame"
+import "widgets/fields"
 
 use blood_business.hr
 use blood_business.crm
@@ -28,12 +29,14 @@ query people = blood_business.crm.person_list_full()
 
 state editing: bool = false
 state f_date: string = ""
-state f_cur: string = "eur"
-state f_amount: int = 0
+state f_amount: any = ["eur", 0]
+# The receipt: a file, until the claim is there to keep it on.
+state f_file: any = null
 state f_cat: string = ""
 state f_desc: string = ""
 state tried: bool = false
 state form_error: string = ""
+guard editing && (f_desc != "" || f_file != null || f_amount != ["eur", 0]) "The claim is not submitted"
 
 state deciding: bool = false
 state d_sid: string = ""
@@ -48,22 +51,31 @@ fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (
 fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 
 let ps = people.?value.orValue([])
-let rows = claims.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), by=c.claimed_by, who=ps.filter(p, p.?sid.orValue("0000") == c.person_sid).map(p, p.name).join(""), date=c.date, cur=c.amount[0], amount=double(c.amount[1]) / 1000000.0, cat=c.category, desc=c.description, status=string(c.status), note=c.?decision_note.orValue(""), payroll=c.employee_sid != "", paid_in=c.pay_run_sid}).sortBy(c, (c.status == "submitted" ? 0 : 1) * 100000000000 - c.date)
+let rows = claims.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), by=c.claimed_by, who=ps.filter(p, p.?sid.orValue("0000") == c.person_sid).map(p, p.name).join(""), date=c.date, cur=c.amount[0], amount=double(c.amount[1]) / 1000000.0, cat=c.category, desc=c.description, receipt=c.receipt_sid, status=string(c.status), note=c.?decision_note.orValue(""), payroll=c.employee_sid != "", paid_in=c.pay_run_sid}).sortBy(c, (c.status == "submitted" ? 0 : 1) * 100000000000 - c.date)
 let waiting = rows.filter(r, r.status == "submitted")
 let curs = waiting.map(r, r.cur).sortBy(x, x)
 let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first().orValue("eur") in curs.slice(0, i))).map(i, curs.slice(i, i + 1).first().orValue("eur"))
 let waiting_line = cur_names.map(c, money_u(c, double(math.sum(waiting.filter(r, r.cur == c).map(r, r.amount))))).join(" · ")
 # The service files a claim for the person whose key is the caller's.
 let unlinked = form_error.contains("which person you are")
-let form_err = f_date == "" ? "Pick the date of the expense" : f_amount <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
+let form_err = f_date == "" ? "Pick the date of the expense" : f_amount == null || f_amount[1] <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
 
-action submit = call blood_business.hr.expense_claim_submit(req={date=at(f_date), amount=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), f_amount * 1000000], category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""})
+action submit = rpc(service="blood_business", domain="hr", method="expense_claim_submit", params=json.encode({req={date=at(f_date), amount=f_amount, category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""}}))
     on ok
         set editing = false
         toast success "Claim submitted"
         reload claims
+        if f_file != null: keep_receipt(c=json.decode(result).sid)
     on err
         set form_error = err.message.contains("not linked to a person") ? "The company records do not say yet which person you are, so no claim can be filed for you." : err.message
+
+# The file is kept on the claim first, and then named as its receipt.
+action keep_receipt(c: string) = rpc(service="blood_business", domain="business", method="attachment_upload", params=json.encode({req={kind="expense_claim", record_sid=c, name=f_file.name, mime=f_file.mime, content_base64=f_file.data, note="receipt"}}))
+    on ok: name_receipt(c=c, a=json.decode(result).sid)
+    on err: toast danger "The claim is there, but its receipt is not: " + err.message
+action name_receipt(c: string, a: string) = rpc(service="blood_business", domain="hr", method="expense_claim_receipt_set", params=json.encode({req={sid=c, receipt_sid=a}}))
+    on ok: reload claims
+    on err: toast danger "The claim is there, but its receipt is not: " + err.message
 
 action decide_raw = rpc(service="blood_business", domain="hr", method="expense_claim_decide", params="{\"req\":{\"sid\":" + json.encode(d_sid) + ",\"approve\":" + (d_approve ? "true" : "false") + ",\"note\":" + json.encode(d_note) + "}}")
     on ok
@@ -77,8 +89,8 @@ BizFrame active="expense_claims" title="Expense claims"
         Button "Claim an expense" tone=primary icon="plus"
             on click
                 set f_date = ui.today
-                set f_cur = "eur"
-                set f_amount = 0
+                set f_amount = ["eur", 0]
+                set f_file = null
                 set f_cat = ""
                 set f_desc = ""
                 set tried = false
@@ -98,6 +110,9 @@ BizFrame active="expense_claims" title="Expense claims"
                 Text c.cat
             Col "What for" by=c.desc
                 Text c.desc
+                if c.receipt != ""
+                    Button "Receipt" icon="file" size=sm tone=quiet
+                        on click: go record(kind="attachment", sid=c.receipt)
                 if c.note != ""
                     Text ("Note: " + c.note) tone=mut size=12
             Col "Amount" width="130px" by=c.amount align="right"
@@ -132,16 +147,17 @@ BizFrame active="expense_claims" title="Expense claims"
         Form gap=3
             Field "Date"
                 DateInput value<=>f_date
-            Row gap=3
-                Field "Currency"
-                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>f_cur
-                Field "Amount (whole units)"
-                    NumberInput value<=>f_amount min=0 max=1000000000
+            Field "Amount"
+                MoneyField need=true value<=>f_amount
             Field "Category"
                 TextInput value<=>f_cat label="Category" placeholder="travel, meals, equipment"
             Field "What it was for" error=(tried ? form_err : "")
                 TextArea value<=>f_desc rows=3
-            Text "A receipt can not be attached from here yet." tone=mut size=12
+            Row gap=2 align=center
+                Upload text=(f_file == null ? "Add the receipt" : "Another receipt") max=30000000
+                    on file: set f_file = file
+                if f_file != null
+                    Text f_file.name tone=mut size=13
             if form_error != ""
                 LoadError text=form_error title="Could not submit the claim" method="blood_business.hr.expense_claim_submit" hint=(unlinked && ui.person != "" ? "Send your Hero key to whoever manages these records. They put it on your entry under People, in Business on the web. If that is you, do it there yourself." : unlinked ? "Ask whoever manages these records to link you to your entry under People." : "")
         slot actions
