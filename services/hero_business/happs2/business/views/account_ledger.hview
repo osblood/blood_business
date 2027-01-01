@@ -35,6 +35,7 @@ state partner: string = ""
 query account = blood_business.accounting.account_get(sid=sid)
     when sid != ""
 query partners = blood_business.accounting.partner_list_full()
+    refresh every 30s
 
 let book = account.?value.?book_sid.orValue("0000")
 let title = account.?value.hasValue() ? (account.?value.?code.orValue("") + " " + account.?value.?name.orValue("")) : "Account"

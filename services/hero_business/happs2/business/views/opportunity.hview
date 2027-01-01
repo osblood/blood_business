@@ -3,29 +3,31 @@
 view opportunity "Opportunity"
 
 import "widgets/frame"
+import "widgets/edit"
+import "widgets/deal_close"
 
 use blood_business.deals
 use blood_business.crm
 use blood_business.notes
 
-fn micro_of(t: string) -> int = t.trim() == "" ? 0 : int(math.round(double(t) * 1000000.0))
-
+# The record in the form: its sid, or "new".
+state edit: string = ""
+# "won" or "lost", while the reason is asked.
+state closing_to: string = ""
 state sid: string = "" route
-state editing: bool = false
-state tried: bool = false
 state note_text: string = ""
-state f_name: string = ""
-state f_amount: string = ""
-state f_cur: string = "eur"
-state f_close: string = ""
 state draft: blood_business/deals/Deal = {name="-", kind="sale", stage="lead", value=["eur", 0], company_sid="", person_sids=[], owner_sid="", source="", next_step="", lost_reason="", lead_sid="", campaign_sid="", instrument_sid="", about="", tags=[]}
 
 query opp = blood_business.deals.deal_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query ints = blood_business.crm.interaction_list_full()
+    refresh every 30s
 query notes_q = blood_business.notes.note_list_full()
+    refresh every 30s
 
 let o = opp.?value.orValue(draft)
 let name = opp.?value.hasValue() ? string(opp.?value.?name.orValue("Opportunity")) : "Opportunity"
@@ -36,8 +38,6 @@ let co_sid = opp.?value.?company_sid.orValue("")
 let pe_sid = opp.?value.?person_sids.orValue([]).first().orValue("")
 let co_name = cos.filter(c, c.?sid.orValue("0000") == co_sid).map(c, string(c.name)).join("")
 let pe_name = people.?value.orValue([]).filter(p, p.?sid.orValue("0000") == pe_sid).map(p, string(p.name)).join("")
-let co_sids = [""] + cos.map(c, c.?sid.orValue("0000"))
-let co_names = ["No company"] + cos.map(c, string(c.name))
 let amount = double(o.value[1]) / 1000000.0
 let cur = o.value[0].upperAscii()
 let close_text = has(o.expected_close) ? string(timestamp(o.expected_close)).substring(0, 10) : ""
@@ -45,18 +45,17 @@ let facts = [["Customer", co_name], ["Contact", pe_name], ["Kind", string(o.kind
 let history = ints.?value.orValue([]).filter(i, sid in i.deal_sids).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), at=i.at})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.deal_sids)
 
-# Saves the draft; the typed amount is written into the money first.
-action save_amount() = call blood_business.deals.deal_set(data=draft)
+
+# Saves the whole deal as it was read, with its new chance.
+action save_chance() = call blood_business.deals.deal_set(data=draft)
     on ok
-        set editing = false
         toast success "Saved"
         reload opp
     on err: toast danger err.message
 
-# Saves the draft as read, the money left as it is.
-action save_stage() = call blood_business.deals.deal_set(data=draft)
+action move(to: string) = rpc(service="blood_business", domain="deals", method="deal_move", params=json.encode({req={deal_sid=sid, stage=to, note=""}}))
     on ok
-        toast success ("Now " + stage)
+        toast success ("Now " + to)
         reload opp
     on err: toast danger err.message
 
@@ -85,17 +84,12 @@ BizFrame active="opportunity" title=name
     PageHead name sub=o.about
         if opp.?value.hasValue()
             Button "Edit" icon="edit"
-                on click
-                    set draft = opp.?value.orValue(draft)
-                    set f_name = name
-                    set f_amount = string(amount)
-                    set f_cur = o.value[0]
-                    set f_close = close_text
-                    set draft.value = [(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), 0]
-                    set tried = false
-                    set editing = true
+                on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
+        if opp.?value.hasValue()
+            Button "All about it" icon="link"
+                on click: go record(kind="deal", sid=sid)
         Button "Pipeline" icon="chevron"
             on click: go pipeline()
     LoadError of=opp method="blood_business.deals.deal_get" retry=true
@@ -119,16 +113,15 @@ BizFrame active="opportunity" title=name
                     for s in stages key s max 10
                         Chip s on=(s == stage)
                             on click
-                                set draft = opp.?value.orValue(draft)
-                                set draft.stage = json.decode(json.encode(s), DealStage).orValue(draft.?stage.orValue("lead"))
-                                if s != stage: save_stage()
+                                if s != stage && s in ["won", "lost"]: set closing_to = s
+                                if s != stage && !(s in ["won", "lost"]): move(to=s)
                 Row gap=3 align=center
                     Text "Chance of winning" tone=mut
                     NumberInput value=opp.?value.?probability.orValue(0) min=0 max=100 step=5 width="120px"
                         on change
                             set draft = opp.?value.orValue(draft)
                             set draft.probability = value
-                            save_stage()
+                            save_chance()
         Row gap=4 align=start
             Column gap=4 grow=1
                 Card title="Details" padding=4
@@ -164,47 +157,13 @@ BizFrame active="opportunity" title=name
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running
                             on click: add_note()
-    Modal "Edit opportunity" open=editing width=520
-        on close: set editing = false
-        Form gap=3
-            on submit
-                if f_name.trim() != "":
-                    set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                    set draft.value = [draft.value[0], micro_of(f_amount)]
-                    save_amount()
-            Field "Name" error=(tried && f_name.trim() == "" ? "Give the opportunity a name." : "")
-                TextInput value<=>f_name
-            Field "Customer"
-                Select co_sids labels=co_names value<=>draft.company_sid placeholder="No company"
-            Row gap=3
-                Field "Value"
-                    TextInput value<=>f_amount placeholder="0"
-                Field "Currency"
-                    Select ["eur", "usd", "gbp", "chf"] value=f_cur
-                        on change
-                            set f_cur = value
-                            set draft.value = [(value == "usd" ? "usd" : value == "gbp" ? "gbp" : value == "chf" ? "chf" : "eur"), 0]
-            Row gap=3
-                Field "Expected close"
-                    DateInput value<=>f_close
-                Field "Kind"
-                    Select ["investment", "fundraise", "sale", "partnership", "acquisition", "exit", "other"] value=string(draft.kind)
-                        on change: set draft.kind = json.decode(json.encode(value), DealKind).orValue(draft.kind)
-            Row gap=3
-                Field "Source"
-                    TextInput value<=>draft.source
-                Field "Next step"
-                    TextInput value<=>draft.next_step
-            Field "Description"
-                TextArea value<=>draft.about rows=3
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if f_close != "": set draft.expected_close = int(timestamp(f_close + "T00:00:00Z"))
-                    if f_name.trim() != "":
-                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                        set draft.value = [draft.value[0], micro_of(f_amount)]
-                        save_amount()
+    RecordEdit "deal" sid=edit
+        on saved
+            set edit = ""
+            reload opp
+        on close: set edit = ""
+    DealClose sid name=name to=closing_to
+        on done
+            set closing_to = ""
+            reload opp
+        on close: set closing_to = ""

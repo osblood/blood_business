@@ -7,8 +7,11 @@ import "widgets/frame"
 use blood_business.crm
 
 query quotes = blood_business.crm.quote_list_full()
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 
 state creating: bool = false
 state tried: bool = false

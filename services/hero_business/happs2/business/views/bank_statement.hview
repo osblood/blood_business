@@ -43,7 +43,9 @@ state draft: BankStatement = {book_sid="", bank_account_sid="", number="", date=
 query st = blood_business.accounting.bank_statement_get(sid=sid)
     when sid != ""
 query banks = blood_business.accounting.bank_account_list_full()
+    refresh every 30s
 query accounts = blood_business.accounting.account_list_full()
+    refresh every 30s
 
 let ls = st.?value.?lines.orValue([])
 let book = st.?value.?book_sid.orValue("0000")

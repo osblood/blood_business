@@ -4,6 +4,7 @@
 view pnl "Profit & loss"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 use blood_business.accounting
@@ -12,6 +13,8 @@ use blood_business.accounting
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
@@ -26,8 +29,11 @@ fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + gro
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query entries = blood_business.finance.pnl_entry_list_full()
+    refresh every 30s
 query products = blood_business.finance.product_list_full()
+    refresh every 30s
 
 state book_sid: string = ""
 state src: string = ""
@@ -193,9 +199,12 @@ BizFrame active="pnl" title="Profit & loss"
                         Text (e.cur + " " + string(int(e.amount)))
                     Col "Memo" by=e.memo
                         Text e.memo tone=mut
-                    Col "" width="90px" sort=false
-                        Button "Delete" size=sm
-                            on click: set del = e.sid
+                    Col "" width="160px" sort=false
+                        Row gap=2 justify=end
+                            Button "Edit" size=sm
+                                on click: set edit = e.sid
+                            Button "Delete" size=sm
+                                on click: set del = e.sid
                     empty
                         EmptyState "No figures yet: add the first month."
     Modal "Book P&L figures" open=creating width=520
@@ -227,3 +236,8 @@ BizFrame active="pnl" title="Profit & loss"
     Confirm ("Delete " + lines.filter(r, r.sid == del).map(r, r.category + ", " + day_s(r.month)).join("") + "?") open=(del != "") effect="The figure is removed from the P&L for good." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""
+    RecordEdit "pnl_entry" sid=edit
+        on saved
+            set edit = ""
+            reload entries
+        on close: set edit = ""

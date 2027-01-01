@@ -1,0 +1,48 @@
+# The map of a record: what it is linked with, in both directions, and how those are linked with each other.
+# A press on one puts it in the middle.
+
+import "widgets/kinds"
+import "widgets/values"
+
+component RecordMap(w: string, sid: string)
+    state at_w: string = w
+    state at: string = sid
+    let ks = kind_list()
+    let refs = ref_list()
+    fn kind(x: string) -> any = ks.filter(y, y.w == x).first().orValue({})
+    let need = ([at_w] + refs.filter(x, x.on == at_w).map(x, x.to) + refs.filter(x, x.to == at_w).map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
+    query lists = each need -> rpc(service="blood_business", domain=kind(item).d, method=item + "_list_full")
+    let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
+    fn rows_of(x: string) -> any = known.filter(y, y.w == x).map(y, y.rows).first().orValue([])
+    fn names(r: any, x: any) -> [string] = x.many ? r[?x.f].orValue([]) : is_open(r[?x.f]) ? [] : [r[x.f]]
+    let me = rows_of(at_w).filter(r, r.sid == at).first().orValue({})
+    let out = refs.filter(x, x.on == at_w).map(x, names(me, x).map(s, {w=x.to, sid=s})).flatten()
+    let inn = refs.filter(x, x.to == at_w).map(x, rows_of(x.on).filter(r, at in names(r, x)).map(r, {w=x.on, sid=r.sid})).flatten()
+    # A few of each kind before many of one.
+    let found = (out + inn).filter(n, !(n.w == at_w && n.sid == at)).distinct()
+    let near = found.map(n, n.w).distinct().map(t, found.filter(n, n.w == t).slice(0, math.least(14, size(found.filter(n, n.w == t))))).flatten()
+    let seen = [{w=at_w, sid=at}] + near
+    let nodes = seen.map(n, {id=n.w + "|" + n.sid, label=called(n.w, n.sid, ks, known), sub=kind(n.w).one, kind="group", group=kind(n.w).area, weight=(n.w == at_w && n.sid == at ? 12 : 3), parent="", ring=(n.w == at_w && n.sid == at), tip=kind(n.w).one})
+    let lines = seen.map(n, refs.filter(x, x.on == n.w).map(x, names(rows_of(n.w).filter(r, r.sid == n.sid).first().orValue({}), x).filter(s, seen.exists(m, m.w == x.to && m.sid == s)).map(s, {from=n.w + "|" + n.sid, to=x.to + "|" + s, kind=(n.sid == at && n.w == at_w || s == at && x.to == at_w ? "feeds" : "affects"), weight=1, dim=false})).flatten()).flatten()
+    Column gap=2 width="fill"
+        LoadError of=lists title="The linked records could not be read" retry=true
+            on retry: reload lists
+        Row gap=2 align=center width="fill"
+            Text (string(size(found)) + (size(found) == 1 ? " record is" : " records are") + " linked with " + called(at_w, at, ks, known) + (size(near) < size(found) ? ", " + string(size(near)) + " of them are shown" : "")) tone=mut size=13 fill=true
+            if at != sid || at_w != w
+                Button "Back to the first" size=sm
+                    on click
+                        set at_w = w
+                        set at = sid
+                Button "Open" size=sm tone=primary
+                    on click: go record(kind=at_w, sid=at)
+        if lists.loading && me == {}
+            Skeleton rows=8
+        elif size(found) == 0
+            EmptyState "It is not linked with anything yet." icon="link"
+        else
+            Graph3D nodes links=lines height=560
+                on select
+                    if key != ""
+                        set at_w = key.split("|")[0]
+                        set at = key.split("|")[1]

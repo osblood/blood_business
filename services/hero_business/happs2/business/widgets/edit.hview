@@ -1,0 +1,40 @@
+# The form of one record over the page that shows it: made, changed and taken away.
+
+import "widgets/kinds"
+import "widgets/values"
+import "widgets/record"
+import "widgets/links"
+
+# Open as long as `sid` is filled; "new" makes one, and `given` is what is known of it.
+component RecordEdit(w: string, sid: string, given: any = {})
+    event saved()
+    event close()
+    let ks = kind_list()
+    let k = ks.filter(x, x.w == w).first().orValue({})
+    let is_new = sid == "new"
+    query spec = rpc(service="blood_business", domain=k.d, method="rpc.discover")
+        when sid != ""
+    query rec = rpc(service="blood_business", domain=k.d, method=w + "_get", params=json.encode({sid=sid}))
+        when sid != "" && sid != "new"
+    # While another record is read, the one before it is still the answer.
+    let got = [is_new ? given : rec.?value.orValue({})].filter(r, (is_new || r.?sid.orValue("") == sid) && spec.?value.?components.hasValue())
+    Modal ((is_new ? "New " : "Edit ") + k.?one.orValue("").lowerAscii()) open=(sid != "") width=780
+        on close: emit close()
+        LoadError of=rec method=(w + "_get") retry=true
+            on retry: reload rec
+        LoadError of=spec retry=true
+            on retry: reload spec
+        if size(got) == 0 && !rec.?error.hasValue() && !spec.?error.hasValue()
+            Skeleton rows=6
+        for r in got key json.encode(r)
+            RecordForm k start=r spec=spec.value ks=ks
+                on saved: emit saved()
+                on cancel: emit close()
+            if !is_new
+                Row gap=2 align=center width="fill"
+                    Button "Links, files and what happened" icon="link" size=sm
+                        on click: go record(kind=w, sid=sid)
+                    Spacer
+                    if k.drop != ""
+                        DeleteRecord w sid=sid name=name_of(w, r, ks, [])
+                            on gone: emit saved()

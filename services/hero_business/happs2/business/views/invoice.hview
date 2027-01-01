@@ -2,6 +2,7 @@
 view invoice "Invoice"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 use blood_business.crm
@@ -10,6 +11,8 @@ use blood_business.accounting
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -45,8 +48,11 @@ state draft: Invoice = {number="", kind="sales", status="draft", company_sid="",
 query inv = blood_business.finance.invoice_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query banks = blood_business.accounting.bank_account_list_full()
+    refresh every 30s
 
 let status = string(inv.?value.?status.orValue("draft"))
 let kind = string(inv.?value.?kind.orValue("sales"))
@@ -104,6 +110,11 @@ let lists_err = [companies.?error.orValue({message="", code=0}), books.?error.or
 
 BizFrame active="invoice" title=("Invoice " + number)
     PageHead ((kind == "purchase" ? "Bill " : "Invoice ") + number) sub=company
+        if inv.?value.hasValue() && status == "draft" && !booked
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="invoice", sid=sid)
         Button "All invoices" icon="chevron"
             on click: go invoices()
         if inv.?value.hasValue()
@@ -211,3 +222,8 @@ BizFrame active="invoice" title=("Invoice " + number)
             Button "Cancel the invoice" tone=danger
                 disabled = c_reason == "" || (booked && c_date == "") || cancel_it.running
                 on click: cancel_it()
+    RecordEdit "invoice" sid=edit
+        on saved
+            set edit = ""
+            reload inv
+        on close: set edit = ""

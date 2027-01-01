@@ -41,8 +41,11 @@ state s_bank: string = ""
 state draft: TaxReturn = {book_sid="", kind="vat", jurisdiction="", period_start=0, period_end=0, grids={}, payable={amount=["eur", 0], negative=False}, status="draft", reference="", settlement_entry_sid=""}
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query returns = blood_business.accounting.tax_return_list_full()
+    refresh every 30s
 query banks = blood_business.accounting.bank_account_list_full()
+    refresh every 30s
 
 let blist = books.?value.orValue([])
 let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")

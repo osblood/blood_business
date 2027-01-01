@@ -22,7 +22,9 @@ fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + gro
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query products = blood_business.finance.product_list_full()
+    refresh every 30s
 query pnl = blood_business.finance.pnl_entry_list_full()
+    refresh every 30s
 
 state creating: bool = false
 state tried: bool = false

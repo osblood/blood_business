@@ -1,0 +1,193 @@
+# The fields of a record or a request, as the contract of the service tells them, also those inside lines and parts.
+# Every value that has no field here stays in the record as it was.
+
+import "widgets/kinds"
+import "widgets/values"
+
+component NumberField(whole: bool = false, need: bool = false)
+    bind value: any = null
+    state typed: string = ""
+    state edited: bool = false
+    let fine = !edited || (typed.trim() == "" ? !need : typed.trim().matches(whole ? "^-?[0-9]+$" : "^-?[0-9]+([.][0-9]+)?$"))
+    Column gap=1 width="fill"
+        TextInput value=(edited ? typed : value == null ? "" : string(value)) width="fill"
+            on input
+                set typed = value
+                set edited = true
+                if typed.trim() == "" && !need: set value = null
+                if typed.trim().matches(whole ? "^-?[0-9]+$" : "^-?[0-9]+([.][0-9]+)?$"): set value = whole ? int(typed.trim()) : double(typed.trim())
+        if !fine
+            Text (whole ? "A whole number, please" : "A number, please, such as 12.5") size=12.5 tone=danger
+
+# An amount and its currency. `signed`: it may be below zero.
+component MoneyField(signed: bool = false, need: bool = false)
+    bind value: any = null
+    state typed: string = ""
+    state edited: bool = false
+    state code: string = "eur"
+    let pair = signed ? value.?amount : value
+    let cur = pair == null ? code : pair[0]
+    let now = pair == null ? 0 : signed && value.?negative ? -pair[1] : pair[1]
+    fn made(c: string, m: int, signed: bool) -> any = signed ? {amount=[c, math.abs(m)], negative=(m < 0)} : [c, math.abs(m)]
+    let fine = !edited || (typed.trim() == "" ? !need : is_amount(typed) && (signed || !typed.trim().startsWith("-")))
+    Column gap=1 width="fill"
+        Row gap=1.5 width="fill" align=center
+            TextInput value=(edited ? typed : pair == null ? "" : to_units(now)) fill=true
+                on input
+                    set typed = value
+                    set edited = true
+                    if typed.trim() == "" && !need: set value = null
+                    if is_amount(typed): set value = made(cur, to_micro(typed), signed)
+            TextInput value=cur.upperAscii() width="76px" label="Currency"
+                on input
+                    set code = value.trim().lowerAscii()
+                    if pair != null && code.matches("^[a-z0-9]{1,5}$"): set value = made(code, now, signed)
+        if !fine
+            Text "An amount, please, such as 1250.50" size=12.5 tone=danger
+
+# A day, with the hour where it matters (UTC). Another day keeps the hour.
+component MomentField(clock: bool = false, need: bool = false)
+    bind value: any = null
+    let old = value == null ? 0 : value
+    Row gap=1.5 width="fill" align=center
+        DateInput value=(old == 0 ? "" : day_text(old)) placeholder="No date" fill=true
+            on change: set value = value == "" ? null : int(timestamp(value + "T00:00:00Z")) + old % 86400
+        if clock && old != 0
+            TimeInput value=time_text(old) step=15 width="110px"
+                on change: set value = old - old % 86400 + int(value.substring(0, 2)) * 3600 + int(value.substring(3, 5)) * 60
+
+# One record of a kind, or several.
+component RecordField(k: string, ks: any, many: bool = false)
+    bind value: any = null
+    let need = named_by(k, ks)
+    query rows = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    let got = rows.?value.orValue([])
+    let known = lists.range(size(need)).map(i, {w=need[i], rows=got[?i].orValue([])})
+    let cur = many ? (value == null ? [] : value) : is_open(value) ? [] : [value]
+    SearchSelect options=got[?0].orValue([]).map(r, {key=r.sid, label=name_of(k, r, ks, known)}) value=cur multi=many loading=rows.loading error=rows.?error.?message.orValue("") placeholder=("Find " + ks.filter(x, x.w == k).map(x, x.one.lowerAscii()).first().orValue("one") + "…")
+        on change: set value = many ? value : value.first().orValue("")
+        on retry: reload rows
+
+component MomentsField
+    bind value: any = null
+    let days = value == null ? [] : value
+    Column gap=1.5 width="fill"
+        for i, t in days key (string(i) + string(t)) max 400
+            Row gap=1.5 align=center
+                Text (date.nice(day_text(t)) + " " + time_text(t))
+                Button "Remove" icon="x" icon_only=true size=sm tone=quiet
+                    on click: set value = days.filter(x, x != t)
+        DateInput value="" placeholder="Add a day" width="190px"
+            on change
+                if value != "": set value = days + [int(timestamp(value + "T00:00:00Z"))]
+
+# What the contract leaves open, as JSON.
+component JsonField
+    bind value: any = null
+    state typed: string = json.encode(value)
+    Column gap=1 width="fill"
+        TextArea value<=>typed rows=4
+            on change
+                if json.decode(typed) != null: set value = json.decode(typed)
+        if typed.trim() != "" && typed.trim() != "null" && json.decode(typed) == null
+            Text "This is not JSON yet, so it is not kept" size=12.5 tone=danger
+
+# The rows of a record, such as the lines of an invoice.
+component RowsField(name: string, type: string, q: any, all: any, ks: any, tried: bool = false)
+    bind value: any = null
+    # Rows after one that goes are new on the screen: nothing typed stays behind in the wrong one.
+    state round: int = 0
+    let rows = value == null ? [] : value
+    Column gap=2 width="fill"
+        for i, x in rows key (string(round) + "/" + string(i)) max 500
+            Column gap=2 padding=3 radius=12 bg="sunken" width="fill"
+                Row gap=2 align=center width="fill"
+                    Text (words_of(name) + " " + string(i + 1)) size=12.5 tone=mut weight=medium fill=true
+                    Button "Up" icon="chevron_up" icon_only=true size=sm tone=quiet disabled=(i == 0)
+                        on click
+                            set value = rows.slice(0, i - 1) + [rows[i], rows[i - 1]] + rows.slice(i + 1)
+                            set round = round + 1
+                    Button "Remove" icon="trash" icon_only=true size=sm tone=quiet
+                        on click
+                            set value = rows.slice(0, i) + rows.slice(i + 1)
+                            set round = round + 1
+                Fields type props=q.?properties.orValue({}) needed=q.?required.orValue([]) all=all ks=ks tried=tried value<=>value[i]
+        Button ("Add " + (rows == [] ? "the first one" : "another")) icon="plus" size=sm
+            on click: set value = rows + [blank(q, all)]
+
+component OneField(n: string, p: any, type: string, need: bool, all: any, ks: any, about: string = "", tried: bool = false)
+    bind value: any = null
+    let q = full(p, all)
+    let to = about != "" ? about : kind_for(p, n, type, ks)
+    let h = how(n, q, all, to)
+    let hint = cel.bind(d, p.?description.orValue(""), h == "moment" || h == "money" || d.contains("?=") || d.contains("\"\"=") || d.startsWith("SmartID") ? "" : d)
+    Field (words_of(n) + (need && h != "bool" ? " *" : "")) hint=hint error=(tried && need && h != "bool" && h != "rows" && value == null ? "This is needed" : tried && need && h in ["text", "record"] && value == "" ? "This is needed" : "")
+        if h == "bool"
+            Switch "" value=(value == true)
+                on change: set value = value
+        elif h == "choice"
+            Select (need ? q.enum : [""] + q.enum) labels=(need ? q.enum.map(x, x.replace("_", " ")) : ["Not set"] + q.enum.map(x, x.replace("_", " "))) value=(value == null ? "" : value) width="fill"
+                on change: set value = value == "" ? null : value
+        elif h == "choices"
+            Row gap=1.5 wrap=true
+                for x in full(q.items, all).enum key x max 100
+                    Chip x.replace("_", " ") on=(value != null && x in value)
+                        on click: set value = value != null && x in value ? value.filter(y, y != x) : (value == null ? [] : value) + [x]
+        elif h == "moment"
+            MomentField clock=has_clock(n) need=need value<=>value
+        elif h == "moments"
+            MomentsField value<=>value
+        elif h == "money" || h == "signed"
+            MoneyField signed=(h == "signed") need=need value<=>value
+        elif h == "whole" || h == "decimal"
+            NumberField whole=(h == "whole") need=need value<=>value
+        elif h == "record" || h == "records"
+            RecordField to ks=ks many=(h == "records") value<=>value
+        elif h == "words"
+            TagInput value=(value == null ? [] : value)
+                on change: set value = value
+        elif h == "rows"
+            RowsField n type=q.items[?"$ref"].orValue("").split("/").last() q=full(q.items, all) all=all ks=ks tried=tried value<=>value
+        elif h == "part"
+            if value == null
+                Button "Fill in" icon="plus" size=sm
+                    on click: set value = blank(q, all)
+            else
+                Column gap=2 padding=3 radius=12 bg="sunken" width="fill"
+                    Fields type=p[?"$ref"].orValue("").split("/").last() props=q.properties needed=q.?required.orValue([]) all=all ks=ks tried=tried value<=>value
+                    if !need
+                        Button "Leave it out" size=sm tone=quiet
+                            on click: set value = null
+        elif h == "long"
+            TextArea value=(value == null ? "" : value) rows=(n in ["ics", "hflow", "content_base64"] ? 6 : 3)
+                on change: set value = value
+            if n in ["ics", "hflow", "content_base64"]
+                FilePicker "Take it from a file"
+                    on files: set value = n == "content_base64" ? files[0].data : base64.text(files[0].data)
+        elif h == "text"
+            TextInput value=(value == null ? "" : value) width="fill"
+                on input: set value = value == "" && !need && !p.?default.hasValue() ? null : value
+        else
+            JsonField value<=>value
+
+# `first`: the fields that matter most. Of a long record only those and the filled ones show, until the rest is asked for.
+component Fields(type: string, props: any, needed: [string], all: any, ks: any, skip: [string] = [], first: [string] = [], about: string = "", tried: bool = false)
+    bind value: any = {}
+    state more: bool = false
+    # What is filled when the form opens: a field does not come or go while somebody types.
+    state filled: [string] = props.keys().filter(n, !is_open(value[?n]) && value[?n] != false && value[?n] != 0)
+    let names = props.keys().filter(n, !(n in skip))
+    let lead = (["name", "title", "subject", "display_name", "number"].filter(n, n in names) + needed.filter(n, n in names) + first.filter(n, n in names) + names.filter(n, n in filled)).distinct()
+    let rest = names.filter(n, !(n in lead))
+    let shown = more || size(names) <= 8 || size(rest) < 3 ? lead + rest : lead
+    let hows = shown.map(n, {n=n, h=how(n, full(props[n], all), all, kind_for(props[n], n, type, ks))})
+    let wide = ["long", "rows", "part", "records", "words", "choices", "moments", "json"]
+    Column gap=3 width="fill"
+        Grid columns=2 gap=3 width="fill"
+            for f in hows.filter(f, !(f.h in wide)) key f.n max 200
+                OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks about=(f.n != "sid" && f.n != "record_sid" ? "" : type in ["ItemRef", "AttachmentUploadReq"] ? value.?kind.orValue("") : about) tried=tried value<=>value[f.n]
+        for f in hows.filter(f, f.h in wide) key f.n max 200
+            OneField f.n p=props[f.n] type=type need=(f.n in needed) all=all ks=ks tried=tried value<=>value[f.n]
+        if size(shown) < size(names)
+            Button (string(size(names) - size(shown)) + " more fields") icon="chevron_down" size=sm tone=quiet
+                on click: set more = true

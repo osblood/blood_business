@@ -2,6 +2,7 @@
 view department "Department"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.hr
 use blood_business.crm
@@ -9,6 +10,8 @@ use blood_business.crm
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -26,10 +29,15 @@ state sid: string = "" route
 query dept = blood_business.hr.department_get(sid=sid)
     when sid != ""
 query employees = blood_business.hr.employee_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query openings = blood_business.hr.opening_list_full()
+    refresh every 30s
 query candidates = blood_business.hr.candidate_list_full()
+    refresh every 30s
 query ccs = blood_business.hr.cost_center_list_full()
+    refresh every 30s
 
 let name = dept.?value.?name.orValue("Department")
 let ps = people.?value.orValue([])
@@ -47,6 +55,11 @@ let lists_err = [employees.?error.orValue({message="", code=0}), people.?error.o
 
 BizFrame active="department" title=name
     PageHead name sub=(dept.?value.hasValue() ? "Department" : "")
+        if dept.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="department", sid=sid)
         Button "All departments" icon="chevron"
             on click: go departments()
     LoadError of=dept method="blood_business.hr.department_get" retry=true
@@ -104,3 +117,8 @@ BizFrame active="department" title=name
                     Text c.budget
                 empty
                     EmptyState "No cost centers." icon="grid"
+    RecordEdit "department" sid=edit
+        on saved
+            set edit = ""
+            reload dept
+        on close: set edit = ""

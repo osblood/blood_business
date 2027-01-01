@@ -3,58 +3,30 @@
 view activities "Activities"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.crm
 use blood_business.deals
 
 query acts = blood_business.crm.activity_list_full()
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
-query opps = blood_business.deals.deal_list_full()
-query leads = blood_business.crm.lead_list_full()
+    refresh every 30s
 
-state open: bool = false
-state is_new: bool = true
-state tried: bool = false
-state f_subject: string = ""
-state f_due: string = ""
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state draft: Activity = {subject="-", kind="call", priority="normal", done=false, owner_sid="", company_sid="", person_sid="", deal_sid="", lead_sid="", case_sid="", event_sid="", interaction_sid="", notes=""}
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 
-let kinds = ["call", "email", "meeting", "follow_up", "demo", "other"]
-let prios = ["low", "normal", "high", "urgent"]
 let cos = companies.?value.orValue([])
 let pps = people.?value.orValue([])
-let ops = opps.?value.orValue([])
-let lds = leads.?value.orValue([])
-let co_sids = [""] + cos.map(c, c.?sid.orValue("0000"))
-let co_names = ["No company"] + cos.map(c, string(c.name))
-let pe_sids = [""] + pps.map(p, p.?sid.orValue("0000"))
-let pe_names = ["No person"] + pps.map(p, string(p.name))
-let op_sids = [""] + ops.map(o, o.?sid.orValue("0000"))
-let op_names = ["No deal"] + ops.map(o, string(o.name))
-let ld_sids = [""] + lds.map(l, l.?sid.orValue("0000"))
-let ld_names = ["No lead"] + lds.map(l, string(l.name))
 let rows = acts.?value.orValue([]).map(a, {sid=a.?sid.orValue("0000"), subject=string(a.subject), kind=string(a.kind), prio=string(a.priority), done=a.done, state=(a.done ? "done" : "to do"), due=(has(a.due_date) ? day(a.due_date) : ""), owner=a.owner_sid, who=cos.filter(c, c.?sid.orValue("0000") == a.company_sid).map(c, string(c.name)).join("") + pps.filter(p, p.?sid.orValue("0000") == a.person_sid).map(p, string(p.name)).join(" ")})
 let n_todo = rows.filter(r, !r.done).size()
-
-action save() = call blood_business.crm.activity_set(data=draft)
-    on ok
-        set open = false
-        toast success "Activity saved"
-        reload acts
-    on err: toast danger err.message
-
-action remove() = call blood_business.crm.activity_delete(sid=draft.?sid.orValue("0000"))
-    confirm {title="Delete this activity?", effect="The activity is removed.", object=[["Activity", string(draft.subject)]], verb="Delete"}
-    on ok
-        set open = false
-        toast "Activity deleted"
-        reload acts
-    on err: toast danger err.message
 
 action toggle(sid: string) = call blood_business.crm.activity_set(data=draft)
     on ok: reload acts
@@ -63,26 +35,14 @@ action toggle(sid: string) = call blood_business.crm.activity_set(data=draft)
 BizFrame active="activities" title="Activities"
     PageHead "Activities" sub=(acts.?value.hasValue() ? string(n_todo) + " to do · " + string(size(rows) - n_todo) + " done" : "")
         Button "Add activity" tone=primary icon="plus"
-            on click
-                set draft = {subject="-", kind="call", priority="normal", done=false, owner_sid="", company_sid="", person_sid="", deal_sid="", lead_sid="", case_sid="", event_sid="", interaction_sid="", notes=""}
-                set f_subject = ""
-                set f_due = ""
-                set tried = false
-                set is_new = true
-                set open = true
+            on click: set edit = "new"
     LoadError of=acts method="blood_business.crm.activity_list_full" retry=true
         on retry: reload acts
     if acts.loading && !acts.?value.hasValue()
         Skeleton rows=6
     elif acts.?value.hasValue()
         Table rows as a key=a.sid clamp=true
-            on select
-                set draft = acts.?value.orValue([]).filter(x, x.?sid.orValue("0000") == key).first().orValue(draft)
-                set f_subject = string(draft.subject)
-                set f_due = has(draft.due_date) ? day(draft.due_date) : ""
-                set tried = false
-                set is_new = false
-                set open = true
+            on select: set edit = key
             Col "Done" width="90px" by=a.state filter=true start="to do"
                 Badge a.state tone=(a.done ? "success" : "neutral")
             Col "What" by=a.subject
@@ -105,51 +65,8 @@ BizFrame active="activities" title="Activities"
                         toggle(sid=a.sid)
             empty
                 EmptyState "Nothing here" icon="check"
-    Modal (is_new ? "New activity" : "Edit activity") open=open width=560
-        on close: set open = false
-        Form gap=3
-            on submit
-                if f_subject.trim() != "":
-                    set draft.subject = f_subject.trim() != "" ? f_subject.trim() : "-"
-                    save()
-            Field "What has to be done" error=(tried && f_subject.trim() == "" ? "Say what has to be done." : "")
-                TextInput value<=>f_subject placeholder="Send the revised term sheet"
-            Row gap=3
-                Field "Kind"
-                    Select kinds value=string(draft.kind)
-                        on change: set draft.kind = json.decode(json.encode(value), ActivityKind).orValue(draft.kind)
-                Field "Priority"
-                    Select prios value=string(draft.priority)
-                        on change: set draft.priority = json.decode(json.encode(value), CrmPriority).orValue(draft.priority)
-                Field "Due"
-                    DateInput value<=>f_due
-            Row gap=3
-                Field "Owner sid"
-                    TextInput value<=>draft.owner_sid
-                Field "Company"
-                    Select co_sids labels=co_names value<=>draft.company_sid
-            Row gap=3
-                Field "Person"
-                    Select pe_sids labels=pe_names value<=>draft.person_sid
-                Field "Deal"
-                    Select op_sids labels=op_names value<=>draft.deal_sid
-                Field "Lead"
-                    Select ld_sids labels=ld_names value<=>draft.lead_sid
-            Switch "Done" value<=>draft.done
-            Field "Notes"
-                TextArea value<=>draft.notes rows=3
-        slot actions
-            FormActions
-                Button "Cancel"
-                    on click: set open = false
-                Button "Save" tone=primary
-                    on click
-                        set tried = true
-                        if f_due != "": set draft.due_date = int(timestamp(f_due + "T00:00:00Z"))
-                        if f_subject.trim() != "":
-                            set draft.subject = f_subject.trim() != "" ? f_subject.trim() : "-"
-                            save()
-                slot danger
-                    if !is_new
-                        Button "Delete" tone=danger busy=remove.running
-                            on click: remove()
+    RecordEdit "activity" sid=edit given={done=false}
+        on saved
+            set edit = ""
+            reload acts
+        on close: set edit = ""

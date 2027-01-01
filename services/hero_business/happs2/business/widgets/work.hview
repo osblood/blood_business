@@ -1,0 +1,93 @@
+# The work of the planner that is about a record: a project there, tied with a link of this service.
+# Without a planner the rest of the happ works all the same.
+
+import "widgets/kinds"
+import "widgets/values"
+
+fn work_kinds() -> [string] = ["company", "person", "deal", "instrument", "contract"]
+
+# A project with its tasks. `boards` and `cards` are those of all projects.
+component ProjectCard(p: any, boards: any, cards: any, most: int = 8)
+    event changed()
+    state task: string = ""
+    let mine = boards.filter(b, b.project_sid == p.sid)
+    let board = mine.first().orValue({sid="", columns=[]})
+    fn done_in(b: string, c: string) -> bool = mine.filter(x, x.sid == b).exists(x, x.columns.exists(y, y.name == c && y.done))
+    fn first_open(b: string) -> string = mine.filter(x, x.sid == b).map(x, x.columns.filter(y, !y.done).map(y, y.name).first().orValue("")).first().orValue("")
+    fn first_done(b: string) -> string = mine.filter(x, x.sid == b).map(x, x.columns.filter(y, y.done).map(y, y.name).first().orValue("")).first().orValue("")
+    let all = cards.filter(c, c.project_sid == p.sid && !c.archived)
+    let open = all.filter(c, !done_in(c.board_sid, c.column))
+    let shown = (open + all.filter(c, done_in(c.board_sid, c.column))).slice(0, math.least(most, size(all)))
+    action put(code: string, title: string) = rpc(service="hero_planner", domain="board", method="card_set", params=json.encode({data={project_sid=p.sid, board_sid=board.sid, code=code, column=first_open(board.sid), title=title, owner_sid=""}}))
+        on ok
+            set task = ""
+            emit changed()
+        on err: toast danger err.message
+    action add() = rpc(service="hero_planner", domain="project", method="project_code_next", params=json.encode({req={project_sid=p.sid, kind="card"}}))
+        on ok: put(code=json.decode(result), title=task.trim())
+        on err: toast danger err.message
+    action move(c: string, to: string) = rpc(service="hero_planner", domain="board", method="card_move", params=json.encode({req={card_sid=c, column=to, position=-1.0}}))
+        on ok: emit changed()
+        on err: toast danger err.message
+    Card title=p.name padding=4
+        Column gap=2 width="fill"
+            Text (string(size(all) - size(open)) + " of " + string(size(all)) + " tasks done · " + string(p.state)) tone=mut size=13
+            for c in shown key (c.sid + c.column) max 60
+                Row gap=2 align=center width="fill"
+                    Checkbox c.title value=done_in(c.board_sid, c.column)
+                        on change: move(c=c.sid, to=(done_in(c.board_sid, c.column) ? first_open(c.board_sid) : first_done(c.board_sid)))
+                    Spacer
+                    Text c.column tone=mut size=12.5
+            if size(all) > size(shown)
+                Text ("and " + string(size(all) - size(shown)) + " more in the planner") tone=mut size=12.5
+            if board.sid != ""
+                Row gap=2 width="fill"
+                    TextInput value<=>task placeholder="Add a task" fill=true
+                    Button "Add" icon="plus" disabled=(task.trim() == "") busy=(add.running || put.running)
+                        on click: add()
+
+component RecordWork(w: string, sid: string, name: string)
+    let field = w + "_sids"
+    query links = rpc(service="blood_business", domain="hub", method="external_link_list_full")
+    query projects = rpc(service="hero_planner", domain="project", method="project_list_full")
+    query boards = rpc(service="hero_planner", domain="board", method="board_list_full")
+    query cards = rpc(service="hero_planner", domain="board", method="card_list_full")
+    query me = rpc(service="blood_business", domain="system", method="system_whoami")
+    state pick: string = ""
+    let ties = links.?value.orValue([]).filter(l, l.target == "planner")
+    let here = ties.filter(l, sid in l[?field].orValue([])).map(l, l.address)
+    let all = projects.?value.orValue([]).filter(p, p.?template != true)
+    let mine = all.filter(p, p.sid in here)
+    let free = all.filter(p, !(p.sid in here))
+    # The planner takes a name once.
+    let fresh = ([name] + lists.range(20).map(i, name + " " + string(i + 2))).filter(n, !all.exists(p, p.name.lowerAscii() == n.lowerAscii())).first().orValue(name)
+    # One link for each project, whatever it is about.
+    action tie(p: string, n: string) = rpc(service="blood_business", domain="hub", method="external_link_set", params=json.encode({data=cel.bind(l, ties.filter(x, x.address == p).first().orValue({target="planner", address=p, title=n}), l.merge({(field): (l[?field].orValue([]) + [sid]).distinct()}))}))
+        on ok
+            set pick = ""
+            toast success "Linked with the project"
+            reload links
+            reload projects
+            reload boards
+        on err: toast danger err.message
+    action make() = rpc(service="hero_planner", domain="project", method="project_create", params=json.encode({req={name=fresh, description="Work for " + name, currency="EUR", lead={name=(me.?value.?username.orValue("") == "" ? "Me" : me.value.username)}}}))
+        on ok: tie(p=json.decode(result).sid, n=fresh)
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        if projects.?error.hasValue()
+            EmptyState "The planner does not answer, so there is no work to show." icon="list"
+        else
+            Row gap=2 wrap=true align=center
+                Button "Start a project" icon="plus" tone=primary busy=make.running
+                    on click: make()
+                if size(free) > 0
+                    Select ([""] + free.map(p, p.sid)) labels=(["Link a project…"] + free.map(p, p.name)) value<=>pick
+                    Button "Link" icon="link" disabled=(pick == "") busy=tie.running
+                        on click: tie(p=pick, n=free.filter(p, p.sid == pick).map(p, p.name).first().orValue(""))
+            if projects.loading && !projects.?value.hasValue()
+                Skeleton rows=4
+            elif size(mine) == 0
+                EmptyState ("No work for " + name + " yet. A project in the planner holds what has to be done for it.") icon="list"
+            for p in mine key p.sid max 20
+                ProjectCard p boards=boards.?value.orValue([]) cards=cards.?value.orValue([]) most=40
+                    on changed: reload cards

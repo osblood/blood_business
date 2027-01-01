@@ -2,27 +2,17 @@
 view transactions "Transactions"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.capital
 
 query txs = blood_business.capital.transaction_list_full()
+    refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
+    refresh every 30s
 
-state editing: bool = false
-state tried: bool = false
-state draft: blood_business/capital/Transaction = {contract_sid="", kind="investment", flow="to_holder", amount=["eur", 0], date=0, memo="", reference="", bank_account="", confirmed=false, invoice_sid="", tags=[]}
-state f_sid: string = ""
-state f_kind: string = "investment"
-state f_dir: string = "to_holder"
-state f_contract: string = ""
-state f_amount: string = ""
-state f_cur: string = "eur"
-state f_day: string = ""
-state f_desc: string = ""
-state f_account: string = ""
-state f_ref: string = ""
-state f_tags: string = ""
-state f_confirmed: bool = false
+# The record in the form: its sid, or "new".
+state edit: string = ""
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -34,19 +24,6 @@ let rows = txs.?value.orValue([]).map(t, {sid=t.?sid.orValue("0000"), kind=strin
 let curs = rows.filter(r, size(rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
 let net_text = curs.map(c, c + " " + string(int(math.sum(rows.filter(r, r.cur == c).map(r, r.signed))))).join("  ·  ")
 let unconfirmed = size(rows.filter(r, !r.confirmed))
-let kinds = ["investment", "repayment", "interest", "dividend", "fee", "conversion", "exit", "writeoff"]
-let cur_code = f_cur.trim().lowerAscii()
-let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
-let amount_ok = f_amount.matches("^[0-9]+([.][0-9]+)?$")
-let contract_keys = [""] + cons.map(c, c.?sid.orValue("0000"))
-let contract_labels = ["None"] + cons.map(c, string(c.name))
-
-action save() = call blood_business.capital.transaction_set(data=draft)
-    on ok
-        set editing = false
-        toast success "Saved"
-        reload txs
-    on err: toast danger err.message
 
 action remove(s: string, n: string) = call blood_business.capital.transaction_delete(sid=s)
     confirm {title=("Delete " + n + "?"), effect="The transaction is removed from the cash flow.", object=[["Transaction", n]], verb="Delete"}
@@ -58,22 +35,7 @@ action remove(s: string, n: string) = call blood_business.capital.transaction_de
 BizFrame active="transactions" title="Transactions"
     PageHead "Transactions" sub=(txs.?value.hasValue() ? string(size(rows)) + " recorded · " + string(unconfirmed) + " not reconciled" + (net_text == "" ? "" : " · net " + net_text) : "")
         Button "Record transaction" tone=primary icon="plus"
-            on click
-                set draft = {contract_sid="", kind="investment", flow="to_holder", amount=["eur", 0], date=0, memo="", reference="", bank_account="", confirmed=false, invoice_sid="", tags=[]}
-                set f_sid = ""
-                set f_kind = "investment"
-                set f_dir = "to_holder"
-                set f_contract = ""
-                set f_amount = ""
-                set f_cur = "eur"
-                set f_day = ""
-                set f_desc = ""
-                set f_account = ""
-                set f_ref = ""
-                set f_tags = ""
-                set f_confirmed = false
-                set tried = false
-                set editing = true
+            on click: set edit = "new"
     LoadError of=txs method="blood_business.capital.transaction_list_full" retry=true
         on retry: reload txs
     if txs.loading && !txs.?value.hasValue()
@@ -97,66 +59,13 @@ BizFrame active="transactions" title="Transactions"
             Col "" width="160px" sort=false align=right
                 Row gap=2 justify=end
                     Button "Edit" size=sm
-                        on click
-                            set draft = txs.?value.orValue([]).filter(x, x.?sid.orValue("0000") == t.sid).first().orValue(draft)
-                            set f_sid = t.sid
-                            set f_kind = t.kind
-                            set f_dir = t.dir
-                            set f_contract = t.contract_sid
-                            set f_amount = string(t.amount)
-                            set f_cur = t.cur.lowerAscii()
-                            set f_day = t.day
-                            set f_desc = t.desc
-                            set f_account = t.account
-                            set f_ref = t.ref
-                            set f_tags = t.tags
-                            set f_confirmed = t.confirmed
-                            set tried = false
-                            set editing = true
+                        on click: set edit = t.sid
                     Button "Delete" size=sm tone=danger busy=remove.running
                         on click: remove(s=t.sid, n=(t.kind + " " + t.cur + " " + string(t.amount)))
             empty
                 EmptyState "No transactions recorded" icon="grid"
-    Modal (f_sid == "" ? "Record transaction" : "Edit transaction") open=editing width=560
-        on close: set editing = false
-        Form gap=3
-            Row gap=3
-                Field "Kind"
-                    Select kinds value<=>f_kind
-                Field "Flow"
-                    Select ["to_issuer", "to_holder"] labels=["Received (to issuer)", "Paid out (to holder)"] value<=>f_dir
-            Field "Contract"
-                Select contract_keys labels=contract_labels value<=>f_contract
-            Row gap=3
-                Field "Amount" error=(tried && !amount_ok ? "Enter a positive number." : "")
-                    TextInput value<=>f_amount placeholder="1000.00"
-                Field "Currency" error=(tried && !cur_ok ? "Use 1 to 5 letters or digits." : "")
-                    TextInput value<=>f_cur placeholder="eur"
-                Field "Date" error=(tried && f_day == "" ? "Pick a date." : "")
-                    DateInput value<=>f_day
-            Field "Memo"
-                TextInput value<=>f_desc
-            Row gap=3
-                Field "Bank account"
-                    TextInput value<=>f_account
-                Field "Reference"
-                    TextInput value<=>f_ref
-            Switch "Reconciled against the bank statement" value<=>f_confirmed
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if amount_ok && f_day != "" && cur_ok
-                        set draft.contract_sid = f_contract
-                        set draft.kind = json.decode(json.encode(f_kind), TxKind).orValue("investment")
-                        set draft.flow = json.decode(json.encode(f_dir), Flow).orValue("to_holder")
-                        set draft.amount = [cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur", int(double(f_amount) * 1000000.0)]
-                        set draft.date = at(f_day)
-                        set draft.memo = f_desc
-                        set draft.reference = f_ref
-                        set draft.bank_account = f_account
-                        set draft.confirmed = f_confirmed
-                        set draft.tags = f_tags.split(",").map(x, x.trim()).filter(x, x != "")
-                        save()
+    RecordEdit "transaction" sid=edit given={date=int(ui.now)}
+        on saved
+            set edit = ""
+            reload txs
+        on close: set edit = ""

@@ -18,7 +18,9 @@ state y_start: string = ""
 state y_months: int = 12
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query years = blood_business.accounting.fiscal_year_list_full()
+    refresh every 30s
 
 let blist = books.?value.orValue([])
 let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")

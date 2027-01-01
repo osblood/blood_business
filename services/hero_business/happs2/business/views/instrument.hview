@@ -2,17 +2,22 @@
 view instrument "Instrument"
 
 import "widgets/frame"
+import "widgets/edit"
 import "widgets/inv_notes"
 
 use blood_business.capital
 use blood_business.crm
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state sid: string = "" route
 
 query inst = blood_business.capital.instrument_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
+    refresh every 30s
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -31,6 +36,11 @@ let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?erro
 
 BizFrame active="instrument" title=name
     PageHead name sub=inst.?value.?terms.orValue("")
+        if inst.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="instrument", sid=sid)
         Button "All instruments" icon="chevron"
             on click: go instruments()
         if inst.?value.hasValue()
@@ -62,3 +72,8 @@ BizFrame active="instrument" title=name
                 empty
                     EmptyState "No contracts linked to this instrument" icon="grid"
         InvNotes kind="instrument" sid=sid
+    RecordEdit "instrument" sid=edit
+        on saved
+            set edit = ""
+            reload inst
+        on close: set edit = ""

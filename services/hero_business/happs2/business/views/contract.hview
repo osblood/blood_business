@@ -2,6 +2,7 @@
 view contract "Contract"
 
 import "widgets/frame"
+import "widgets/edit"
 import "widgets/inv_notes"
 
 use blood_business.capital
@@ -10,6 +11,8 @@ use blood_business.crm
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -27,10 +30,15 @@ state sid: string = "" route
 query con = blood_business.capital.contract_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query versions = blood_business.capital.contract_version_list_full()
+    refresh every 30s
 query txs = blood_business.capital.transaction_list_full()
+    refresh every 30s
 query instruments = blood_business.capital.instrument_list_full()
+    refresh every 30s
 
 state adding_signer: string = ""
 state draft: blood_business/capital/Contract = {name="-", holder_company_sid="", holder_person_sid="", instrument_sid="", deal_sid="", contract_type="", state="draft", amount=["eur", 0], units=0.0, signer_sids=[], documents=[], notes=""}
@@ -109,6 +117,11 @@ let lists_err = [companies.?error.orValue({message="", code=0}), people.?error.o
 
 BizFrame active="contract" title=name
     PageHead name sub=(!con.?value.hasValue() ? "" : string(size(signers)) + " signers · " + string(size(vers)) + " versions")
+        if con.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="contract", sid=sid)
         Button "All contracts" icon="chevron"
             on click: go contracts()
         if con.?value.hasValue()
@@ -235,3 +248,8 @@ BizFrame active="contract" title=name
                     set tried = true
                     if v_title.trim() != "" && v_ok && v_cur_ok && v_value == "": add_version()
                     if v_title.trim() != "" && v_ok && v_cur_ok && v_value != "": add_version_priced()
+    RecordEdit "contract" sid=edit
+        on saved
+            set edit = ""
+            reload con
+        on close: set edit = ""

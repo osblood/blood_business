@@ -2,6 +2,7 @@
 view deal "Deal"
 
 import "widgets/frame"
+import "widgets/edit"
 import "widgets/inv_notes"
 
 use blood_business.deals
@@ -11,6 +12,8 @@ use blood_business.capital
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -28,9 +31,13 @@ state sid: string = "" route
 query deal = blood_business.deals.deal_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
+    refresh every 30s
 query instruments = blood_business.capital.instrument_list_full()
+    refresh every 30s
 query txs = blood_business.capital.transaction_list_full()
+    refresh every 30s
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -53,6 +60,11 @@ let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?erro
 
 BizFrame active="deal" title=name
     PageHead name sub=(!deal.?value.hasValue() ? "" : string(size(cons)) + " contracts · " + string(size(insts)) + " instruments")
+        if deal.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="deal", sid=sid)
         Button "All deals" icon="chevron"
             on click: go deals()
         if deal.?value.hasValue()
@@ -111,3 +123,8 @@ BizFrame active="deal" title=name
                 empty
                     EmptyState "No payments under this deal's contracts" icon="grid"
         InvNotes kind="deal" sid=sid
+    RecordEdit "deal" sid=edit
+        on saved
+            set edit = ""
+            reload deal
+        on close: set edit = ""

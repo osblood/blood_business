@@ -8,7 +8,9 @@ use blood_business.business
 use blood_business.crm
 
 query reqs = blood_business.business.change_request_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 
 state deciding: bool = false
 state d_sid: string = ""

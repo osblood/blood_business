@@ -2,11 +2,18 @@
 view currencies "Currencies"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.capital
 
+# The record in the form: its sid, or "new".
+# The record in the form: its sid, or "new".
+state edit_rate: string = ""
+state edit: string = ""
 query currencies = blood_business.capital.currency_list_full()
+    refresh every 30s
 query rates = blood_business.capital.exchange_rate_list_full()
+    refresh every 30s
 
 state f_code: string = ""
 state f_symbol: string = ""
@@ -65,9 +72,12 @@ BizFrame active="currencies" title="Currencies"
                             El c.code tag="b"
                         Col "Symbol" width="150px" by=c.symbol
                             Text c.symbol
-                        Col "" width="90px" sort=false align=right
-                            Button "Delete" size=sm tone=danger busy=drop_currency.running
-                                on click: drop_currency(s=c.sid, n=c.code)
+                        Col "" width="160px" sort=false align=right
+                            Row gap=2 justify=end
+                                Button "Edit" size=sm
+                                    on click: set edit = c.sid
+                                Button "Delete" size=sm tone=danger busy=drop_currency.running
+                                    on click: drop_currency(s=c.sid, n=c.code)
                         empty
                             EmptyState "No currencies yet" icon="grid"
                     Row gap=2 align=end
@@ -87,9 +97,12 @@ BizFrame active="currencies" title="Currencies"
                             Text day_s(r.day)
                         Col "Rate" by=r.rate align=right
                             Text string(r.rate) mono=true
-                        Col "" width="90px" sort=false align=right
-                            Button "Delete" size=sm tone=danger busy=drop_rate.running
-                                on click: drop_rate(s=r.sid, n=day_s(r.day))
+                        Col "" width="160px" sort=false align=right
+                            Row gap=2 justify=end
+                                Button "Edit" size=sm
+                                    on click: set edit_rate = r.sid
+                                Button "Delete" size=sm tone=danger busy=drop_rate.running
+                                    on click: drop_rate(s=r.sid, n=day_s(r.day))
                         empty
                             EmptyState "No exchange rates yet" icon="grid"
                     Row gap=2 align=end
@@ -101,3 +114,13 @@ BizFrame active="currencies" title="Currencies"
                             TextInput value<=>f_rate placeholder="1.08"
                         Button "Add" disabled=(!rate_ok || f_day == "" || f_rate_cur == "") busy=add_rate.running
                             on click: add_rate()
+    RecordEdit "currency" sid=edit
+        on saved
+            set edit = ""
+            reload currencies
+        on close: set edit = ""
+    RecordEdit "exchange_rate" sid=edit_rate
+        on saved
+            set edit_rate = ""
+            reload rates
+        on close: set edit_rate = ""

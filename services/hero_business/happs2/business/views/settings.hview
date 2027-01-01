@@ -1,0 +1,81 @@
+# The service itself: who you are to it, what it keeps, and what is done with all of it at once.
+view settings "Settings"
+
+import "widgets/frame"
+import "widgets/kinds"
+import "widgets/values"
+
+use blood_business.system
+
+let ks = kind_list()
+
+query who = blood_business.system.system_whoami()
+query counts = blood_business.system.system_counts()
+query mcp = blood_business.system.system_mcp_info()
+
+state wipe: bool = false
+
+let total = int(math.sum([0] + counts.?value.orValue([]).map(c, int(c.count))))
+fn count_of(t: string, w: string) -> int = counts.?value.orValue([]).filter(c, c.kind == t || c.kind == w).map(c, int(c.count)).first().orValue(0)
+
+action demo = call blood_business.system.system_demo_load()
+    confirm {title="Load the example company?", effect="Only an empty business takes it: companies, people, deals and a booked ledger.", verb="Load it"}
+    on ok
+        toast success "The example company is there"
+        reload counts
+    on err: toast danger err.message
+
+action reindex = call blood_business.system.system_reindex()
+    on ok: toast success "The search index is made again"
+    on err: toast danger err.message
+
+action export = call blood_business.system.system_export_flow()
+    on ok: save {name="business-" + ui.today + ".hflow", text=result}
+    on err: toast danger err.message
+
+action restore(text: string) = call blood_business.system.system_import_flow(req={hflow=text, wipe=wipe})
+    confirm {title=(wipe ? "Replace everything with this copy?" : "Put this copy back?"), effect=(wipe ? "All that is stored now is removed first." : "Only an empty business takes it."), verb="Put it back", type=(wipe ? "replace" : "")}
+    on ok
+        toast success "The copy is back"
+        reload counts
+    on err: toast danger err.message
+
+action reset = call blood_business.system.system_reset()
+    confirm {title="Remove every record?", effect="All companies, people, deals, books and files of this business are gone for good. There is no copy.", object=[["Records", string(total)]], verb="Remove everything", type="remove everything"}
+    on ok
+        toast success "The business is empty"
+        reload counts
+    on err: toast danger err.message
+
+BizFrame active="settings" title="Settings"
+    PageHead "Settings" sub=(counts.?value.hasValue() ? string(total) + " records are kept" : "")
+        Button "All commands" icon="terminal"
+            on click: go commands(domain="system", picked="")
+    LoadError of=counts retry=true
+        on retry: reload counts
+    Card title="You" padding=4
+        KeyValue [["Name", who.?value.?username.orValue("") == "" ? "No sign-in" : who.value.username], ["May change everything", who.?value.?is_admin.orValue(false) ? "Yes" : "No"], ["For AI programs (MCP)", mcp.?value.?mcp_path.orValue("")]]
+    Card title="All of it at once" padding=4
+        Column gap=3
+            Row gap=2 wrap=true align=center
+                Button "Save a copy" icon="download" busy=export.running
+                    on click: export()
+                Button "Make the search index again" icon="refresh" busy=reindex.running
+                    on click: reindex()
+                Button "Load the example company" icon="building" busy=demo.running disabled=(total > 0)
+                    on click: demo()
+                Button "Keep a copy in a repository"
+                    on click: go commands(domain="system", picked="system_foundry_push")
+                Button "Put back from a repository"
+                    on click: go commands(domain="system", picked="system_foundry_pull")
+            Row gap=3 wrap=true align=center
+                Upload text="Put back a saved copy" max=30000000 hint="A file that Save a copy made"
+                    on file: restore(text=base64.text(file.data))
+                Switch "Remove what is there first" value<=>wipe
+            Button "Remove every record" tone=danger busy=reset.running
+                on click: reset()
+    Card title="What it keeps" padding=4
+        Grid columns=4 gap=1
+            for k in ks key k.w max 100
+                NavItem (k.many + " · " + string(count_of(k.t, k.w)))
+                    on click: go records(kind=k.w)

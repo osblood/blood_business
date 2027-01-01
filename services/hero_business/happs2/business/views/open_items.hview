@@ -33,8 +33,11 @@ state partner: string = ""
 state side: string = "all"
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query accounts = blood_business.accounting.account_list_full()
+    refresh every 30s
 query partners = blood_business.accounting.partner_list_full()
+    refresh every 30s
 
 let blist = books.?value.orValue([])
 let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")

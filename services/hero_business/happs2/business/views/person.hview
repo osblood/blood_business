@@ -2,30 +2,31 @@
 view person "Person"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.crm
 use blood_business.deals
 use blood_business.notes
 
-# What may be saved as an e-mail address and as a phone number; empty is fine.
-fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ ]+[.][^@ .]+$")
-fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
-
+# The record in the form: its sid, or "new".
+# The record in the form: its sid, or "new".
+state edit_link: string = ""
+state edit: string = ""
 state sid: string = "" route
-state editing: bool = false
-state tried: bool = false
 state note_text: string = ""
-state f_name: string = ""
-state f_role: string = "contact"
-state draft: Person = {name="-", email="", emails=[], phone="", title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true}
 
 query person = blood_business.crm.person_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query links = blood_business.crm.affiliation_list_full()
+    refresh every 30s
 query opps = blood_business.deals.deal_list_full()
+    refresh every 30s
 query ints = blood_business.crm.interaction_list_full()
+    refresh every 30s
 query notes_q = blood_business.notes.note_list_full()
+    refresh every 30s
 
 let name = person.?value.hasValue() ? string(person.?value.?name.orValue("Person")) : "Person"
 let cos = companies.?value.orValue([])
@@ -39,13 +40,6 @@ let facts = [["Email", person.?value.?email.orValue("")], ["Phone", person.?valu
 let deals = opps.?value.orValue([]).filter(o, sid in o.person_sids).map(o, {sid=o.?sid.orValue("0000"), name=string(o.name), stage=string(o.?stage.orValue("lead")), value=double(o.value[1]) / 1000000.0, cur=o.value[0].upperAscii()})
 let history = ints.?value.orValue([]).filter(i, sid in i.person_sids).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), dir=string(i.direction), at=i.at})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.person_sids)
-
-action save() = call blood_business.crm.person_save(data=draft)
-    on ok
-        set editing = false
-        toast success "Saved"
-        reload person
-    on err: toast danger err.message
 
 action remove() = call blood_business.crm.person_delete(sid=sid)
     confirm {title=("Delete " + name + "?"), effect="The person is removed. Their deals and interactions stay, unlinked.", object=[["Person", name]], verb="Delete", type=name}
@@ -72,14 +66,12 @@ BizFrame active="person" title=name
     PageHead name sub=person.?value.?title.orValue("")
         if person.?value.hasValue()
             Button "Edit" icon="edit"
-                on click
-                    set draft = person.?value.orValue(draft)
-                    set f_name = name
-                    set f_role = draft.roles.map(r, string(r)).first().orValue("contact")
-                    set tried = false
-                    set editing = true
+                on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
+        if person.?value.hasValue()
+            Button "All about it" icon="link"
+                on click: go record(kind="person", sid=sid)
         Button "All people" icon="chevron"
             on click: go people()
     LoadError of=person method="blood_business.crm.person_get" retry=true
@@ -108,11 +100,17 @@ BizFrame active="person" title=name
                             Text "No details recorded." tone=mut
                         if person.?value.?about.orValue("") != ""
                             Text person.?value.?about.orValue("") tone=mut
+                Row gap=2
+                    Button "Put at a company" icon="plus" size=sm
+                        on click: set edit_link = "new"
                 if main_co != ""
                     Card title="Company" padding=4
                         Row gap=3 align=center
                             El main_name tag="b"
+                            Text (primary_affil.title != "" ? primary_affil.title : primary_affil.role.replace("_", " ")) tone=mut
                             Spacer
+                            Button "Edit" size=sm
+                                on click: set edit_link = primary_affil.sid
                             Button "Open company" size=sm
                                 on click: go company(sid=main_co)
                 if size(other_affil) > 0
@@ -126,6 +124,9 @@ BizFrame active="person" title=name
                                 Pill l.role
                             Col "Title" by=l.title
                                 Text l.title tone=mut
+                            Col "" width="80px" sort=false align=right
+                                Button "Edit" size=sm
+                                    on click: set edit_link = l.sid
                 Card title=("Deals · " + string(size(deals))) padding=4
                     Table deals as o key=o.sid search=false clamp=true
                         on select: go opportunity(sid=key)
@@ -163,38 +164,13 @@ BizFrame active="person" title=name
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running
                             on click: add_note()
-    Modal "Edit person" open=editing width=520
-        on close: set editing = false
-        Form gap=3
-            on submit
-                set tried = true
-                if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
-                    set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                    set draft.roles = [json.decode(json.encode(f_role), PersonRole).orValue("contact")]
-                    save()
-            Field "Name" error=(tried && f_name.trim() == "" ? "Give them a name." : "")
-                TextInput value<=>f_name placeholder="Full name"
-            Row gap=3
-                Field "Email" error=(tried && !mail_ok(draft.email) ? "Check the e-mail address: it should look like name@example.com." : "")
-                    TextInput value<=>draft.email
-                Field "Phone" error=(tried && !phone_ok(draft.phone) ? "Check the phone number: digits, spaces and + only." : "")
-                    TextInput value<=>draft.phone
-            Row gap=3
-                Field "Role"
-                    Select roles value<=>f_role
-                Field "Job title"
-                    TextInput value<=>draft.title
-            Field "Country"
-                TextInput value<=>draft.country
-            Field "About"
-                TextArea value<=>draft.about rows=3
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if f_name.trim() != "" && mail_ok(draft.email) && phone_ok(draft.phone):
-                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                        set draft.roles = [json.decode(json.encode(f_role), PersonRole).orValue("contact")]
-                        save()
+    RecordEdit "person" sid=edit
+        on saved
+            set edit = ""
+            reload person
+        on close: set edit = ""
+    RecordEdit "affiliation" sid=edit_link given={person_sid=sid}
+        on saved
+            set edit_link = ""
+            reload links
+        on close: set edit_link = ""

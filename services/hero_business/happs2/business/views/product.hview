@@ -4,6 +4,7 @@
 view product "Product"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 use blood_business.notes
@@ -13,42 +14,36 @@ use blood_business.notes
 
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
 fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
 fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
 # Micro-units, whole: "€657,500".
 fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
 # A figure already in currency units (a double), whole: "€657,500".
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state sid: string = "" route
 state scenario: string = "base"
 state cur: string = ""
-state editing: bool = false
-state tried: bool = false
 state deleting: bool = false
-state f_price: string = ""
-state f_cur: string = "eur"
-state draft: Product = {name="", sku="", category="", description="", billing="monthly", status="active", price=["eur", 0]}
 state note_text: string = ""
 state note_del: string = ""
 
 query product = blood_business.finance.product_get(sid=sid)
     when sid != ""
 query pnl = blood_business.finance.pnl_entry_list_full()
+    refresh every 30s
 query projections = blood_business.finance.revenue_projection_list_full()
+    refresh every 30s
 query notes_q = blood_business.notes.note_list_full()
+    refresh every 30s
 
 let p = product.?value.orValue({name="", sku="", category="", description="", billing="monthly", status="active", price=["eur", 0]})
 let name = p.name == "" ? "Product" : p.name
 let price = p.price
-let billings = ["onetime", "monthly", "yearly", "usage"]
-let statuses = ["active", "beta", "sunset"]
-let curs = ["eur", "usd", "gbp", "chf"]
 let mine = pnl.?value.orValue([]).filter(e, e.product_sid == sid)
 let rev = mine.filter(e, e.kind == "revenue")
 let projs = projections.?value.orValue([]).filter(r, r.product_sid == sid && r.scenario == scenario)
@@ -61,15 +56,7 @@ let chart = months.map(m, {month=day_s(string(timestamp(m)).substring(0, 7)), ac
 let ledger = mine.map(e, {sid=e.?sid.orValue("0000"), month=e.month > 0 ? string(timestamp(e.month)).substring(0, 7) : "", kind=string(e.kind), category=e.category, memo=e.description, amount=double(e.amount[1]) / 1000000.0, cur=e.amount[0].upperAscii()})
 let proj_rows = projs.map(r, {sid=r.?sid.orValue("0000"), month=r.month > 0 ? string(timestamp(r.month)).substring(0, 7) : "", amount=double(r.amount[1]) / 1000000.0, cur=r.amount[0].upperAscii(), notes=r.notes})
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.product_sids).map(n, {sid=n.?sid.orValue("0000"), who=n.author_sid, at=int(n.?created_at.orValue("0")), text=string(n.body)})
-let price_ok = f_price.trim() != "" && double(f_price) >= 0.0
 let facts = [["SKU", p.sku], ["Category", p.category], ["List price", money_w(price[0], int(price[1]))], ["Billing", string(p.billing)], ["Status", string(p.status)]].filter(f, size(f) > 1 && f[1] != "")
-
-action save() = call blood_business.finance.product_set(data=draft)
-    on ok
-        set editing = false
-        toast success "Saved"
-        reload product
-    on err: toast danger err.message
 
 action remove() = call blood_business.finance.product_delete(sid=sid)
     on ok
@@ -95,16 +82,14 @@ let lists_err = [pnl.?error.orValue({message="", code=0}), projections.?error.or
 
 BizFrame active="product" title=name
     PageHead name sub=p.description
+        if product.?value.hasValue()
+            Button "All about it" icon="link"
+                on click: go record(kind="product", sid=sid)
         Button "All products" icon="chevron"
             on click: go products()
         if product.?value.hasValue()
             Button "Edit"
-                on click
-                    set draft = p
-                    set f_price = string(double(price[1]) / 1000000.0)
-                    set f_cur = price[0]
-                    set tried = false
-                    set editing = true
+                on click: set edit = sid
             Button "Delete" tone=danger
                 on click: set deleting = true
     LoadError of=product method="blood_business.finance.product_get" retry=true
@@ -177,38 +162,11 @@ BizFrame active="product" title=name
                     Button "Add note" tone=primary
                         on click
                             if note_text.trim() != "": add_note()
-    Modal "Edit product" open=editing width=520
-        on close: set editing = false
-        Form gap=3
-            Field "Name" error=(tried && draft.name.trim() == "" ? "Give the product a name." : "")
-                TextInput value<=>draft.name
-            Row gap=3
-                Field "SKU"
-                    TextInput value<=>draft.sku mono=true
-                Field "Category"
-                    TextInput value<=>draft.category
-            Row gap=3
-                Field "List price" error=(tried && !price_ok ? "Enter a price, 0 or more." : "")
-                    TextInput value<=>f_price
-                Field "Currency"
-                    Select curs value<=>f_cur
-            Row gap=3
-                Field "Billing"
-                    Select billings value=string(draft.billing)
-                        on change: set draft.billing = json.decode(json.encode(value), BillingModel).orValue(draft.billing)
-                Field "Status"
-                    Select statuses value=string(draft.status)
-                        on change: set draft.status = json.decode(json.encode(value), blood_business/finance/ProductStatus).orValue(draft.status)
-            Field "Description"
-                TextArea value<=>draft.description rows=3
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    set draft.price = [(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), int(math.round(double(f_price) * 1000000.0))]
-                    if draft.name.trim() != "" && price_ok: save()
+    RecordEdit "product" sid=edit
+        on saved
+            set edit = ""
+            reload product
+        on close: set edit = ""
     Confirm ("Delete " + name + "?") open=deleting effect="The product is removed from the catalog. Its P&L lines and projections stay, but no longer point to a product." object=[["Product", name], ["SKU", p.sku]] verb="Delete"
         on confirm: remove()
         on cancel: set deleting = false

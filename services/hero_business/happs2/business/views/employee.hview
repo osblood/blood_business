@@ -2,6 +2,7 @@
 view employee "Employee"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.hr
 use blood_business.crm
@@ -10,6 +11,10 @@ use blood_business.capital
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+# The record in the form: its sid, or "new".
+state edit_grant: string = ""
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -27,14 +32,23 @@ state sid: string = "" route
 query emp = blood_business.hr.employee_get(sid=sid)
     when sid != ""
 query employees = blood_business.hr.employee_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query depts = blood_business.hr.department_list_full()
+    refresh every 30s
 query ccs = blood_business.hr.cost_center_list_full()
+    refresh every 30s
 query offices = blood_business.hr.office_list_full()
+    refresh every 30s
 query leaves = blood_business.hr.time_off_list_full()
+    refresh every 30s
 query changes = blood_business.hr.compensation_change_list_full()
+    refresh every 30s
 query grants = blood_business.hr.share_grant_list_full()
+    refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
+    refresh every 30s
 
 state pay_open: bool = false
 state p_cur: string = "eur"
@@ -129,6 +143,11 @@ BizFrame active="employee" title=name
                     set p_error = ""
                     set p_tried = false
                     set pay_open = true
+        if emp.?value.hasValue()
+            Button "Edit" icon="edit"
+                on click: set edit = sid
+            Button "All about it" icon="link"
+                on click: go record(kind="employee", sid=sid)
         Button "All employees" icon="chevron"
             on click: go employees()
     LoadError of=emp method="blood_business.hr.employee_get" retry=true
@@ -215,6 +234,8 @@ BizFrame active="employee" title=name
                 Col "" width="48px" sort=false
                     MenuButton icon="menu" size=sm title="Grant actions"
                         menu
+                            MenuItem "Edit"
+                                on click: set edit_grant = g.sid
                             MenuItem "Delete…" tone=danger
                                 on click: drop_grant(s=g.sid, label=g.kind + " " + string(g.qty))
                 empty
@@ -302,3 +323,13 @@ BizFrame active="employee" title=name
                 on click
                     set g_error = g_error_now
                     if g_error_now == "": add_grant()
+    RecordEdit "employee" sid=edit
+        on saved
+            set edit = ""
+            reload emp
+        on close: set edit = ""
+    RecordEdit "share_grant" sid=edit_grant
+        on saved
+            set edit_grant = ""
+            reload grants
+        on close: set edit_grant = ""

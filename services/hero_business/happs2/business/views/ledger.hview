@@ -2,12 +2,17 @@
 view ledger "Ledger"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.accounting
 
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+# The record in the form: its sid, or "new".
+state edit_book: string = ""
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -51,9 +56,13 @@ state r_from: string = ""
 state r_to: string = ""
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query entries = blood_business.accounting.journal_entry_list_full()
+    refresh every 30s
 query journals = blood_business.accounting.journal_list_full()
+    refresh every 30s
 query accounts = blood_business.accounting.account_list_full()
+    refresh every 30s
 
 let blist = books.?value.orValue([])
 let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
@@ -131,6 +140,9 @@ BizFrame active="ledger" title="Ledger"
     PageHead "Ledger" sub="The statutory books: journal entries posted and reversed, never edited once posted, and the reports for any period."
         if size(blist) > 1
             Select bookids labels=booknames value<=>bookpick width="200px"
+        if book != "0000"
+            Button "Edit the book" icon="edit"
+                on click: set edit_book = book
         Button "New book" icon="plus"
             on click
                 set b_name = ""
@@ -176,6 +188,8 @@ BizFrame active="ledger" title="Ledger"
                             if e.status == "draft"
                                 Button "Post" size=sm tone=primary busy=post_entry.running
                                     on click: post_entry(sid=e.sid)
+                                Button "Edit" size=sm
+                                    on click: set edit = e.sid
                                 Button "Discard" size=sm tone=danger busy=discard_entry.running
                                     on click: discard_entry(sid=e.sid)
                             if e.status == "posted"
@@ -313,3 +327,13 @@ BizFrame active="ledger" title="Ledger"
             Button "Create and set up" tone=primary
                 disabled = b_name == "" || b_country.size() != 2 || b_currency == "" || create_book.running
                 on click: create_book()
+    RecordEdit "journal_entry" sid=edit
+        on saved
+            set edit = ""
+            reload entries
+        on close: set edit = ""
+    RecordEdit "book" sid=edit_book
+        on saved
+            set edit_book = ""
+            reload books
+        on close: set edit_book = ""

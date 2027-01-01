@@ -23,9 +23,13 @@ fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + gro
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query runs = blood_business.hr.pay_run_list_full()
+    refresh every 30s
 query slips = blood_business.hr.payslip_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 
 state selected: string = "" route
 state slip: string = ""

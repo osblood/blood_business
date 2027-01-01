@@ -3,16 +3,22 @@
 view budgets "Budgets"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 use blood_business.hr
 
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 
 query budgets = blood_business.finance.budget_list_full()
+    refresh every 30s
 query pnl = blood_business.finance.pnl_entry_list_full()
+    refresh every 30s
 query ccs = blood_business.hr.cost_center_list_full()
+    refresh every 30s
 
 state creating: bool = false
 state tried: bool = false
@@ -73,6 +79,8 @@ BizFrame active="budgets" title="Budgets"
                             Text b.cc tone=mut
                             Text (day_s(b.start) + " to " + day_s(b.end)) tone=mut
                             Spacer
+                            Button "Edit" size=sm
+                                on click: set edit = b.sid
                             Button "Delete" size=sm
                                 on click: set del = b.sid
                         Row gap=4 align=center wrap=true
@@ -113,3 +121,8 @@ BizFrame active="budgets" title="Budgets"
     Confirm ("Delete the budget " + rows.filter(r, r.sid == del).map(r, r.name).join("") + "?") open=(del != "") effect="The plan is removed for good. The P&L figures stay." verb="Delete"
         on confirm: remove()
         on cancel: set del = ""
+    RecordEdit "budget" sid=edit
+        on saved
+            set edit = ""
+            reload budgets
+        on close: set edit = ""

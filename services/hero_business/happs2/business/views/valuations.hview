@@ -2,12 +2,15 @@
 view valuations "Valuations"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -21,7 +24,9 @@ fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + gro
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query vals = blood_business.finance.valuation_list_full()
+    refresh every 30s
 query holders = blood_business.finance.shareholder_list_full()
+    refresh every 30s
 
 state editing: bool = false
 state tried: bool = false
@@ -92,9 +97,12 @@ BizFrame active="valuations" title="Valuations"
                 Text (v.cur + " " + string(int(v.post)))
             Col "Notes" by=v.notes
                 Text v.notes tone=mut
-            Col "" width="90px" sort=false align=right
-                Button "Delete" size=sm tone=danger busy=remove.running
-                    on click: remove(s=v.sid, n=(v.basis + " " + day_s(v.day)))
+            Col "" width="160px" sort=false align=right
+                Row gap=2 justify=end
+                    Button "Edit" size=sm
+                        on click: set edit = v.sid
+                    Button "Delete" size=sm tone=danger busy=remove.running
+                        on click: remove(s=v.sid, n=(v.basis + " " + day_s(v.day)))
             empty
                 EmptyState "No valuation events yet: record the last round or an internal mark" icon="grid"
     Modal "Record valuation" open=editing width=520
@@ -122,3 +130,8 @@ BizFrame active="valuations" title="Valuations"
                 on click
                     set tried = true
                     if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save()
+    RecordEdit "valuation" sid=edit
+        on saved
+            set edit = ""
+            reload vals
+        on close: set edit = ""

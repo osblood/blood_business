@@ -10,6 +10,7 @@ fn mail_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[^@ ]+@[^@ 
 fn phone_ok(t: string) -> bool = t.trim() == "" || t.trim().matches("^[+(]?[0-9][0-9 ().,/x+-]+$")
 
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 
 state creating: bool = false
 state draft: Company = {name="-", legal_name="", about="", industry="", website="", emails=[], phone="", country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]}

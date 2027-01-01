@@ -4,17 +4,22 @@
 view contacts "Contacts"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.contacts
 
+# The record in the form: its sid, or "new".
+state edit_g: string = ""
 query contacts = blood_business.contacts.contact_list_full()
+    refresh every 30s
 query groups = blood_business.contacts.group_list_full()
+    refresh every 30s
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state group_filter: string = "all"
 state only_fav: bool = false
 state selected: string = ""
-state editing: bool = false
-state draft: blood_business/contacts/Contact = {display_name="", first_name="", last_name="", org="", title="", points=[], tags=[], notes="", avatar_url="", is_favorite=false, company_sid="", person_sid=""}
 state g_open: bool = false
 state g_tried: bool = false
 state g_draft: blood_business/contacts/Group = {name="", description="", member_sids=[], color=""}
@@ -30,13 +35,6 @@ let all = contacts.?value.orValue([])
 let rows = all.filter(c, (!only_fav || c.is_favorite) && (group_filter == "all" || c.?sid.orValue("0000") in members)).map(c, {sid=c.?sid.orValue("0000"), name=c.display_name, org=c.org, title=c.title, email=c.points.filter(p, p.kind == "email").map(p, p.value).first().orValue(""), phone=c.points.filter(p, p.kind == "phone" || p.kind == "mobile").map(p, p.value).first().orValue(""), fav=c.is_favorite, tags=c.tags.join(", ")})
 let picked = all.filter(c, c.?sid.orValue("0000") == selected)
 let facts = picked.map(c, [["Organisation", c.org], ["Title", c.title]]).first().orValue([]).filter(f, size(f) > 1 && f[1] != "")
-
-action save() = call blood_business.contacts.contact_set(data=draft)
-    on ok
-        set editing = false
-        toast success "Contact saved"
-        reload contacts
-    on err: toast danger err.message
 
 action favorite(sid: string, on: bool) = call blood_business.contacts.contact_set_favorite(req={contact_sid=sid, favorite=on})
     on ok: reload contacts
@@ -78,9 +76,7 @@ BizFrame active="contacts" title="Contacts"
                 set g_tried = false
                 set g_open = true
         Button "New contact" tone=primary icon="plus"
-            on click
-                set draft = {display_name="", first_name="", last_name="", org="", title="", points=[], tags=[], notes="", avatar_url="", is_favorite=false, company_sid="", person_sid=""}
-                set editing = true
+            on click: set edit = "new"
     LoadError of=contacts method="blood_business.contacts.contact_list_full" retry=true
         on retry
             reload contacts
@@ -89,6 +85,8 @@ BizFrame active="contacts" title="Contacts"
         Select g_opts labels=g_labels value<=>group_filter
         Checkbox "Favourites only" value<=>only_fav
         if group_filter != "all"
+            Button "Edit group" size=sm
+                on click: set edit_g = group_filter
             Button "Delete group" size=sm tone=danger
                 on click: set del_g = group_filter
     if contacts.loading && !contacts.?value.hasValue()
@@ -118,9 +116,7 @@ BizFrame active="contacts" title="Contacts"
                     Column gap=3
                         Row gap=2 wrap=true
                             Button "Edit" size=sm
-                                on click
-                                    set draft = c
-                                    set editing = true
+                                on click: set edit = c.?sid.orValue("")
                             Button (c.is_favorite ? "Unfavourite" : "Favourite") size=sm busy=favorite.running
                                 on click: favorite(sid=c.?sid.orValue("0000"), on=!c.is_favorite)
                             Button "Delete" size=sm tone=danger
@@ -143,11 +139,11 @@ BizFrame active="contacts" title="Contacts"
                                 for g in gl key g.?sid.orValue("0000") max 50
                                     Chip g.name on=(c.?sid.orValue("0000") in g.member_sids)
                                         on click: member(gsid=g.?sid.orValue("0000"), csid=c.?sid.orValue("0000"), on=!(c.?sid.orValue("0000") in g.member_sids))
-    Modal (!has(draft.sid) ? "New contact" : "Edit contact") open=editing width=620
-        on close: set editing = false
-        AutoForm type=blood_business/contacts/Contact value<=>draft mode=(has(draft.sid) ? "edit" : "create") omit=["avatar_url", "person_sid", "company_sid", "birthday", "address"] require=["display_name"]
-            on submit: save()
-            on cancel: set editing = false
+    RecordEdit "contact" sid=edit
+        on saved
+            set edit = ""
+            reload contacts
+        on close: set edit = ""
     Modal "New group" open=g_open width=440
         on close: set g_open = false
         Form gap=3
@@ -168,3 +164,8 @@ BizFrame active="contacts" title="Contacts"
     Confirm ("Delete the group " + groups.?value.orValue([]).filter(g, g.?sid.orValue("0000") == del_g).map(g, g.name).join("") + "?") open=(del_g != "") effect="The group is removed. Its contacts stay in the address book." verb="Delete"
         on confirm: remove_group()
         on cancel: set del_g = ""
+    RecordEdit "group" sid=edit_g
+        on saved
+            set edit_g = ""
+            reload groups
+        on close: set edit_g = ""

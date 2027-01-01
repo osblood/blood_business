@@ -1,0 +1,67 @@
+# Work: the to-dos and the projects of the planner, and what in the business they are for.
+view work "Work"
+
+import "widgets/frame"
+import "widgets/work"
+import "widgets/kinds"
+
+query todos = rpc(service="hero_planner", domain="todo", method="todo_list_full")
+query projects = rpc(service="hero_planner", domain="project", method="project_list_full")
+query boards = rpc(service="hero_planner", domain="board", method="board_list_full")
+query cards = rpc(service="hero_planner", domain="board", method="card_list_full")
+query links = rpc(service="blood_business", domain="hub", method="external_link_list_full")
+query named = each work_kinds() -> rpc(service="blood_business", domain=kind_list().filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+
+state task: string = ""
+let open = todos.?value.orValue([]).filter(t, !t.done)
+# What each project is for.
+let ties = links.?value.orValue([]).filter(l, l.target == "planner")
+fn about(p: string) -> any = ties.filter(l, l.address == p).map(l, lists.range(size(work_kinds())).map(i, l[?work_kinds()[i] + "_sids"].orValue([]).map(s, {w=work_kinds()[i], sid=s, name=named.?value.orValue([])[?i].orValue([]).filter(r, r.sid == s).map(r, r.name).first().orValue(s)})).flatten()).flatten()
+
+action add() = rpc(service="hero_planner", domain="todo", method="todo_set", params=json.encode({data={title=task.trim()}}))
+    on ok
+        set task = ""
+        reload todos
+    on err: toast danger err.message
+
+action finish(s: string) = rpc(service="hero_planner", domain="todo", method="todo_complete", params=json.encode({todo_sid=s}))
+    on ok: reload todos
+    on err: toast danger err.message
+
+BizFrame active="work" title="Work"
+    PageHead "Work" sub="Projects and to-dos of the planner, and what in the business they are for."
+    if projects.?error.hasValue()
+        LoadError of=projects title="The planner does not answer" retry=true
+            on retry
+                reload projects
+                reload todos
+                reload boards
+                reload cards
+    else
+        Card title=("To-dos · " + string(size(open)) + " open") padding=4
+            Column gap=2 width="fill"
+                Row gap=2 width="fill"
+                    TextInput value<=>task placeholder="What has to be done?" fill=true
+                    Button "Add" icon="plus" disabled=(task.trim() == "") busy=add.running
+                        on click: add()
+                for t in open key t.sid max 30
+                    Row gap=2 align=center width="fill"
+                        Checkbox t.title value=false
+                            on change: finish(s=t.sid)
+                        Spacer
+                        if t.?due_at.orValue(0) > 0
+                            Time t.due_at
+        if projects.loading && !projects.?value.hasValue()
+            Skeleton rows=6
+        elif size(projects.?value.orValue([])) == 0
+            EmptyState "No projects yet. Open a company or a deal, and start one under Work." icon="list"
+        for p in projects.?value.orValue([]).filter(p, p.?template != true) key p.sid max 60
+            Column gap=1 width="fill"
+                ProjectCard p boards=boards.?value.orValue([]) cards=cards.?value.orValue([])
+                    on changed: reload cards
+                if size(about(p.sid)) > 0
+                    Row gap=1 wrap=true align=center
+                        Text "For" tone=mut size=13
+                        for x in about(p.sid) key (x.w + x.sid) max 20
+                            Button x.name size=sm
+                                on click: go record(kind=x.w, sid=x.sid)

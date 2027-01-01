@@ -1,0 +1,183 @@
+# What a record is linked with: the records it names, and those that name it. The same for every kind.
+
+import "widgets/kinds"
+import "widgets/values"
+import "widgets/record"
+
+fn links_kept(f: string) -> bool = f in kept() || f.startsWith("converted_")
+
+component RecordLinks(w: string, sid: string, r: any, name: string)
+    event changed()
+    let ks = kind_list()
+    let refs = ref_list()
+    let own = refs.filter(x, x.on == w)
+    let back = refs.filter(x, x.to == w)
+    let need = (own.filter(x, !is_open(r[?x.f])).map(x, x.to) + back.map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
+    query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
+    fn rows_of(x: string) -> any = known.filter(y, y.w == x).map(y, y.rows).first().orValue([])
+    fn kind(x: string) -> any = ks.filter(y, y.w == x).first().orValue({})
+    fn named_in(x: any, v: any) -> bool = x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid
+    let out = own.map(x, {x=x, title=words_of(x.f), to=x.to, rows=(x.many ? r[?x.f].orValue([]) : is_open(r[?x.f]) ? [] : [r[x.f]]).map(s, {sid=s, row=r})}).filter(g, size(g.rows) > 0)
+    let inn = back.map(x, {x=x, title=kind(x.on).many + " (" + words_of(x.f).lowerAscii() + ")", to=x.on, rows=rows_of(x.on).filter(v, named_in(x, v)).map(v, {sid=v.sid, row=v})}).filter(g, size(g.rows) > 0)
+    # The ways to link it: one of its own fields, or a field of the other.
+    let ways = own.filter(x, !links_kept(x.f) && kind(w).save != "").map(x, {x=x, mine=true, other=x.to, key="o" + x.f, label=words_of(x.f) + " of this " + kind(w).one.lowerAscii() + ": a " + kind(x.to).one.lowerAscii()}) + back.filter(x, !links_kept(x.f) && kind(x.on).save != "").map(x, {x=x, mine=false, other=x.on, key="b" + x.on + "." + x.f, label="This as " + words_of(x.f).lowerAscii() + " of a " + kind(x.on).one.lowerAscii()})
+    state linking: bool = false
+    state way: string = ""
+    state pick: string = ""
+    let chosen = ways.filter(y, y.key == way).first().orValue({})
+    query target = rpc(service="blood_business", domain=kind(chosen.?other.orValue("")).?d.orValue(""), method=chosen.?other.orValue("") + "_get", params=json.encode({sid=pick}))
+        when pick != "" && chosen.?mine == false
+    let there = target.?value.?sid.orValue("") == pick ? target.value : null
+    let taken = chosen == {} || chosen.x.many ? "" : chosen.mine ? r[?chosen.x.f].orValue("") : there == null ? "" : there[?chosen.x.f].orValue("")
+    fn tied(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? (row[?x.f].orValue([]) + [s]).distinct() : s)})
+    fn cut(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? row[?x.f].orValue([]).filter(y, y != s) : "")})
+    action tie(on: string, row: any) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
+        on ok
+            set linking = false
+            set pick = ""
+            toast success "Linked"
+            reload lists
+            emit changed()
+    action untie(on: string, row: any, what: string) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
+        confirm {title="Take this link away?", effect="Both records stay.", object=[["Link", what]], verb="Unlink"}
+        on ok
+            toast success "Unlinked"
+            reload lists
+            emit changed()
+    let fresh = back.filter(x, !links_kept(x.f) && kind(x.on).full)
+    Column gap=4 width="fill"
+        Row gap=2 wrap=true
+            Button "Link with a record" icon="link" tone=primary
+                on click
+                    set way = ways.first().?key.orValue("")
+                    set pick = ""
+                    set linking = true
+            MenuButton "New record for this" icon="plus"
+                menu
+                    for x in fresh key (x.on + x.f) max 80
+                        MenuItem (kind(x.on).one + " (" + words_of(x.f).lowerAscii() + ")")
+                            on click: go record(kind=x.on, sid="", given=json.encode({(x.f): (x.many ? [sid] : sid)}))
+        LoadError of=lists title="Some records could not be read, so links may be missing here" retry=true
+            on retry: reload lists
+        if lists.loading && !lists.?value.hasValue()
+            Skeleton rows=6
+        elif size(out) + size(inn) == 0
+            EmptyState "Nothing is linked with it yet" icon="link"
+        for g in out + inn key ((g.x.on == w ? "o" : "i") + g.x.on + g.x.f) max 200
+            Card title=(g.title + " · " + string(size(g.rows))) padding=3
+                Column gap=1 width="fill"
+                    for v in g.rows key v.sid max 200
+                        Row gap=2 align=center width="fill"
+                            NavItem (cel.bind(t, called(g.to, v.sid, ks, known), t == "" ? v.sid + " (is not there any more)" : t)) icon="link"
+                                on click: go record(kind=g.to, sid=v.sid, given="{}")
+                            Pill kind(g.to).one
+                            if !g.x.need && !links_kept(g.x.f) && kind(g.x.on).save != ""
+                                Button "Unlink" size=sm tone=quiet
+                                    on click: untie(on=g.x.on, row=cut(v.row, g.x, g.x.on == w && v.row.sid == sid ? v.sid : sid), what=called(g.to, v.sid, ks, known))
+    Modal "Link with a record" open=linking width=620
+        on close: set linking = false
+        Column gap=3 width="fill"
+            Field "How"
+                Select ways.map(y, {key=y.key, label=y.label}) value<=>way find=true width="fill"
+                    on change: set pick = ""
+            if chosen != {}
+                Field kind(chosen.other).one
+                    for o in [chosen.key] key o
+                        RecordField chosen.other ks=ks value<=>pick
+            if taken != ""
+                Text "This field names another record already; the new one takes its place." tone=warning
+        slot actions
+            Button "Cancel"
+                on click: set linking = false
+            Button "Link" tone=primary disabled=(pick == "" || (chosen.?mine == false && there == null)) busy=tie.running
+                on click
+                    if chosen.mine: tie(on=w, row=tied(r, chosen.x, pick))
+                    if !chosen.mine: tie(on=chosen.other, row=tied(there, chosen.x, sid))
+
+component DeleteRecord(w: string, sid: string, name: string)
+    event gone()
+    let ks = kind_list()
+    let k = ks.filter(x, x.w == w).first().orValue({})
+    let back = ref_list().filter(x, x.to == w)
+    let need = back.map(x, x.on).distinct()
+    query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    let hits = lists.range(size(need)).map(i, size(lists.?value.orValue([])[?i].orValue([]).filter(v, back.exists(x, x.on == need[i] && (x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid)))))
+    let n = int(math.sum([0] + hits))
+    action drop = rpc(service="blood_business", domain=k.d, method=k.drop, params=json.encode({sid=sid}))
+        confirm {title="Delete " + name + "?", effect=(lists.loading ? "It is not counted yet how many records name it." : n == 0 ? "No other record names it." : string(n) + (n == 1 ? " other record names it and keeps" : " other records name it and keep") + " an empty link."), object=[[k.one, name]], verb="Delete"}
+        on ok
+            toast success (k.one + " deleted")
+            emit gone()
+    Row width="fill"
+        Button ("Delete this " + k.one.lowerAscii()) tone=danger icon="trash" busy=drop.running
+            on click: drop()
+
+# What happened with a record, newest first: what the service saw, and what names it.
+component RecordTimeline(w: string, sid: string, is_item: bool)
+    let ks = kind_list()
+    let back = ref_list().filter(x, x.to == w && x.on in ["interaction", "activity", "event", "note", "transaction", "invoice", "quote", "deal", "contract", "support_case", "change_request", "expense_claim", "time_off", "payslip", "compensation_change", "share_issuance", "journal_entry", "attachment"])
+    let need = ([w] + back.map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
+    query seen = blood_business.hub.item_timeline(item={kind=w, sid=sid})
+        when is_item
+    query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
+    fn when_of(v: any) -> int = int(v.?at.orValue(v.?start_time.orValue(v.?due_date.orValue(v.?issue_date.orValue(v.?date.orValue(v.?effective_date.orValue(v.?from_date.orValue(v.?opened_at.orValue(v.?created_at.orValue(0))))))))))
+    let mine = back.map(x, known.filter(y, y.w == x.on).map(y, y.rows).first().orValue([]).filter(v, x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid).map(v, {k=x.on, sid=v.sid, at=when_of(v), title=name_of(x.on, v, ks, known)})).flatten()
+    let told = seen.?value.orValue([]).map(t, {k=string(t.item.kind), sid=t.item.sid, at=t.at, title=t.title})
+    let rows = (told + mine.filter(m, !told.exists(t, t.k == m.k && t.sid == m.sid))).distinct().sortBy(t, -t.at)
+    Column gap=2 width="fill"
+        LoadError of=seen retry=true
+            on retry: reload seen
+        LoadError of=lists retry=true
+            on retry: reload lists
+        if lists.loading && !lists.?value.hasValue()
+            Skeleton rows=6
+        else
+            Table rows as t key=(t.k + t.sid) page_size=40
+                on select: go record(kind=rows.filter(x, x.k + x.sid == key).first().k, sid=rows.filter(x, x.k + x.sid == key).first().sid, given="{}")
+                Col "When" width="170px" by=t.at
+                    Text (t.at == 0 ? "" : date.nice(day_text(t.at))) tone=mut
+                Col "What" width="160px" by=t.k filter=true
+                    Pill t.k.replace("_", " ")
+                Col "Title" by=t.title
+                    Text t.title
+                empty
+                    EmptyState "Nothing happened with it yet" icon="clock"
+
+# The files kept on a record.
+component RecordFiles(w: string, sid: string)
+    query files = blood_business.business.attachment_list_full()
+    let mine = files.?value.orValue([]).filter(a, sid in a[?w + "_sids"].orValue([]))
+    action put(name: string, mime: string, data: string) = call blood_business.business.attachment_upload(req={kind=w, record_sid=sid, name=name, mime=mime, content_base64=data, note=""})
+        on ok: reload files
+        on err: toast danger err.message
+    action drop(s: string, n: string) = call blood_business.business.attachment_delete(sid=s)
+        confirm {title="Delete " + n + "?", effect="The file record is removed.", object=[["File", n]], verb="Delete"}
+        on ok: reload files
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        LoadError of=files retry=true
+            on retry: reload files
+        Table mine as a key=a.sid
+            Col "Name" by=a.name
+                Text a.name weight=medium
+            Col "Size" width="110px" by=a.size
+                Size a.size
+            Col "Note" by=a.note
+                Text a.note tone=mut
+            Col "" width="230px" sort=false align=right
+                Row gap=1
+                    Button "Open" size=sm disabled=(!a.url.startsWith("http"))
+                        on click: open_browser a.url
+                    Button "Change" size=sm
+                        on click: go record(kind="attachment", sid=a.sid, given="{}")
+                    Button "Delete" size=sm tone=danger
+                        on click: drop(s=a.sid, n=a.name)
+            empty
+                EmptyState "No files yet" icon="grid"
+        Row gap=2
+            Upload text="Upload a file" max=30000000 hint="At most 30 MB"
+                on file: put(name=file.name, mime=file.mime, data=file.data)
+            Button "Name a file that is elsewhere"
+                on click: go record(kind="attachment", sid="", given=json.encode({(w + "_sids"): [sid]}))

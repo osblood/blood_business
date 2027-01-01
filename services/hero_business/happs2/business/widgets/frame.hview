@@ -103,8 +103,17 @@ component BizFrame(active: string, title: string = "Business")
                     on click: browse "notes"
                 NavItem "Calendar" icon="rows" on=(active == "calendar")
                     on click: browse "calendar"
+                NavItem "Work" icon="list" on=(active == "work")
+                    on click: browse "work"
                 NavItem "Contacts" icon="rows" on=(active == "contacts")
                     on click: browse "contacts"
+                Section "Everything"
+                NavItem "All records" icon="grid" on=(active in ["records", "record"])
+                    on click: browse "records"
+                NavItem "Commands" icon="terminal" on=(active == "commands")
+                    on click: browse "commands"
+                NavItem "Settings" icon="settings" on=(active == "settings")
+                    on click: browse "settings"
             Pane padding=5
                 Column gap=4 scroll=true
                     slot

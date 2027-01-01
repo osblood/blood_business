@@ -5,6 +5,7 @@
 view cap_table "Cap table"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.finance
 use blood_business.capital
@@ -14,6 +15,8 @@ use blood_business.hr
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit_round: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -23,33 +26,24 @@ fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAsci
 fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
 # Micro-units, whole: "€657,500".
 fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
-# A figure already in currency units (a double), whole: "€657,500".
-fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query grants = blood_business.hr.share_grant_list_full()
+    refresh every 30s
 query holders = blood_business.finance.shareholder_list_full()
+    refresh every 30s
 query rounds = blood_business.finance.round_list_full()
+    refresh every 30s
 query moves = blood_business.finance.share_issuance_list_full()
+    refresh every 30s
 query instruments = blood_business.capital.instrument_list_full()
+    refresh every 30s
 
-state m_holder: bool = false
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state m_round: bool = false
 state m_issue: bool = false
 state m_convert: bool = false
 state tried: bool = false
-
-state draft: Shareholder = {name="", holder_type="investor", person_sid="", company_sid="", share_class="common", shares=0, invested=["eur", 0], since=0, notes=""}
-state h_sid: string = ""
-state h_name: string = ""
-state h_type: string = "investor"
-state h_class: string = "common"
-state h_shares: int = 0
-state h_invested: string = "0"
-state h_cur: string = "eur"
-state h_since: string = ""
-state h_notes: string = ""
-state h_person: string = ""
-state h_company: string = ""
 
 state r_name: string = ""
 state r_class: string = "preferred A"
@@ -76,8 +70,6 @@ fn pct(ppm: int) -> string = string(double(ppm) / 10000.0) + "%"
 fn is_num(s: string) -> bool = s.matches("^[0-9]+([.][0-9]+)?$")
 fn micro(s: string) -> int = is_num(s) ? int(double(s) * 1000000.0) : 0
 
-let h_code = h_cur.trim().lowerAscii()
-let h_cur_ok = h_code.matches("^[a-z0-9]{1,5}$")
 let r_code = r_cur.trim().lowerAscii()
 let r_cur_ok = r_code.matches("^[a-z0-9]{1,5}$")
 let i_code = i_cur.trim().lowerAscii()
@@ -98,13 +90,6 @@ let round_labels = ["None"] + rs.map(r, r.name)
 let open_safes = instruments.?value.orValue([]).filter(i, string(i.kind) in ["safe", "convertible"] && string(i.state) != "converted")
 let safe_keys = open_safes.map(i, i.?sid.orValue("0000"))
 let safe_labels = open_safes.map(i, i.name)
-
-action save_holder() = call blood_business.finance.shareholder_save(holder={sid=draft.sid, name=h_name.trim(), holder_type=json.decode(json.encode(h_type), HolderType).orValue("investor"), person_sid=h_person, company_sid=h_company, share_class=h_class.trim(), shares=h_shares, invested=[(h_code.matches("^[a-z0-9]{1,5}$") ? h_code : "eur"), micro(h_invested)], since=at(h_since), notes=h_notes})
-    on ok
-        set m_holder = false
-        toast success "Holder saved"
-        reload holders
-    on err: toast danger err.message
 
 action remove_holder(s: string, n: string) = call blood_business.finance.shareholder_remove(sid=s)
     confirm {title=("Remove " + n + "?"), effect="The holder is deleted. Only a holder with no shares and no movement can be removed.", object=[["Holder", n]], verb="Remove"}
@@ -150,20 +135,7 @@ BizFrame active="cap_table" title="Cap table"
                 set tried = false
                 set m_round = true
         Button "Add a holder"
-            on click
-                set draft = {name="", holder_type="investor", person_sid="", company_sid="", share_class="common", shares=0, invested=["eur", 0], since=0, notes=""}
-                set h_sid = ""
-                set h_name = ""
-                set h_type = "investor"
-                set h_class = "common"
-                set h_shares = 0
-                set h_invested = "0"
-                set h_since = ""
-                set h_notes = ""
-                set h_person = ""
-                set h_company = ""
-                set tried = false
-                set m_holder = true
+            on click: set edit = "new"
         Button "Issue shares" tone=primary
             on click
                 set i_holder = ""
@@ -195,21 +167,7 @@ BizFrame active="cap_table" title="Cap table"
                     Row gap=2 justify=end
                         for h in hs.filter(x, x.?sid.orValue("0000") == r.sid) key r.sid max 1
                             Button "Edit" size=sm
-                                on click
-                                    set draft = h
-                                    set h_sid = r.sid
-                                    set h_name = h.name
-                                    set h_type = r.type
-                                    set h_class = h.share_class
-                                    set h_shares = h.shares
-                                    set h_invested = string(double(h.invested[1]) / 1000000.0)
-                                    set h_cur = h.invested[0]
-                                    set h_since = day_of(int(h.since))
-                                    set h_notes = h.notes
-                                    set h_person = h.person_sid
-                                    set h_company = h.company_sid
-                                    set tried = false
-                                    set m_holder = true
+                                on click: set edit = r.sid
                         if r.shares == 0 && !(r.sid in moved)
                             Button "Remove" size=sm tone=danger busy=remove_holder.running
                                 on click: remove_holder(s=r.sid, n=r.name)
@@ -217,6 +175,7 @@ BizFrame active="cap_table" title="Cap table"
                     EmptyState "No holder yet: add one, then issue their shares" icon="grid"
         Card title=("Rounds · " + string(size(round_rows))) padding=4
             Table round_rows as r key=r.sid search=false clamp=true
+                on select: set edit_round = key
                 Col "Round" by=r.name
                     El r.name tag="b"
                 Col "Class" width="140px" by=r.cls
@@ -245,33 +204,11 @@ BizFrame active="cap_table" title="Cap table"
                     Text m.round tone=mut
                 empty
                     EmptyState "No share movement yet" icon="grid"
-    Modal (h_sid == "" ? "Add a holder" : "Edit holder") open=m_holder width=520
-        on close: set m_holder = false
-        Form gap=3
-            Field "Name" error=(tried && h_name.trim() == "" ? "Give the holder a name." : "")
-                TextInput value<=>h_name placeholder="Example Fund"
-            Row gap=3
-                Field "Type"
-                    Select ["founder", "investor", "employee_pool", "company", "other"] labels=["Founder", "Investor", "Employee pool", "Company", "Other"] value<=>h_type
-                Field "Share class"
-                    TextInput value<=>h_class
-            Row gap=3
-                Field "Invested"
-                    TextInput value<=>h_invested
-                Field "Currency" error=(tried && !h_cur_ok ? "Use 1 to 5 letters or digits." : "")
-                    TextInput value<=>h_cur
-                Field "Since"
-                    DateInput value<=>h_since
-            Field "Notes (agreements, side letters)"
-                TextArea value<=>h_notes rows=2
-            Text "Shares are not edited here: issue, transfer or cancel them, so the share ledger explains every holding." tone=mut size=12
-        slot actions
-            Button "Cancel"
-                on click: set m_holder = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if h_name.trim() != "" && h_cur_ok: save_holder()
+    RecordEdit "shareholder" sid=edit given={holder_type="investor", share_class="common", shares=0}
+        on saved
+            set edit = ""
+            reload holders
+        on close: set edit = ""
     Modal "Add a round" open=m_round width=480
         on close: set m_round = false
         Form gap=3
@@ -332,3 +269,8 @@ BizFrame active="cap_table" title="Cap table"
                 on click: set m_convert = false
             Button "Convert" tone=primary disabled=(c_inst == "") busy=convert.running
                 on click: convert()
+    RecordEdit "round" sid=edit_round
+        on saved
+            set edit_round = ""
+            reload rounds
+        on close: set edit_round = ""

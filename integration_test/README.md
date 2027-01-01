@@ -19,3 +19,12 @@ It runs as `test_hero_business_blood`, with its data in `~/hero/var/test_hero_bu
 at the end, also after a mistake. It waits for a comparison that runs, for that uses the same name.
 
 It does not show what happens when a machine loses its power: then the last second may be lost, as with Rust.
+
+## The happ
+
+```bash
+integration_test/happ_test.py            # about two minutes; or only some kinds: happ_test.py company deal
+```
+
+Makes a `test_` record of each kind with every field filled, opens its form in the happ of this checkout (`hnav --app`, not
+on the screen), saves it without a change, and it must be what it was. It uses the real service of this Hero and removes what it made.

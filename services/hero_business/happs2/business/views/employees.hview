@@ -2,6 +2,7 @@
 view employees "Employees"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.hr
 use blood_business.crm
@@ -9,104 +10,36 @@ use blood_business.crm
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
-fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
 fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1000) + "," + pad3(n % 1000) : n < 1000000000 ? string(n / 1000000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : n < 1000000000000 ? string(n / 1000000000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000) : string(n / 1000000000000) + "," + pad3((n / 1000000000) % 1000) + "," + pad3((n / 1000000) % 1000) + "," + pad3((n / 1000) % 1000) + "," + pad3(n % 1000)
 fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
-# Micro-units with cents: "€1,204.50", "-€12.00".
-fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
 # A figure already in currency units (a double), whole: "€657,500".
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
 query employees = blood_business.hr.employee_list_full()
+    refresh every 30s
 query depts = blood_business.hr.department_list_full()
+    refresh every 30s
 query ccs = blood_business.hr.cost_center_list_full()
-query offices = blood_business.hr.office_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 
-state editing: bool = false
-state draft: Employee = {person_sid="", employee_no="", position="", department_sid="", cost_center_sid="", employment_type="fulltime", status="active", start_date=0, salary=["eur", 0], salary_period="yearly", fte=1.0, notes=""}
-state f_sid: string = ""
-state f_person: string = ""
-state f_no: string = ""
-state f_position: string = ""
-state f_dept: string = ""
-state f_cc: string = ""
-state f_office: string = ""
-state f_type: string = "fulltime"
-state f_status: string = "active"
-state f_start: string = ""
-state f_cur: string = "eur"
-state f_salary: int = 0
-state f_period: string = "yearly"
-state f_fte: int = 100
-state f_leave: int = 0
-state f_notes: string = ""
-state k_end: int = -1
-state k_rate_cur: string = ""
-state k_rate_micro: string = "0"
-state k_rate_unit: string = "none"
-state k_inv: string = "none"
-state k_contract: string = ""
-state k_book: string = ""
-state k_tax: string = ""
-state k_iban: string = ""
-state o_cur: string = "eur"
-state o_micro: int = 0
-state o_period: string = "yearly"
-state o_fte: int = 100
-state p_from: string = ""
-state p_reason: string = ""
-state tried: bool = false
-state form_error: string = ""
+# The record in the form: its sid, or "new".
+state edit: string = ""
 
 # People in full time, two decimals at most: "0", "2", "1.5" (the sum of no
 # employees is -0.0).
 fn fte_text(x: double) -> string = (int(x * 100.0 + 0.5) % 100) == 0 ? string(int(x * 100.0 + 0.5) / 100) : string(double(int(x * 100.0 + 0.5)) / 100.0)
-fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
-fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 
 let ds = depts.?value.orValue([])
 let cs = ccs.?value.orValue([])
-let os = offices.?value.orValue([])
 let ps = people.?value.orValue([])
 let rows = employees.?value.orValue([]).map(e, {sid=e.?sid.orValue("0000"), person_sid=e.person_sid, name=ps.filter(p, p.?sid.orValue("0000") == e.person_sid).map(p, p.name).join(""), no=e.employee_no, position=e.position, dept_sid=e.department_sid, dept=ds.filter(d, d.?sid.orValue("0000") == e.department_sid).map(d, d.name).join(""), cc_sid=e.cost_center_sid, cc=cs.filter(c, c.?sid.orValue("0000") == e.cost_center_sid).map(c, c.name).join(""), office_sid=e.?office_sid.orValue(""), kind=string(e.employment_type), status=string(e.status), start=e.start_date, cur=e.salary[0], micro=int(e.salary[1]), amount=double(e.salary[1]) / 1000000.0, period=string(e.salary_period), fte=e.fte, leave=e.?leave_balance.orValue(0.0), notes=e.notes, yearly=(string(e.salary_period) == "monthly" ? 12.0 : 1.0) * double(e.salary[1]) / 1000000.0 * e.fte, end=e.?end_date.orValue(-1), rate_cur=(has(e.rate) ? e.rate[0] : ""), rate_micro=string(e.?rate.orValue(["eur", 0])[1]), rate_unit=(e.?rate_unit.hasValue() ? string(e.?rate_unit.orValue("hour")) : "none"), inv=(e.?invoicing.hasValue() ? string(e.?invoicing.orValue("monthly")) : "none"), contract=e.?contract_sid.orValue(""), book=e.?payroll_book_sid.orValue(""), tax=e.?tax_residence.orValue(""), iban=e.?bank_iban.orValue("")})
 let active = rows.filter(r, r.status == "active")
 let curs = active.map(r, r.cur).sortBy(x, x)
 let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first().orValue("eur") in curs.slice(0, i))).map(i, curs.slice(i, i + 1).first().orValue("eur"))
-let payroll = cur_names.map(c, money_u(c, double(math.sum(active.filter(r, r.cur == c).map(r, r.yearly)))))
-let rate_code = k_rate_cur.lowerAscii()
-let pay_changed = f_sid != "" && (f_salary != int(o_micro / 1000000) || f_period != o_period || f_cur != o_cur || f_fte != o_fte)
-# The field shows whole amounts: left as it was, the pay keeps its cents.
-let pay_micro = f_sid != "" && f_salary == int(o_micro / 1000000) ? o_micro : f_salary * 1000000
-let name_ok = f_person != "" && f_position.trim() != ""
-let person_error = f_person == "" ? "Pick the person this record is for" : ""
-let pos_error = f_position.trim() == "" ? "Position is required" : ""
-let pay_error = pay_changed && (p_reason.trim() == "" || p_from == "") ? "The pay changed: give the reason and the day it applies from." : ""
-
-action record_pay(esid: string, day: string, why: string) = call blood_business.hr.compensation_record(req={employee_sid=esid, effective_date=at(day), salary=[(f_cur == "usd" ? "usd" : f_cur == "gbp" ? "gbp" : f_cur == "chf" ? "chf" : "eur"), pay_micro], salary_period=json.decode(json.encode(f_period), SalaryPeriod).orValue("yearly"), fte=double(f_fte) / 100.0, reason=why, change_request_sid=""})
-    on ok
-        set editing = false
-        toast success "Pay change recorded"
-        reload employees
-    on err
-        set form_error = "Saved, but the pay change was not recorded: " + err.message
-        reload employees
-
-# `employee_set` is refused by the service. `employee_save` writes the pay of a
-# new record as its first history row ("Hire"), so it is not recorded here too;
-# on an existing record it takes no pay change: that is `record_pay`'s.
-action save = call blood_business.hr.employee_save(data=draft)
-    on ok
-        set form_error = ""
-        if pay_changed: record_pay(esid=f_sid, day=p_from, why=p_reason.trim())
-        if !pay_changed: set editing = false
-        if !pay_changed: toast success "Employee saved"
-        reload employees
-    on err: set form_error = err.message
 
 action remove(s: string, n: string) = call blood_business.hr.employee_delete(sid=s)
     confirm {title="Delete the employment record of " + n + "?", effect="Payslips, time off and grants pointing at it keep a dangling link. This cannot be undone.", object=[["Employee", n]], verb="Delete"}
@@ -118,35 +51,7 @@ action remove(s: string, n: string) = call blood_business.hr.employee_delete(sid
 BizFrame active="employees" title="Employees"
     PageHead "Employees" sub="Employment records: compensation lives here, never on a public Person profile."
         Button "Add employee" tone=primary icon="plus"
-            on click
-                set draft = {person_sid="", employee_no="", position="", department_sid="", cost_center_sid="", employment_type="fulltime", status="active", start_date=0, salary=["eur", 0], salary_period="yearly", fte=1.0, notes=""}
-                set f_sid = ""
-                set f_person = ""
-                set f_no = ""
-                set f_position = ""
-                set f_dept = ""
-                set f_cc = ""
-                set f_office = ""
-                set f_type = "fulltime"
-                set f_status = "active"
-                set f_start = ""
-                set f_cur = "eur"
-                set f_salary = 0
-                set f_period = "yearly"
-                set f_fte = 100
-                set f_leave = 0
-                set f_notes = ""
-                set k_end = -1
-                set k_rate_cur = ""
-                set k_rate_unit = "none"
-                set k_inv = "none"
-                set k_contract = ""
-                set k_book = ""
-                set k_tax = ""
-                set k_iban = ""
-                set tried = false
-                set form_error = ""
-                set editing = true
+            on click: set edit = "new"
     LoadError of=employees method="blood_business.hr.employee_list_full" retry=true
         on retry: reload employees
     if employees.loading && !employees.?value.hasValue()
@@ -177,108 +82,14 @@ BizFrame active="employees" title="Employees"
                         MenuItem "Open"
                             on click: go employee(sid=e.sid)
                         MenuItem "Edit"
-                            on click
-                                set draft = employees.?value.orValue([]).filter(x, x.?sid.orValue("0000") == e.sid).first().orValue(draft)
-                                set f_sid = e.sid
-                                set f_person = e.person_sid
-                                set f_no = e.no
-                                set f_position = e.position
-                                set f_dept = e.dept_sid
-                                set f_cc = e.cc_sid
-                                set f_office = e.office_sid
-                                set f_type = e.kind
-                                set f_status = e.status
-                                set f_start = day_of(e.start)
-                                set f_cur = e.cur
-                                set f_salary = int(e.amount)
-                                set f_period = e.period
-                                set f_fte = int(e.fte * 100.0 + 0.5)
-                                set f_leave = int(e.leave)
-                                set f_notes = e.notes
-                                set k_end = e.end
-                                set k_rate_cur = e.rate_cur
-                                set k_rate_micro = e.rate_micro
-                                set k_rate_unit = e.rate_unit
-                                set k_inv = e.inv
-                                set k_contract = e.contract
-                                set k_book = e.book
-                                set k_tax = e.tax
-                                set k_iban = e.iban
-                                set o_cur = e.cur
-                                set o_micro = e.micro
-                                set o_period = e.period
-                                set o_fte = int(e.fte * 100.0 + 0.5)
-                                set p_from = ui.today
-                                set p_reason = ""
-                                set tried = false
-                                set form_error = ""
-                                set editing = true
+                            on click: set edit = e.sid
                         MenuSeparator
                         MenuItem "Delete…" tone=danger
                             on click: remove(s=e.sid, n=e.name)
             empty
                 EmptyState "No employment records yet." icon="people"
-    Modal (f_sid == "" ? "New employment record" : "Edit employment record") open=editing width=680
-        on close: set editing = false
-        Form gap=3
-            Field "Person" error=(tried ? person_error : "") hint="From the CRM"
-                Select ([""] + ps.map(p, p.?sid.orValue("0000"))) labels=(["Choose…"] + ps.map(p, p.name)) value<=>f_person
-            Row gap=3
-                Field "Employee no."
-                    TextInput value<=>f_no label="Employee no." placeholder="E-0042" mono=true
-                Field "Position" error=(tried ? pos_error : "")
-                    TextInput value<=>f_position label="Position"
-            Row gap=3
-                Field "Department"
-                    Select ([""] + ds.map(d, d.?sid.orValue("0000"))) labels=(["None"] + ds.map(d, d.name)) value<=>f_dept
-                Field "Cost center"
-                    Select ([""] + cs.map(c, c.?sid.orValue("0000"))) labels=(["None"] + cs.map(c, c.name)) value<=>f_cc
-                Field "Office"
-                    Select ([""] + os.map(o, o.?sid.orValue("0000"))) labels=(["Remote"] + os.map(o, o.name)) value<=>f_office
-            Row gap=3
-                Field "Type"
-                    Select ["fulltime", "parttime", "contractor", "intern"] labels=["Full time", "Part time", "Contractor", "Intern"] value<=>f_type
-                Field "Status"
-                    Select ["active", "onleave", "offboarded"] labels=["Active", "On leave", "Offboarded"] value<=>f_status
-                Field "Start date"
-                    DateInput value<=>f_start
-            Row gap=3
-                Field "Currency"
-                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>f_cur
-                Field "Gross salary (whole units)"
-                    NumberInput value<=>f_salary min=0 max=1000000000 step=500
-                Field "Per"
-                    Select ["monthly", "yearly"] labels=["Month", "Year"] value<=>f_period
-            Row gap=3
-                Field "FTE (%)"
-                    NumberInput value<=>f_fte min=0 max=100 step=10
-                Field "Vacation days / year"
-                    NumberInput value<=>f_leave min=0 max=365
-            if pay_changed
-                Alert "The pay changed. It is recorded with its reason and the day it applies, and kept in the pay history." tone=info
-                Row gap=3
-                    Field "Applies from"
-                        DateInput value<=>p_from
-                    Field "Why" error=(tried ? pay_error : "")
-                        TextInput value<=>p_reason placeholder="Yearly review"
-            Field "HR notes"
-                TextArea value<=>f_notes rows=2
-            if form_error != ""
-                LoadError text=form_error title="Could not save the employee" method="blood_business.hr.employee_save"
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary disabled=(save.running || record_pay.running)
-                on click
-                    set tried = true
-                    set form_error = ""
-                    if person_error == "" && pos_error == "" && pay_error == "": set draft = {sid=draft.sid, person_sid=f_person, employee_no=f_no.trim(), position=f_position.trim(), department_sid=f_dept, cost_center_sid=f_cc, office_sid=f_office, employment_type=json.decode(json.encode(f_type), EmploymentType).orValue("fulltime"), status=json.decode(json.encode(f_status), EmploymentStatus).orValue("active"), start_date=at(f_start), notes=f_notes, leave_balance=double(f_leave), salary=(f_sid == "" ? [f_cur.matches("^[a-z0-9]{1,5}$") ? f_cur : "eur", f_salary * 1000000] : draft.salary), salary_period=(f_sid == "" ? json.decode(json.encode(f_period), SalaryPeriod).orValue("yearly") : draft.salary_period), fte=(f_sid == "" ? double(f_fte) / 100.0 : draft.fte)}
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_end >= 0: set draft.end_date = k_end
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_rate_cur != "": set draft.rate = [rate_code.matches("^[a-z0-9]{1,5}$") ? rate_code : "eur", int(k_rate_micro)]
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_rate_unit != "none": set draft.rate_unit = json.decode(json.encode(k_rate_unit), RateUnit).orValue("hour")
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_inv != "none": set draft.invoicing = json.decode(json.encode(k_inv), InvoicingCadence).orValue("monthly")
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_contract != "": set draft.contract_sid = k_contract
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_book != "": set draft.payroll_book_sid = k_book
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_tax != "": set draft.tax_residence = k_tax
-                    if person_error == "" && pos_error == "" && pay_error == "" && k_iban != "": set draft.bank_iban = k_iban
-                    if person_error == "" && pos_error == "" && pay_error == "": save()
+    RecordEdit "employee" sid=edit given={status="active", employment_type="fulltime", salary_period="yearly", fte=1.0}
+        on saved
+            set edit = ""
+            reload employees
+        on close: set edit = ""

@@ -1,0 +1,102 @@
+# Makes and changes a record of any kind, and runs any command of the service, with forms made from its contract.
+# A change starts from the whole record that is stored and sends all of it back.
+
+import "widgets/kinds"
+import "widgets/values"
+import "widgets/fields"
+
+# What the service itself keeps: it stays in the record, but is no field of a form.
+fn kept() -> [string] = ["sid", "created_at", "updated_at", "posted_at", "posted_by", "approved_at", "approved_by", "decided_at", "decided_by", "sha256", "uploaded_by", "journal_entry_sid", "payment_entry_sid", "payment_entry_sids", "settlement_entry_sid", "paid", "paid_date", "reversal_of", "reversed_by", "depreciated", "depreciated_until", "next_number", "sequence_year", "log", "closing_entry_sid", "disposal_entry_sid", "converted_at", "converted_company_sid", "converted_deal_sid", "converted_person_sid", "requested_by", "claimed_by", "match_sid", "matched", "done_date", "pubkey", "shares", "settled_at", "subtotal", "tax", "total"]
+
+# What a change of a stored record may not touch, for the service keeps a history of it, and where it is changed.
+fn locked(w: string) -> [string] = w == "deal" ? ["stage", "lost_reason"] : w == "employee" ? ["salary", "salary_period", "rate", "rate_unit", "fte"] : w == "shareholder" ? ["shares"] : []
+fn elsewhere(w: string) -> string = w == "deal" ? "The stage changes on the pipeline and on the page of the deal." : w == "employee" ? "Pay and hours change on the page of the employee, with the reason and the day." : w == "shareholder" ? "Shares are issued on the cap table." : ""
+
+# `start`: the stored record, or what is known of a new one.
+component RecordForm(k: any, start: any, spec: any, ks: any)
+    event saved(sid: string)
+    event cancel()
+    let all = spec.components.schemas
+    let type = all[?k.t].orValue({})
+    let is_new = start.?sid.orValue("") == ""
+    state draft: any = start.?sid.orValue("") == "" ? blank(spec.components.schemas[?k.t].orValue({}), spec.components.schemas).merge(start) : start
+    state tried: bool = false
+    let needed = type.?required.orValue([])
+    let missing = needed.filter(n, !(n in kept()) && type.properties[n].?type != "boolean" && is_open(draft[?n]) && type.properties[n].?type != "array")
+    action save = rpc(service="blood_business", domain=k.d, method=(is_new ? k.make : k.save), params=json.encode({(k.arg): (draft.?lines == start.?lines ? draft : with_sums(draft))}))
+        on ok
+            toast success (k.one + (is_new ? " made" : " saved"))
+            emit saved(sid=string(json.decode(result).?sid.orValue(json.decode(result))))
+    command keep "Save" keys="mod+s"
+        set tried = true
+        if size(missing) == 0: save()
+    Column gap=3 width="fill"
+        Fields k.t props=type.?properties.orValue({}) needed=needed all=all ks=ks skip=(kept() + (is_new && k.w != "shareholder" ? [] : locked(k.w))) first=k.cols tried=tried value<=>draft
+        if elsewhere(k.w) != "" && !is_new
+            Text elsewhere(k.w) tone=mut size=13
+        if tried && size(missing) > 0
+            Text ("Still needed: " + missing.map(n, words_of(n)).join(", ")) tone=danger
+        if save.?error.?message.orValue("") != ""
+            Text save.error.message tone=danger
+        Row gap=2 justify=end width="fill"
+            Button "Cancel"
+                on click: emit cancel()
+            Button (is_new ? "Make it" : "Save") tone=primary busy=save.running
+                on click
+                    set tried = true
+                    if size(missing) == 0: save()
+
+# What is known of a request, of the fields that it has.
+fn known_of(props: any, given: any) -> any = props.keys().filter(n, given[?n].hasValue() && (n != "kind" || "sid" in props || "record_sid" in props)).transformMapEntry(i, n, {(n): given[n]})
+
+# One method of the service: what it takes as a form, and what it answered. `given`: what is known of its request already.
+component CommandForm(m: any, d: string, spec: any, ks: any, about: string = "", given: any = {})
+    event done()
+    let all = spec.components.schemas
+    let params = m.?params.orValue([])
+    let one = size(params) == 1 && full(params[0].schema, all).?properties.hasValue() && params[0].schema[?"$ref"].orValue("").split("/").last() != "ItemRef"
+    let arg = size(params) > 0 ? params[0].name : ""
+    let req = one ? full(params[0].schema, all) : {}
+    let top = params.map(p, p.name)
+    state draft: any = size(m.?params.orValue([])) == 0 ? {} : m.params.transformMapEntry(i, p, {(p.name): cel.bind(v, first_value(p.schema, spec.components.schemas), full(p.schema, spec.components.schemas).?properties.hasValue() && v != null ? v.merge(known_of(full(p.schema, spec.components.schemas).properties, given)) : given[?p.name].orValue(v))})
+    state tried: bool = false
+    state out: string = ""
+    state ran: bool = false
+    let reads = m[?"x-readonly"] == true
+    let needed = one ? req.?required.orValue([]) : params.filter(p, p.?required == true).map(p, p.name)
+    let held = one ? draft[?arg].orValue({}) : draft
+    let missing = needed.filter(n, is_open(held[?n]) && full((one ? req.properties[?n].orValue({}) : params.filter(p, p.name == n).first().schema), all).?type != "array")
+    let grave = ["reset", "cancel", "close", "merge", "remove", "discard", "withdraw", "undo", "reverse", "settle", "load", "import_flow", "pull", "push"].exists(x, m.name.endsWith(x))
+    action run = rpc(service="blood_business", domain=d, method=m.name, params=json.encode(draft))
+        on ok
+            set out = result
+            set ran = true
+            if !reads: toast success (words_of(m.name) + ": done")
+            if !reads: emit done()
+    action run_grave = rpc(service="blood_business", domain=d, method=m.name, params=json.encode(draft))
+        confirm {title=words_of(m.name) + "?", effect=m.?description.orValue("This changes your data."), verb="Do it", type=(m.name in ["system_reset", "person_merge"] || draft.?req.?wipe == true ? "yes" : "")}
+        on ok
+            set out = result
+            set ran = true
+            toast success (words_of(m.name) + ": done")
+            emit done()
+    Column gap=3 width="fill"
+        if m.?description.orValue("") != ""
+            Text m.description tone=mut size=13
+        if one
+            Fields params[0].schema[?"$ref"].orValue("").split("/").last() props=req.properties needed=needed all=all ks=ks about=about tried=tried value<=>draft[arg]
+        elif size(params) > 0
+            Fields "" props=params.transformMapEntry(i, p, {(p.name): p.schema.merge({description=p.?description.orValue("")})}) needed=needed all=all ks=ks about=about tried=tried value<=>draft
+        if run.?error.?message.orValue(run_grave.?error.?message.orValue("")) != ""
+            Text run.?error.?message.orValue(run_grave.?error.?message.orValue("")) tone=danger
+        Row gap=2 justify=end width="fill"
+            if ran && out != ""
+                Button "Save the answer" icon="download"
+                    on click: save {name=m.name + (m.name.endsWith("_ics") ? ".ics" : m.name.endsWith("_flow") ? ".hflow" : ".json"), text=(out.startsWith("\"") ? json.decode(out) : out)}
+            Button (reads ? "Show" : "Do it") tone=primary busy=(run.running || run_grave.running)
+                on click
+                    set tried = true
+                    if size(missing) == 0 && grave: run_grave()
+                    if size(missing) == 0 && !grave: run()
+        if ran
+            JsonView (out.startsWith("\"") ? string(json.decode(out)) : out) mode=(out.startsWith("{") || out.startsWith("[") ? "read" : "fields") height="460px"

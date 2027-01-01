@@ -3,6 +3,7 @@
 view quote "Quote"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.crm
 use blood_business.deals
@@ -17,17 +18,12 @@ fn grouped(n: int) -> string = n < 1000 ? string(n) : n < 1000000 ? string(n / 1
 fn cur_sign(c: string) -> string = c.lowerAscii() == "eur" ? "€" : c.lowerAscii() == "gbp" ? "£" : c.lowerAscii() == "usd" ? "$" : c.upperAscii() + " "
 # Micro-units with cents: "€1,204.50", "-€12.00".
 fn money_c(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 5000) / 1000000) + "." + pad2((((m < 0 ? -m : m) + 5000) / 10000) % 100)
-# Micro-units, whole: "€657,500".
-fn money_w(c: string, m: int) -> string = (m < 0 ? "-" : "") + cur_sign(c) + grouped(((m < 0 ? -m : m) + 500000) / 1000000)
 # A figure already in currency units (a double), whole: "€657,500".
 fn money_u(c: string, u: double) -> string = (u < 0.0 ? "-" : "") + cur_sign(c) + grouped(int((u < 0.0 ? -u : u) + 0.5))
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 state sid: string = "" route
-state editing: bool = false
-state tried: bool = false
-state f_number: string = ""
-state f_issue: string = ""
-state f_valid: string = ""
 state adding: bool = false
 state l_desc: string = ""
 state l_qty: string = "1"
@@ -39,8 +35,11 @@ state draft: Quote = {number="Q-0", name="", company_sid="", person_sid="", deal
 query quote = blood_business.crm.quote_get(sid=sid)
     when sid != ""
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query opps = blood_business.deals.deal_list_full()
+    refresh every 30s
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -53,12 +52,6 @@ let statuses = ["draft", "sent", "accepted", "rejected", "expired"]
 let cur = q.total[0]
 let cos = companies.?value.orValue([])
 let pps = people.?value.orValue([])
-let co_sids = [""] + cos.map(c, c.?sid.orValue("0000"))
-let co_names = ["No company"] + cos.map(c, string(c.name))
-let pe_sids = [""] + pps.map(p, p.?sid.orValue("0000"))
-let pe_names = ["No person"] + pps.map(p, string(p.name))
-let op_sids = [""] + opps.?value.orValue([]).map(o, o.?sid.orValue("0000"))
-let op_names = ["No deal"] + opps.?value.orValue([]).map(o, string(o.name))
 let co_name = cos.filter(c, c.?sid.orValue("0000") == q.company_sid).map(c, string(c.name)).join("")
 let pe_name = pps.filter(p, p.?sid.orValue("0000") == q.person_sid).map(p, string(p.name)).join("")
 let facts = [["Customer", co_name], ["Contact", pe_name], ["Status", string(q.status)], ["Issued", quote.?value.hasValue() ? day_s(day(q.issue_date)) : ""], ["Valid until", has(q.valid_until) ? day_s(day(q.valid_until)) : ""], ["Terms", q.terms], ["Notes", q.notes]].filter(f, size(f) > 1 && f[1] != "")
@@ -74,9 +67,9 @@ fn sum_tax(ls: [{desc: string, qty: double, price: int, disc: double, tax: doubl
 let shown = q.lines.map(l, {desc=l.description, qty=l.quantity, price=double(l.unit_price[1]) / 1000000.0, tax=l.?tax_pct.orValue(0.0), amount=double(l.amount[1]) / 1000000.0})
 let total_text = money_c(cur, int(q.total[1]))
 
-action save_header() = call blood_business.crm.quote_set(data=draft)
+# Saves the whole quote as it was read, with its new status.
+action save_status() = call blood_business.crm.quote_set(data=draft)
     on ok
-        set editing = false
         toast success "Saved"
         reload quote
     on err: toast danger err.message
@@ -104,15 +97,12 @@ BizFrame active="quote" title=("Quote " + q_num)
     PageHead (quote.?value.hasValue() ? q_num + " · " + q.name : "Quote") sub=(quote.?value.hasValue() ? "Total " + total_text : "")
         if quote.?value.hasValue()
             Button "Edit" icon="edit"
-                on click
-                    set draft = quote.?value.orValue(draft)
-                    set f_number = string(draft.number)
-                    set f_issue = day(draft.issue_date)
-                    set f_valid = has(draft.valid_until) ? day(draft.valid_until) : ""
-                    set tried = false
-                    set editing = true
+                on click: set edit = sid
             Button "Delete" tone=danger busy=remove.running
                 on click: remove()
+        if quote.?value.hasValue()
+            Button "All about it" icon="link"
+                on click: go record(kind="quote", sid=sid)
         Button "All quotes" icon="chevron"
             on click: go quotes()
     LoadError of=quote method="blood_business.crm.quote_get" retry=true
@@ -136,7 +126,7 @@ BizFrame active="quote" title=("Quote " + q_num)
                         on click
                             set draft = quote.?value.orValue(draft)
                             set draft.status = json.decode(json.encode(s), QuoteStatus).orValue(draft.status)
-                            if s != string(q.status): save_header()
+                            if s != string(q.status): save_status()
         Card title="Details" padding=4
             KeyValue facts
         Card title=("Lines · " + string(size(shown))) padding=4
@@ -189,42 +179,8 @@ BizFrame active="quote" title=("Quote " + q_num)
                                 write_lines()
                         Button "Cancel"
                             on click: set adding = false
-    Modal "Edit quote" open=editing width=520
-        on close: set editing = false
-        Form gap=3
-            on submit
-                if draft.name.trim() != "" && f_number.trim() != "":
-                    set draft.number = f_number.trim() != "" ? f_number.trim() : "Q-0"
-                    save_header()
-            Row gap=3
-                Field "Number" error=(tried && f_number.trim() == "" ? "Give the quote a number." : "")
-                    TextInput value<=>f_number
-                Field "Title" error=(tried && draft.name.trim() == "" ? "Give the quote a title." : "")
-                    TextInput value<=>draft.name
-            Row gap=3
-                Field "Customer"
-                    Select co_sids labels=co_names value<=>draft.company_sid
-                Field "Contact"
-                    Select pe_sids labels=pe_names value<=>draft.person_sid
-            Row gap=3
-                Field "Deal"
-                    Select op_sids labels=op_names value<=>draft.deal_sid
-                Field "Issued"
-                    DateInput value<=>f_issue
-                Field "Valid until"
-                    DateInput value<=>f_valid
-            Field "Terms"
-                TextArea value<=>draft.terms rows=2
-            Field "Notes"
-                TextArea value<=>draft.notes rows=2
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if f_issue != "": set draft.issue_date = int(timestamp(f_issue + "T00:00:00Z"))
-                    if f_valid != "": set draft.valid_until = int(timestamp(f_valid + "T00:00:00Z"))
-                    if draft.name.trim() != "" && f_number.trim() != "":
-                        set draft.number = f_number.trim() != "" ? f_number.trim() : "Q-0"
-                        save_header()
+    RecordEdit "quote" sid=edit
+        on saved
+            set edit = ""
+            reload quote
+        on close: set edit = ""

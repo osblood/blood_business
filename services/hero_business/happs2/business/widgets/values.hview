@@ -1,0 +1,49 @@
+# How a value of any kind is read and written: amounts, moments, choices and the names of records. All of it follows the contract.
+
+import "widgets/kinds"
+
+fn words_of(s: string) -> string = s == "" ? "" : s.substring(0, 1).upperAscii() + s.substring(1).replace("_sids", "").replace("_sid", "").replace("_", " ")
+fn zeros(n: int, wide: int) -> string = ("0000000" + string(n)).substring(7 + size(string(n)) - wide)
+
+# 1234500000 micro-units as "1234.5" to type in, and back. No fraction of it is lost on the way.
+fn to_units(m: int) -> string = (m < 0 ? "-" : "") + string(math.abs(m) / 1000000) + (m % 1000000 == 0 ? "" : math.abs(m) % 10000 == 0 ? "." + zeros(math.abs(m) % 1000000 / 10000, 2) : "." + zeros(math.abs(m) % 1000000, 6))
+fn is_amount(s: string) -> bool = s.trim().matches("^-?[0-9]+([.][0-9]{1,6})?$")
+fn to_micro(s: string) -> int = (s.trim().startsWith("-") ? -1 : 1) * (int(s.trim().replace("-", "").split(".")[0]) * 1000000 + (s.contains(".") ? int((s.trim().split(".")[1] + "000000").substring(0, 6)) : 0))
+fn by_three(n: int) -> string = n < 1000 ? string(n) : by_three(n / 1000) + "," + zeros(n % 1000, 3)
+# "1,234.50 EUR"
+fn amount_text(c: string, m: int) -> string = (m < 0 ? "-" : "") + by_three(math.abs(m) / 1000000) + "." + zeros(math.abs(m) % 1000000 / 10000, 2) + " " + c.upperAscii()
+
+fn day_text(t: int) -> string = string(timestamp(t)).substring(0, 10)
+fn time_text(t: int) -> string = string(timestamp(t)).substring(11, 16)
+
+# A field of the contract with what it refers to in its place.
+fn full(p: any, all: any) -> any = p[?"$ref"].hasValue() ? all[?(p["$ref"].split("/").last())].orValue({}) : p
+
+# The kind of record that a field names, "" when it names none.
+fn kind_for(q: any, n: string, type: string, ks: any) -> string = cel.bind(x, q[?"x-ref"].orValue(q.?items[?"x-ref"].orValue("")), x != "" ? ks.filter(k, k.t == x).map(k, k.w).first().orValue("") : type == "BookAccounts" ? "account" : n.endsWith("_sids") ? ks.filter(k, k.w == ref_word(n.replace("_sids", ""))).map(k, k.w).first().orValue("") : n.endsWith("_sid") ? ks.filter(k, k.w == ref_word(n.replace("_sid", ""))).map(k, k.w).first().orValue("") : "")
+
+# How a field is filled in.
+fn how_list(n: string, i: any, to: string) -> string = size(i.?enum.orValue([])) > 0 ? "choices" : i.?format == "otime" ? "moments" : i.?properties.hasValue() ? "rows" : i.?type == "string" ? (to != "" ? "records" : "words") : "json"
+fn how(n: string, q: any, all: any, to: string) -> string = size(q.?enum.orValue([])) > 0 ? "choice" : q.?format == "otime" ? "moment" : q.?prefixItems.hasValue() ? "money" : q.?type == "boolean" ? "bool" : q.?type == "integer" ? "whole" : q.?type == "number" ? "decimal" : q.?type == "array" ? how_list(n, full(q.?items.orValue({}), all), to) : q.?type == "string" ? (to != "" ? "record" : n in ["about", "notes", "note", "description", "body", "summary", "terms", "text", "ics", "hflow", "content", "proposed", "reason", "resolution", "penalties", "decision_note", "remark", "content_base64"] ? "long" : "text") : q.?properties.hasValue() ? (size(q.properties) == 2 && q.properties.?negative.hasValue() && q.properties.?amount.hasValue() ? "signed" : "part") : "json"
+fn has_clock(n: string) -> bool = n in ["at", "start_time", "end_time", "recurrence_id", "timestamp", "from", "to"] || (n.endsWith("_at") && !(n in ["ends_at", "signed_at", "renewal_at"]))
+
+# What a field holds in a new record. A choice that must be made stays open.
+fn first_value(p: any, all: any) -> any = p.?default.hasValue() ? p.default : cel.bind(q, full(p, all), size(q.?enum.orValue([])) > 0 || q.?format == "otime" ? null : q.?prefixItems.hasValue() ? ["eur", 0] : q.?type == "array" ? [] : q.?type == "boolean" ? false : q.?type == "string" ? "" : q.?type in ["integer", "number"] ? 0 : q.?properties.hasValue() ? blank(q, all) : null)
+fn blank(q: any, all: any) -> any = q.?properties.orValue({}).keys().filter(k, q.properties[k].?default.hasValue() || k in q.?required.orValue([])).transformMapEntry(i, k, {(k): first_value(q.properties[k], all)})
+fn is_open(v: any) -> bool = v == null || v == "" || v == []
+
+# The name of a record: its own, or of the record it is about. `known`: the records that are read, {w, rows} for each kind.
+fn own_name(r: any) -> string = ["name", "title", "subject", "display_name", "summary", "number", "label", "description", "body"].map(n, string(r[?n].orValue("")).trim()).filter(t, t != "" && t != "-").first().orValue("")
+fn name_of(w: string, r: any, ks: any, known: any) -> string = cel.bind(own, text.end(own_name(r).replace("\n", " "), 90), cel.bind(k, ks.filter(x, x.w == w).first().orValue({}), k.?via.orValue("") == "" ? (own != "" ? own : k.?one.orValue(w) + " " + (r.?date.hasValue() ? day_text(r.date) : r.?pay_date.hasValue() ? day_text(r.pay_date) : r.?sid.orValue(""))) : cel.bind(x, called(k.at, r[?k.via].orValue(""), ks, known), x == "" ? (own != "" ? own : k.one + " " + r.?sid.orValue("")) : own != "" ? x + ", " + own : x)))
+fn called(w: string, sid: string, ks: any, known: any) -> string = known.filter(x, x.w == w).map(x, x.rows.filter(r, r.sid == sid).map(r, name_of(w, r, ks, known)).first().orValue("")).first().orValue("")
+# The kinds whose records are needed to name one of this kind.
+fn named_by(w: string, ks: any) -> [string] = cel.bind(k, ks.filter(x, x.w == w).first().orValue({}), k.?at.orValue("") == "" ? [w] : [w] + named_by(k.at, ks))
+
+# A value as people read it.
+fn value_text(v: any, n: string, q: any, all: any, to: string, ks: any, known: any) -> string = v == null ? "" : cel.bind(h, how(n, q, all, to), h == "money" ? amount_text(v[0], v[1]) : h == "signed" ? amount_text(v.amount[0], v.negative ? -v.amount[1] : v.amount[1]) : h == "moment" ? (v == 0 ? "" : date.nice(day_text(v)) + (has_clock(n) ? " " + time_text(v) : "")) : h == "bool" ? (v ? "Yes" : "No") : h == "choice" ? string(v).replace("_", " ") : h == "choices" ? v.map(x, string(x).replace("_", " ")).join(", ") : h == "record" ? (v == "" ? "" : cel.bind(x, called(to, v, ks, known), x == "" ? v : x)) : h == "records" ? v.map(s, cel.bind(x, called(to, s, ks, known), x == "" ? s : x)).join(", ") : h == "words" ? v.join(", ") : h == "moments" ? v.map(t, date.nice(day_text(t))).join(", ") : h == "rows" ? (size(v) == 0 ? "" : string(size(v)) + (size(v) == 1 ? " line" : " lines")) : h in ["part", "json"] ? "" : string(v))
+# What a list sorts by: amounts and moments by what they are, all else by its text.
+fn sort_value(v: any, n: string, q: any, all: any, to: string, ks: any, known: any) -> any = v == null ? "" : cel.bind(h, how(n, q, all, to), h == "money" ? v[1] : h in ["moment", "whole", "decimal"] ? v : value_text(v, n, q, all, to, ks, known))
+
+# A quote or an invoice: the amount of each line, and the sums over them.
+fn line_amount(l: any) -> any = l.merge({amount=[l.unit_price[0], int(math.round(double(l.quantity) * double(l.unit_price[1]) * (1.0 - double(l.?discount_pct.orValue(0.0)) / 100.0)))]})
+fn with_sums(r: any) -> any = !(r.?lines.hasValue() && r.?subtotal.hasValue() && r.?total.hasValue()) ? r : cel.bind(ls, r.lines.map(l, line_amount(l)), cel.bind(c, size(ls) == 0 ? r.subtotal[0] : ls[0].amount[0], cel.bind(s, int(math.sum(ls.map(l, l.amount[1]))), cel.bind(t, int(math.sum(ls.map(l, int(math.round(double(l.amount[1]) * double(l.?tax_pct.orValue(0.0)) / 100.0))))), r.merge({lines=ls, subtotal=[c, s], tax=[c, t], total=[c, s + t]})))))

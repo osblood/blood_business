@@ -1,0 +1,35 @@
+# The end of a deal: won or lost, with the reason. Open as long as `to` is "won" or "lost".
+component DealClose(sid: string, name: string, to: string)
+    event done()
+    event close()
+    state reason: string = ""
+    state instrument: string = ""
+    state tried: bool = false
+    query instruments = rpc(service="blood_business", domain="capital", method="instrument_list_full")
+        when to == "won"
+    let known = instruments.?value.orValue([])
+    let ready = to == "won" || reason.trim() != ""
+    action end = rpc(service="blood_business", domain="deals", method="deal_close", params=json.encode({req={deal_sid=sid, won=(to == "won"), reason=reason.trim(), instrument_sid=instrument}}))
+        on ok
+            toast success (name + " is " + to)
+            set reason = ""
+            set instrument = ""
+            set tried = false
+            emit done()
+    Modal ((to == "won" ? "Won: " : "Lost: ") + name) open=(to in ["won", "lost"]) width=480
+        on close: emit close()
+        Form gap=3
+            Field (to == "won" ? "Why it was won" : "Why it was lost") error=(tried && !ready ? "Say why it was lost." : "")
+                TextArea value<=>reason rows=3
+            if to == "won" && size(known) > 0
+                Field "Instrument it ended in"
+                    Select ([""] + known.map(i, i.sid)) labels=(["None"] + known.map(i, i.name)) value<=>instrument
+            if end.?error.?message.orValue("") != ""
+                Text end.error.message tone=danger
+        slot actions
+            Button "Cancel"
+                on click: emit close()
+            Button (to == "won" ? "Close as won" : "Close as lost") tone=primary busy=end.running
+                on click
+                    set tried = true
+                    if ready: end()

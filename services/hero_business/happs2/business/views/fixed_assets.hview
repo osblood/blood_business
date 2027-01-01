@@ -2,12 +2,15 @@
 view fixed_assets "Fixed assets"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.accounting
 
 # Money as people read it: the currency's sign (€, £, $; else its code) and
 # the thousands grouped, "€657,500" and "€1,204.50". Amounts are micro-units.
 
+# The record in the form: its sid, or "new".
+state edit: string = ""
 fn pad2(n: int) -> string = n < 10 ? "0" + string(n) : string(n)
 fn pad3(n: int) -> string = n < 10 ? "00" + string(n) : n < 100 ? "0" + string(n) : string(n)
 # A whole number with its thousands grouped by commas (up to 999 trillion).
@@ -48,10 +51,15 @@ state f_journal: string = ""
 state f_partner: string = ""
 
 query books = blood_business.accounting.book_list_full()
+    refresh every 30s
 query assets = blood_business.accounting.fixed_asset_list_full()
+    refresh every 30s
 query accounts = blood_business.accounting.account_list_full()
+    refresh every 30s
 query journals = blood_business.accounting.journal_list_full()
+    refresh every 30s
 query partners = blood_business.accounting.partner_list_full()
+    refresh every 30s
 
 let blist = books.?value.orValue([])
 let book = (bookpick != "" && blist.exists(b, b.?sid.orValue("0000") == bookpick)) ? bookpick : blist.filter(b, string(b.status) == "active").map(b, b.?sid.orValue("0000")).first().orValue("0000")
@@ -155,9 +163,12 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 Text day_s(a.upto) tone=mut
             Col "Status" width="120px" by=a.status filter=true
                 Badge a.status tone=(a.status == "active" ? "success" : "neutral")
-            Col "" width="90px" sort=false
-                Button "Delete" size=sm tone=danger busy=remove.running
-                    on click: remove(sid=a.sid)
+            Col "" width="160px" sort=false
+                Row gap=2 justify=end
+                    Button "Edit" size=sm
+                        on click: set edit = a.sid
+                    Button "Delete" size=sm tone=danger busy=remove.running
+                        on click: remove(sid=a.sid)
             empty
                 EmptyState "No fixed asset in this book yet. Add what the company bought to use for more than a year." icon="grid"
     Modal "New fixed asset" open=adding width=640
@@ -214,3 +225,8 @@ BizFrame active="fixed_assets" title="Fixed assets"
             Button "Book depreciation" tone=primary
                 disabled = r_until == "" || depreciate.running
                 on click: depreciate()
+    RecordEdit "fixed_asset" sid=edit
+        on saved
+            set edit = ""
+            reload assets
+        on close: set edit = ""

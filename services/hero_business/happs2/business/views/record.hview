@@ -1,0 +1,113 @@
+# One record of any kind: all its fields, what it is linked with in both directions, what happened with it, its files, its work,
+# and every command of the service that is about it.
+view record "Record"
+
+import "widgets/frame"
+import "widgets/kinds"
+import "widgets/values"
+import "widgets/record"
+import "widgets/links"
+import "widgets/work"
+import "widgets/map"
+
+state kind: string = "company" route
+state sid: string = "" route
+# JSON: what is known of a new record, such as the one it is made for.
+state given: string = "{}" route
+state tab: string = "fields"
+state doing: string = ""
+
+let ks = kind_list()
+let k = ks.filter(x, x.w == kind).first().orValue(ks[0])
+let w = k.w
+let is_item = w in ["person", "company", "affiliation", "interaction", "deal", "instrument", "contract", "transaction", "segment", "note"]
+let has_files = w in ["person", "company", "deal", "instrument", "contract", "contract_version", "expense_claim", "payslip", "product"]
+# The domains with commands about it.
+let doms = ([k.d] + (is_item ? ["hub", "notes"] : []) + (w == "company" ? ["capital"] : []) + (w == "product" ? ["commerce"] : []) + (w in ["event", "calendar"] ? ["calendar"] : []) + ["business"]).distinct()
+
+query specs = each doms -> rpc(service="blood_business", domain=item, method="rpc.discover")
+query rec = rpc(service="blood_business", domain=k.d, method=w + "_get", params=json.encode({sid=sid}))
+    when sid != ""
+let spec = specs.?value.orValue([])[?0].orValue({})
+let all = spec.?components.?schemas.orValue({})
+let r = rec.?value.?sid.orValue("") == sid && sid != "" ? rec.value : {}
+
+let need = named_by(w, ks)
+query lists = each need.slice(1) -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+let known = lists.range(size(need) - 1).map(i, {w=need[i + 1], rows=lists.?value.orValue([])[?i].orValue([])})
+let name = sid == "" ? "New " + k.one.lowerAscii() : r == {} ? k.one : name_of(w, r, ks, known)
+
+# What is known of a request about this record.
+let about = {sid=sid, record_sid=sid, kind=w, (w + "_sid"): sid, entry_sid=(w == "journal_entry" ? sid : null), keep_sid=(w == "person" ? sid : null), amount=(w == "invoice" && r != {} ? [r.total[0], r.total[1] - (r.?paid.hasValue() ? r.paid[1] : 0)] : null), book_sid=(w == "book" ? sid : r.?book_sid), sku=(w == "commerce_product" ? r.?sku : null)}
+fn is_about(m: any, sc: any) -> bool = !m[?"x-crud-kind"].hasValue() && m.name != k.make && m.name != k.save && m.name != k.drop && !m.name.endsWith("_ping") && size(m.params) == 1 && (m.params[0].name == "item" || m.params[0].name == w + "_sid" || (m.params[0].name == "sid" && (m.name.startsWith(w + "_") || (w == "journal_entry" && m.name.startsWith("entry_")))) || cel.bind(p, full(m.params[0].schema, sc).?properties.orValue({}), (w + "_sid") in p || ("record_sid" in p && has_files) || (w == "journal_entry" && "entry_sid" in p) || (w == "person" && "keep_sid" in p) || (w == "calendar" && "calendar_sid" in p) || ("sid" in p && m.name.startsWith(w + "_"))))
+let commands = sid == "" ? [] : lists.range(size(doms)).map(i, {d=doms[i], s=specs.?value.orValue([])[?i].orValue({})}).filter(x, x.s.?methods.hasValue()).map(x, x.s.methods.filter(m, is_about(m, x.s.components.schemas)).map(m, {d=x.d, m=m, s=x.s})).flatten()
+let now_doing = commands.filter(c, c.m.name == doing)
+let maker = spec.?methods.orValue([]).filter(m, m.name == k.make)
+let service_kept = r == {} ? [] : kept().filter(n, n in all[?k.t].?properties.orValue({}) && !is_open(r[?n])).map(n, [words_of(n), n in ["created_at", "updated_at"] ? value_text(int(r[n]), n, {format="otime"}, all, "", ks, known) : value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
+
+BizFrame active="records" title=name
+    PageHead name sub=(k.one + (r.?status.hasValue() ? " · " + string(r.status).replace("_", " ") : r.?state.hasValue() ? " · " + string(r.state).replace("_", " ") : ""))
+        if size(commands) > 0
+            MenuButton "Do" icon="chevron_down"
+                menu
+                    for c in commands key (c.d + c.m.name) max 60
+                        MenuItem words_of(c.m.name)
+                            on click: set doing = c.m.name
+        Button "Back" icon="chevron_left"
+            on click: go back
+        Button ("All " + k.many.lowerAscii())
+            on click: go records(kind=w)
+    LoadError of=rec title="This record could not be read" retry=true
+        on retry: reload rec
+    LoadError of=specs title="The service does not say what is in this record" retry=true
+        on retry: reload specs
+    if sid != "" && r != {}
+        Segmented (["fields", "links", "map", "timeline"] + (has_files ? ["files"] : []) + (w in work_kinds() ? ["work"] : []) + ["json"]) labels=(["Fields", "Links", "Map", "What happened"] + (has_files ? ["Files"] : []) + (w in work_kinds() ? ["Work"] : []) + ["As it is stored"]) value<=>tab
+    if all == {}
+        Skeleton rows=8
+    elif sid == "" && k.full
+        Column gap=3 width="fill" max_width="860px"
+            RecordForm k start=json.decode(given) spec=spec ks=ks
+                on saved
+                    set sid = sid
+                    browse "record?kind=" + w + "&sid=" + sid
+                on cancel: go back
+    elif sid == ""
+        for m in maker key m.name max 1
+            Column gap=3 width="fill" max_width="860px"
+                CommandForm m d=k.d spec=spec ks=ks given=json.decode(given)
+                    on done: go records(kind=w)
+    elif r != {} && tab == "fields"
+        if k.save == ""
+            Text "The service does not let anybody change this kind of record. What can be done with it stands under Do." tone=mut
+            KeyValue all[k.t].properties.keys().filter(n, !(n in kept()) && !is_open(r[?n])).map(n, [words_of(n), value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
+        else
+            for x in [r] key json.encode(x)
+                Column gap=3 width="fill" max_width="860px"
+                    RecordForm k start=x spec=spec ks=ks
+                        on saved: reload rec
+                        on cancel: go back
+        if size(service_kept) > 0
+            Card title="Kept by the service" padding=4
+                KeyValue service_kept
+        if k.drop != ""
+            DeleteRecord w sid=sid name=name
+                on gone: go records(kind=w)
+    elif r != {} && tab == "links"
+        RecordLinks w sid=sid r=r name=name
+            on changed: reload rec
+    elif r != {} && tab == "map"
+        RecordMap w sid=sid
+    elif r != {} && tab == "work"
+        RecordWork w sid=sid name=name
+    elif r != {} && tab == "timeline"
+        RecordTimeline w sid=sid is_item=is_item
+    elif r != {} && tab == "files"
+        RecordFiles w sid=sid
+    elif r != {}
+        JsonView json.encode(r) mode="fields" height="640px"
+    Modal words_of(doing) open=(size(now_doing) > 0) width=780
+        on close: set doing = ""
+        for c in now_doing key c.m.name max 1
+            CommandForm c.m d=c.d spec=c.s ks=ks about=w given=about
+                on done: reload rec

@@ -2,50 +2,29 @@
 view deals "Deals"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.deals
 use blood_business.crm
 
 query deals = blood_business.deals.deal_list_full()
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
+    refresh every 30s
 
-state editing: bool = false
-state tried: bool = false
-state draft: blood_business/deals/Deal = {name="-", kind="investment", stage="lead", value=["eur", 0], company_sid="", person_sids=[], owner_sid="", source="", next_step="", lost_reason="", lead_sid="", campaign_sid="", instrument_sid="", about="", tags=[]}
-state f_name: string = ""
-state f_amount: string = ""
-state f_cur: string = "eur"
-state f_closed: string = ""
+# The record in the form: its sid, or "new".
+state edit: string = ""
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
-fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 
 let cos = companies.?value.orValue([])
 let rows = deals.?value.orValue([]).map(d, {sid=d.?sid.orValue("0000"), name=string(d.name), kind=string(d.kind), stage=string(d.?stage.orValue("lead")), cur=d.value[0].upperAscii(), amount=double(d.value[1]) / 1000000.0, company_sid=d.company_sid, company=cos.filter(c, c.?sid.orValue("0000") == d.company_sid).map(c, string(c.name)).join(""), closed=int(d.?closed_at.orValue(0)), closed_day=day_of(int(d.?closed_at.orValue(0)))})
 let curs = rows.filter(r, size(rows.filter(q, q.cur == r.cur && q.sid < r.sid)) == 0).map(r, r.cur)
 let totals = curs.map(c, c + " " + string(int(math.sum(rows.filter(r, r.cur == c).map(r, r.amount))))).join("  ·  ")
-let amount_ok = f_amount.matches("^[0-9]+([.][0-9]+)?$")
-let cur_code = f_cur.trim().lowerAscii()
-let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
-let co_keys = [""] + cos.map(c, c.?sid.orValue("0000"))
-let co_labels = ["None"] + cos.map(c, string(c.name))
-
-action save() = call blood_business.deals.deal_set(data=draft)
-    on ok
-        set editing = false
-        toast success "Saved"
-        reload deals
-    on err: toast danger err.message
 
 # Reopening an existing deal: the same record without its close date.
-action save_open() = call blood_business.deals.deal_set(data={sid=draft.sid, name=draft.name, kind=draft.kind, stage=draft.stage, value=draft.value, company_sid=draft.company_sid, person_sids=draft.person_sids, owner_sid=draft.owner_sid, source=draft.source, next_step=draft.next_step, lost_reason=draft.lost_reason, lead_sid=draft.lead_sid, campaign_sid=draft.campaign_sid, instrument_sid=draft.instrument_sid, about=draft.about, tags=draft.tags})
-    on ok
-        set editing = false
-        toast success "Saved"
-        reload deals
-    on err: toast danger err.message
 
 action remove(s: string, n: string) = call blood_business.deals.deal_delete(sid=s)
     confirm {title=("Delete " + n + "?"), effect="The deal is removed. Its contracts and instruments stay, unlinked.", object=[["Deal", n]], verb="Delete", type=n}
@@ -57,14 +36,7 @@ action remove(s: string, n: string) = call blood_business.deals.deal_delete(sid=
 BizFrame active="deals" title="Deals"
     PageHead "Investments and exits" sub=(deals.?value.hasValue() ? string(size(rows)) + " deals" + (totals == "" ? "" : " · " + totals) : "")
         Button "New deal" tone=primary icon="plus"
-            on click
-                set draft = {name="-", kind="investment", stage="lead", value=["eur", 0], company_sid="", person_sids=[], owner_sid="", source="", next_step="", lost_reason="", lead_sid="", campaign_sid="", instrument_sid="", about="", tags=[]}
-                set f_name = ""
-                set f_amount = ""
-                set f_cur = "eur"
-                set f_closed = ""
-                set tried = false
-                set editing = true
+            on click: set edit = "new"
     LoadError of=deals method="blood_business.deals.deal_list_full" retry=true
         on retry: reload deals
     if deals.loading && !deals.?value.hasValue()
@@ -85,45 +57,13 @@ BizFrame active="deals" title="Deals"
             Col "" width="160px" sort=false align=right
                 Row gap=2 justify=end
                     Button "Edit" size=sm
-                        on click
-                            set draft = deals.?value.orValue([]).filter(x, x.?sid.orValue("0000") == d.sid).first().orValue(draft)
-                            set f_name = d.name
-                            set f_amount = string(d.amount)
-                            set f_cur = d.cur.lowerAscii()
-                            set f_closed = d.closed_day
-                            set tried = false
-                            set editing = true
+                        on click: set edit = d.sid
                     Button "Delete" size=sm tone=danger busy=remove.running
                         on click: remove(s=d.sid, n=d.name)
             empty
                 EmptyState "No investments or exits yet" icon="grid"
-    Modal (draft.?sid.hasValue() ? "Edit deal" : "New deal") open=editing width=520
-        on close: set editing = false
-        Form gap=3
-            Field "Name" error=(tried && f_name.trim() == "" ? "Give the deal a name." : "")
-                TextInput value<=>f_name
-            Row gap=3
-                Field "Kind"
-                    Select ["investment", "fundraise", "sale", "partnership", "acquisition", "exit", "other"] value=string(draft.kind)
-                        on change: set draft.kind = json.decode(json.encode(value), DealKind).orValue(draft.kind)
-                Field "Company"
-                    Select co_keys labels=co_labels value<=>draft.company_sid
-            Row gap=3
-                Field "Amount" error=(tried && !amount_ok ? "Enter a number." : "")
-                    TextInput value<=>f_amount
-                Field "Currency" error=(tried && !cur_ok ? "Use 1 to 5 letters or digits." : "")
-                    TextInput value<=>f_cur
-                Field "Closed at" hint="Empty while open"
-                    DateInput value<=>f_closed
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary
-                on click
-                    set tried = true
-                    if f_name.trim() != "" && amount_ok && cur_ok
-                        set draft.name = f_name.trim() != "" ? f_name.trim() : "-"
-                        set draft.value = [cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur", int(double(f_amount) * 1000000.0)]
-                        if f_closed != "": set draft.closed_at = at(f_closed)
-                        if f_closed != "" || !has(draft.sid): save()
-                        if f_closed == "" && has(draft.sid): save_open()
+    RecordEdit "deal" sid=edit
+        on saved
+            set edit = ""
+            reload deals
+        on close: set edit = ""

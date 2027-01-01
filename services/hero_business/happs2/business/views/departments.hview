@@ -2,38 +2,30 @@
 view departments "Departments"
 
 import "widgets/frame"
+import "widgets/edit"
 
 use blood_business.hr
 use blood_business.crm
 
 query depts = blood_business.hr.department_list_full()
+    refresh every 30s
 query employees = blood_business.hr.employee_list_full()
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
+    refresh every 30s
 query openings = blood_business.hr.opening_list_full()
+    refresh every 30s
 query ccs = blood_business.hr.cost_center_list_full()
+    refresh every 30s
 
-state editing: bool = false
-state f_sid: string = ""
-state f_name: string = ""
-state f_lead: string = ""
-state f_parent: string = ""
-state f_desc: string = ""
-state tried: bool = false
-state form_error: string = ""
+# The record in the form: its sid, or "new".
+state edit: string = ""
 
 let emps = employees.?value.orValue([])
 let ps = people.?value.orValue([])
 let ds = depts.?value.orValue([])
 let emp_name = emps.map(e, {sid=e.?sid.orValue("0000"), name=ps.filter(p, p.?sid.orValue("0000") == e.person_sid).map(p, p.name).join("")})
 let rows = ds.map(d, {sid=d.?sid.orValue("0000"), name=d.name, lead_sid=d.lead_sid, lead=emp_name.filter(e, e.sid == d.lead_sid).map(e, e.name).join(""), parent_sid=d.parent_sid, parent=ds.filter(x, x.?sid.orValue("0000") == d.parent_sid).map(x, x.name).join(""), desc=d.description, staff=emps.filter(e, e.department_sid == d.?sid.orValue("0000") && string(e.status) == "active").size(), ccn=ccs.?value.orValue([]).filter(c, c.department_sid == d.?sid.orValue("0000")).size(), roles=openings.?value.orValue([]).filter(o, o.department_sid == d.?sid.orValue("0000") && string(o.status) == "open").size()})
-let name_error = f_name.trim() == "" ? "Name is required" : ""
-
-action save = rpc(service="blood_business", domain="hr", method="department_set", params=json.encode({data={sid=f_sid, name=f_name.trim(), lead_sid=f_lead, parent_sid=(f_parent == f_sid ? "" : f_parent), description=f_desc}}))
-    on ok
-        set editing = false
-        toast success ("Saved " + f_name.trim())
-        reload depts
-    on err: set form_error = err.message
 
 action remove(s: string, n: string) = call blood_business.hr.department_delete(sid=s)
     confirm {title="Delete the department " + n + "?", effect="Employees, cost centers and openings pointing at it keep a dangling link. This cannot be undone.", object=[["Department", n]], verb="Delete"}
@@ -45,15 +37,7 @@ action remove(s: string, n: string) = call blood_business.hr.department_delete(s
 BizFrame active="departments" title="Departments"
     PageHead "Departments" sub=(depts.?value.hasValue() ? string(size(rows)) + " departments · " + string(math.sum(rows.map(r, r.staff))) + " active people" : "")
         Button "Add department" tone=primary icon="plus"
-            on click
-                set f_sid = ""
-                set f_name = ""
-                set f_lead = ""
-                set f_parent = ""
-                set f_desc = ""
-                set tried = false
-                set form_error = ""
-                set editing = true
+            on click: set edit = "new"
     LoadError of=depts method="blood_business.hr.department_list_full" retry=true
         on retry: reload depts
     if depts.loading && !depts.?value.hasValue()
@@ -82,38 +66,14 @@ BizFrame active="departments" title="Departments"
                 MenuButton icon="menu" size=sm title=("Actions for " + d.name)
                     menu
                         MenuItem "Edit"
-                            on click
-                                set f_sid = d.sid
-                                set f_name = d.name
-                                set f_lead = d.lead_sid
-                                set f_parent = d.parent_sid
-                                set f_desc = d.desc
-                                set tried = false
-                                set form_error = ""
-                                set editing = true
+                            on click: set edit = d.sid
                         MenuSeparator
                         MenuItem "Delete…" tone=danger
                             on click: remove(s=d.sid, n=d.name)
             empty
                 EmptyState "No departments yet." icon="grid"
-    Modal (f_sid == "" ? "New department" : "Edit department") open=editing width=560
-        on close: set editing = false
-        Form gap=3
-            Field "Name" error=(tried ? name_error : "")
-                TextInput value<=>f_name label="Name"
-            Field "Lead"
-                Select ([""] + emp_name.map(e, e.sid)) labels=(["None"] + emp_name.map(e, e.name)) value<=>f_lead
-            Field "Parent department"
-                Select ([""] + ds.map(x, x.?sid.orValue("0000"))) labels=(["Top level"] + ds.map(x, x.name)) value<=>f_parent
-            Field "Mandate"
-                TextArea value<=>f_desc rows=3
-            if form_error != ""
-                LoadError text=form_error title="Could not save the department" method="blood_business.hr.department_set"
-        slot actions
-            Button "Cancel"
-                on click: set editing = false
-            Button "Save" tone=primary disabled=save.running
-                on click
-                    set tried = true
-                    set form_error = ""
-                    if name_error == "": save()
+    RecordEdit "department" sid=edit
+        on saved
+            set edit = ""
+            reload depts
+        on close: set edit = ""
