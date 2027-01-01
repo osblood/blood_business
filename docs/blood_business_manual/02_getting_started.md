@@ -23,6 +23,13 @@ To open the Hero Navigator Business happ instead:
 hnav --app ~/hero/code/blood_business/services/hero_business/happs2/business
 ```
 
+The two show the same data:
+
+| Interface | Binary / Launch Command | Best For | Theme Support |
+|---|---|---|---|
+| **Native Business Window** | `hbiz_ui` (or `make ui-run`) | Daily power use: instant `⌘K` palette, interactive Relationship Map, drag-and-drop Sales Kanban, financial reports, planner integration, and the contract-driven *Every Command* explorer. | One-click **Light / Dark** toggle in the left sidebar |
+| **Hero Navigator Happ** | `hnav --app services/hero_business/happs2/business` | Unified Hero workspace alongside other Hero apps inside Hero Navigator (`hnav`), featuring dedicated screens for Today, Sales, Investments, Money, Accounting, and HR. | Light & dark themes controlled by Navigator |
+
 If you are building from source inside the repository, `make run` builds and installs `hbiz` and `hbiz_ui` into `~/hero/bin` and restarts the service, and `make ui-run` opens the window directly.
 
 ## 2. Start Empty or Load the Demo Company

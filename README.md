@@ -51,7 +51,7 @@ An amount is a currency and a whole number of millionths. All sums are made in w
 
 ## Other than in Rust
 
-- **`system_migrate_from_objects` is not written.** It copies out of hero_objects, which is gone. It is the only method of 793.
+- **`system_migrate_from_objects` is not written.** It copies out of hero_objects, which is gone. It is the only one of the 797 methods.
 - **A call is all or nothing.** Where Rust stops halfway and keeps what it wrote, this one keeps nothing. Only
   `bank_statement_post` keeps the lines it could book, as Rust does on purpose.
 - **`person_merge` works for somebody with an affiliation.** Rust refuses that one, against its own description.
@@ -61,5 +61,3 @@ An amount is a currency and a whole number of millionths. All sums are made in w
 - **Dates before 1970 or after 2106 stay as they are.** Rust keeps 32 bits of them.
 
 `bank_match` fails on a statement with a payment out, in both: the contract has an amount there that cannot be negative.
-
-This is research: no Hero runs on it.

@@ -55,7 +55,7 @@ Configure how the desktop window connects, polls, or runs automated checks:
 
 ## Repository Make Targets
 
-Inside `/Users/despiegk/hero/code/blood_business`, the standard `Makefile` and `repo.mk` automate building, testing, installing, and documentation generation:
+Inside `~/hero/code/blood_business`, the standard `Makefile` and `repo.mk` automate building, testing, installing, and documentation generation:
 
 ```bash
 make help              # List all available targets and options
