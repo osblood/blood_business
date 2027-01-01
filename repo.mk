@@ -7,7 +7,7 @@ CONTRACT = hero_business
 ##@ blood_business
 .PHONY: contract
 contract: ## Copy the contract again from ../hero_business, but for happs2, which is ours. Commit it by itself
-	@rsync -a --delete --exclude=/happs2 ../hero_business/services/hero_business/ services/hero_business/
+	@rsync -a --delete --exclude=/happs --exclude=/happs2 ../hero_business/services/hero_business/ services/hero_business/
 	@git status --short services
 
 ##@ The business window (ui/)
