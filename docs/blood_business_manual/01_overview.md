@@ -36,7 +36,7 @@ A demo company comes with the app, so you can try everything before you put in y
 <!-- mdbooklet:image width="100%" align="center" caption="One service and one store for the whole company" -->
 ![Who uses Blood Business, the parts of the company, and where the data is](svg/parts.svg)
 
-1. You use the window `hbiz_ui`, or the pages in the Navigator. An agent uses the same methods, with the same rules.
+1. You use the pages in Hero Navigator. An agent uses the same methods, with the same rules.
 2. `hbiz` is one service, with 13 parts. We call such a part a **domain**. For each call it looks who asks. Most is open only to an admin of this Hero. A person who works there sees their own records, such as their payslips.
 3. A call writes all that it has to, or nothing. An invoice that you book is also in the accounts.
 4. The rows are in Foundry, the store of a Hero. SQLite has a working copy, for quick answers.
