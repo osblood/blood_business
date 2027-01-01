@@ -2,6 +2,8 @@
 
 **Blood Business** (`blood_business`) is a complete company operations suite written in the Blood language. It unifies customer relationships, sales pipelines, commerce, invoicing, double-entry accounting, capital governance, human resources, calendar scheduling, notes, and cross-record linking behind a single fast binary (`hbiz`) and native GPU desktop window (`hbiz_ui`), while remaining wire- and schema-compatible with `hero_business`.
 
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hbiz` is one of them.
+
 ## What Blood Business Runs
 
 One service replaces a fragmented stack of spreadsheets and standalone SaaS tools. Every company, person, deal, invoice, journal entry, shareholder contract, employee record, and calendar event lives in the same transactional database, so records link freely across departments without manual copying.
