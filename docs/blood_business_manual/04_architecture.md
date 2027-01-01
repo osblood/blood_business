@@ -40,6 +40,20 @@ The 13 domains cover every operational pillar of a company while sharing common 
   - system (Demo Data, Foundry Sync, Diagnostics)
 ```
 
+### What Is in Each Area
+
+<!-- mdbooklet:avoid-break-start -->
+| Area | Domains | Key Records & Workflows |
+|---|---|---|
+| **CRM & Contacts** | `crm`, `contacts`, `hub`, `notes` | Companies, people, employment positions, contacts, groups, dynamic segments, interactions, follow-ups, notebooks, notes, and cross-record links. |
+| **Sales & Commerce** | `deals`, `crm`, `commerce`, `business` | Leads, drag-and-drop deal pipeline, quotes, marketing campaigns, shop products, commerce orders, professional services, bookings, and SLAs. |
+| **Finance & Invoicing** | `finance` | Sales and purchase invoices, automatic ledger posting, partial/full payment recording, budgets, cost centers, P&L plan lines, and revenue projections. |
+| **Double-Entry Accounting** | `accounting` | Multi-book double-entry ledger, chart of accounts, journals, bank statement import and matching, fixed asset depreciation, VAT/tax returns, fiscal year closing, and 9 financial reports. |
+| **Capital & Governance** | `capital`, `finance` | Equity/convertible/loan instruments, versioned signed contracts, capital transactions, live cap table, funding rounds, valuations, currencies, and ECB exchange rates. |
+| **Team (HR) & Calendar** | `hr`, `calendar` | Employees, departments, offices, recruiting pipelines, leave tracking, pay runs and payslips, expense claims, share grants, recurring calendar events, and `.ics` import/export. |
+| **System & Vaults** | `system` | Demo company seeding, Foundry synchronization, vault isolation, and session diagnostics. |
+<!-- mdbooklet:avoid-break-end -->
+
 ## RPC Surface by Domain
 
 The compiled server dispatches **797 binary RPC methods** across the 13 domains (combining 137 custom domain actions/reports and 660 generated CRUD/query methods across 67 stored root-object types):

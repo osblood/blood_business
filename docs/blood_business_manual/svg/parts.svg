@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-label="The window, the Navigator and agents call one service. All parts of the company are in one store, so a deal, its invoice and the books are linked">
+<defs><marker id="r" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#ff4258"/></marker><marker id="d" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#c9c3bc"/></marker></defs>
+<rect width="960" height="600" fill="#0a0a0a"/>
+<rect x="20" y="20" width="111" height="24" fill="#ff4258"/>
+<text x="28" y="37" font-size="14" fill="#0a0a0a" font-weight="600">WHO USES IT</text>
+<rect x="20" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The window: hbiz_ui</text>
+<text x="32" y="102" font-size="13" fill="#c9c3bc">has a form for every method</text>
+<rect x="335" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="347" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The Navigator: hnav</text>
+<text x="347" y="102" font-size="13" fill="#c9c3bc">the same data, in a tab</text>
+<rect x="650" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="662" y="79" font-size="15" fill="#f4f1ee" font-weight="600">An agent</text>
+<text x="662" y="102" font-size="13" fill="#c9c3bc">same methods, same rules</text>
+<polyline points="265,116 265,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="480,116 480,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="795,116 795,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="20" y="134" width="162" height="24" fill="#ff4258"/>
+<text x="28" y="151" font-size="14" fill="#0a0a0a" font-weight="600">ONE SERVICE: HBIZ</text>
+<rect x="20" y="168" width="920" height="262" rx="10" fill="none" stroke="#ff4258" stroke-width="2"/>
+<rect x="40" y="186" width="880" height="62" rx="6" fill="#161413" stroke="#ff4258" stroke-width="2"/>
+<text x="52" y="211" font-size="15" fill="#f4f1ee" font-weight="600">Each call</text>
+<text x="52" y="234" font-size="13" fill="#c9c3bc">is this person allowed? Then all of it is written, or nothing</text>
+<polyline points="480,248 480,274" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="40" y="276" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="52" y="301" font-size="15" fill="#f4f1ee" font-weight="600">Customers</text>
+<text x="52" y="324" font-size="13" fill="#c9c3bc">companies, people, notes</text>
+<rect x="340" y="276" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="352" y="301" font-size="15" fill="#f4f1ee" font-weight="600">Sales</text>
+<text x="352" y="324" font-size="13" fill="#c9c3bc">deals, quotes, orders</text>
+<rect x="640" y="276" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="652" y="301" font-size="15" fill="#f4f1ee" font-weight="600">Invoices</text>
+<text x="652" y="324" font-size="13" fill="#c9c3bc">sent, paid, late</text>
+<rect x="40" y="350" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="52" y="375" font-size="15" fill="#f4f1ee" font-weight="600">Books</text>
+<text x="52" y="398" font-size="13" fill="#c9c3bc">double entry, bank, VAT</text>
+<rect x="340" y="350" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="352" y="375" font-size="15" fill="#f4f1ee" font-weight="600">Shares and contracts</text>
+<text x="352" y="398" font-size="13" fill="#c9c3bc">who owns what</text>
+<rect x="640" y="350" width="280" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="652" y="375" font-size="15" fill="#f4f1ee" font-weight="600">Team and calendar</text>
+<text x="652" y="398" font-size="13" fill="#c9c3bc">pay, leave, meetings</text>
+<polyline points="240,430 240,478" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="20" y="446" width="162" height="24" fill="#ff4258"/>
+<text x="28" y="463" font-size="14" fill="#0a0a0a" font-weight="600">WHERE THE DATA IS</text>
+<rect x="500" y="446" width="136" height="24" fill="#ff4258"/>
+<text x="508" y="463" font-size="14" fill="#0a0a0a" font-weight="600">FROM ELSEWHERE</text>
+<rect x="20" y="480" width="440" height="102" rx="6" fill="#161413" stroke="#ff4258" stroke-width="2"/>
+<text x="32" y="505" font-size="15" fill="#f4f1ee" font-weight="600">On your Hero</text>
+<text x="32" y="528" font-size="13" fill="#c9c3bc">SQLite: the working copy, quick</text>
+<text x="32" y="548" font-size="13" fill="#c9c3bc">Foundry: the rows, kept</text>
+<text x="32" y="568" font-size="13" fill="#c9c3bc">one store for all thirteen parts</text>
+<rect x="500" y="480" width="440" height="102" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="512" y="505" font-size="15" fill="#f4f1ee" font-weight="600">When you want it</text>
+<text x="512" y="528" font-size="13" fill="#c9c3bc">European Central Bank: exchange rates</text>
+<text x="512" y="548" font-size="13" fill="#c9c3bc">the planner: projects and tasks of a</text>
+<text x="512" y="568" font-size="13" fill="#c9c3bc">customer. The window asks for these</text>
+<polyline points="720,430 720,478" fill="none" stroke="#c9c3bc" stroke-width="2" marker-end="url(#d)"/>
+</svg>

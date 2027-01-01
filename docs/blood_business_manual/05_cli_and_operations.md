@@ -37,7 +37,7 @@ Stop it with `Ctrl+C`, and delete its file.
 
 ## Repository Make Targets
 
-In the repository, the standard `Makefile` and `repo.mk` automate building, testing, installing, and documentation generation:
+Inside `~/hero/code/blood_business`, the standard `Makefile` and `repo.mk` automate building, testing, installing, and documentation generation:
 
 ```bash
 make help              # List all available targets and options
