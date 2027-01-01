@@ -27,7 +27,6 @@ state edit: string = ""
 state edit_c: string = ""
 state selected: string = "" route
 
-state c_draft: Candidate = {name="", email="", opening_sid="", stage="applied", source="", expected_salary=["eur", 0], notes=""}
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -48,9 +47,13 @@ action drop_opening(s: string, n: string) = call blood_business.hr.opening_delet
         reload openings
     on err: toast danger err.message
 
-action move_cand() = call blood_business.hr.candidate_set(data=c_draft)
+# The candidate is read again first, and only the stage changes.
+action move_cand(c: string, to: string) = rpc(service="blood_business", domain="hr", method="candidate_get", params=json.encode({sid=c}))
+    on ok: write(row=json.decode(result).merge({stage=to}))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="hr", method="candidate_set", params=json.encode({data=row}))
     on ok
-        toast success (c_draft.name + " moved to " + string(c_draft.stage))
+        toast success (row.name + " moved to " + row.stage)
         reload candidates
     on err: toast danger err.message
 
@@ -60,6 +63,11 @@ action drop_cand(s: string, n: string) = call blood_business.hr.candidate_delete
         toast success ("Deleted " + n)
         reload candidates
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload openings
+    reload candidates
+    reload depts
 
 BizFrame active="hiring" title="Hiring"
     PageHead "Hiring" sub=(openings.?value.hasValue() ? string(rows.filter(r, r.status == "open").size()) + " open roles · " + string(cands.filter(c, !(c.stage in ["hired", "rejected"])).size()) + " candidates in play" : "")
@@ -120,9 +128,7 @@ BizFrame active="hiring" title="Hiring"
                                 for st in stages key st max 6
                                     MenuItem ("Move to " + st) disabled=(st == c.stage)
                                         on click
-                                            set c_draft = candidates.?value.orValue([]).filter(x, x.?sid.orValue("0000") == c.sid).first().orValue(c_draft)
-                                            set c_draft.stage = json.decode(json.encode(st), CandidateStage).orValue(c_draft.stage)
-                                            move_cand()
+                                            move_cand(c=c.sid, to=st)
                                 MenuSeparator
                                 MenuItem "Edit"
                                     on click: set edit_c = c.sid

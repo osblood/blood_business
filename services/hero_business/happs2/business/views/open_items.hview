@@ -68,6 +68,11 @@ let shown = side == "all" ? items : items.filter(i, i.kind == side)
 let buckets = [{name="Not yet due", lo=-100000, hi=0}, {name="1 to 30 days", lo=1, hi=30}, {name="31 to 60 days", lo=31, hi=60}, {name="61 to 90 days", lo=61, hi=90}, {name="Over 90 days", lo=91, hi=100000}]
 let summary = buckets.map(b, {name=b.name, cust=units(math.sum(items.filter(i, i.kind == "customers" && i.days >= b.lo && i.days <= b.hi).map(i, i.amt)), cur), supp=units(math.sum(items.filter(i, i.kind == "suppliers" && i.days >= b.lo && i.days <= b.hi).map(i, i.amt)), cur), total=units(math.sum(items.filter(i, i.days >= b.lo && i.days <= b.hi).map(i, i.amt)), cur)})
 
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload accounts
+    reload partners
+
 BizFrame active="open_items" title="Open items"
     PageHead "Unpaid by age" sub="What customers still owe and what is still to pay to suppliers, grouped by how late it is. Positive = owed to us, negative = we owe."
         if size(blist) > 1

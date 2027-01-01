@@ -2,6 +2,9 @@
 view fiscal_years "Fiscal years"
 
 import "widgets/frame"
+import "widgets/fields"
+import "widgets/unsaved"
+import "widgets/amounts"
 
 use blood_business.accounting
 
@@ -15,7 +18,7 @@ state opening: bool = False
 state closing: bool = False
 state y_name: string = ""
 state y_start: string = ""
-state y_months: int = 12
+state y_months: any = 12
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s
@@ -36,9 +39,10 @@ let sel_log = sel.map(y, y.log).first().orValue([])
 
 action open_year() = call blood_business.accounting.fiscal_year_open(req={book_sid=book, name=y_name, start=int(timestamp(y_start + "T00:00:00Z")), months=y_months})
     on ok
+        toast success "Fiscal year opened"
+        set y_start = ""
         set opening = False
         reload years
-        toast success "Fiscal year opened"
     on err: toast danger err.message
 
 action lock(period: string) = call blood_business.accounting.period_lock(req={fiscal_year_sid=picked, period=period})
@@ -60,6 +64,10 @@ action close_year() = call blood_business.accounting.fiscal_year_close(sid=picke
         reload years
         toast success "Fiscal year closed"
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload years
 
 BizFrame active="fiscal_years" title="Fiscal years"
     PageHead "Fiscal years" sub="The book's years and months: lock a month once its books are done, close a year when the accounts are final."
@@ -126,18 +134,19 @@ BizFrame active="fiscal_years" title="Fiscal years"
                         Text l size=12 tone=mut
     Modal "Open a fiscal year" open=opening width=420
         on close: set opening = False
+        Unsaved on=(y_start != "") what="The fiscal year is not opened"
         Column gap=3
             Field "Name"
                 TextInput value<=>y_name placeholder="FY2027"
             Field "First day" hint="Normally the 1st of the book's first fiscal month."
                 DateInput value<=>y_start
             Field "Length in months" hint="12 is a normal year; years cannot overlap."
-                NumberInput value<=>y_months min=1 max=24
+                NumberField whole=true need=true label="Length in months" value<=>y_months
         slot actions
             Button "Cancel"
                 on click: set opening = False
             Button "Open the year" tone=primary
-                disabled = y_name == "" || y_start == "" || open_year.running
+                disabled = is_unread(y_months) || y_months < 1 || y_months > 24 || y_name == "" || y_start == "" || open_year.running
                 on click: open_year()
     Confirm title=("Close " + sel_name + "?") open=closing effect="Books the closing entry (profit and loss into equity), locks every period and closes the year. This cannot be undone." verb="Close the year"
         on confirm: close_year()

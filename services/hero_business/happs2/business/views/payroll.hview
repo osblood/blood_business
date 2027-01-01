@@ -2,6 +2,7 @@
 view payroll "Payroll"
 
 import "widgets/frame"
+import "widgets/unsaved"
 
 use blood_business.hr
 use blood_business.crm
@@ -61,13 +62,16 @@ let picked = rows.filter(r, r.sid == selected)
 let mine = slips.?value.orValue([]).filter(s, s.pay_run_sid == selected).map(s, {sid=s.?sid.orValue("0000"), name=ps.filter(p, p.?sid.orValue("0000") == s.person_sid).map(p, p.name).join(""), gross=amt(s.gross[0], s.gross[1]), ded=amt(s.deductions[0], s.deductions[1]), emp=amt(s.employer_cost[0], s.employer_cost[1]), reimb=amt(s.reimbursements[0], s.reimbursements[1]), net=amt(s.net[0], s.net[1]), net_n=double(s.net[1]) / 1000000.0, lines=s.lines.map(l, {kind=string(l.kind), label=l.label, amount=amt(l.amount[0], l.amount[1])})})
 let facts = picked.map(r, [["Status", r.status], ["Pay date", day_s(day_of(r.pay))], ["Gross", r.gross], ["Deductions", r.ded], ["Employer contributions", r.emp], ["Reimbursements", r.reimb], ["Net paid out", r.net], ["Book", r.book == "" ? "Not booked" : r.book], ["Source", r.source], ["Approved by", r.approved_by], ["Ledger entry", r.entry], ["Payment entry", r.pay_entry], ["Notes", r.notes]]).first().orValue([]).filter(f, size(f) > 1 && f[1] != "")
 let open_slip = mine.filter(s, s.sid == slip)
-let draft_error = d_start == "" || d_end == "" || d_pay == "" ? "Pick the period and the pay date" : d_end < d_start ? "The period ends before it starts" : ""
+let draft_error = d_start == "" || d_end == "" || d_pay == "" ? "Pick the period and the pay date" : d_end < d_start ? "The period ends before it starts" : !d_cur.matches("^[a-z0-9]{1,5}$") ? "The currency is 1 to 5 letters, such as EUR" : ""
 let cancel_error = x_reason.trim() == "" ? "Say why the run is cancelled" : ""
 
 action draft = call blood_business.hr.pay_run_draft(req={period_start=at(d_start), period_end=at(d_end), pay_date=at(d_pay), book_sid=d_book, currency=d_cur})
     on ok
-        set drafting = false
         toast success "Pay run drafted"
+        set d_start = ""
+        set d_end = ""
+        set d_pay = ""
+        set drafting = false
         reload runs
         reload slips
     on err: set d_error = err.message
@@ -88,10 +92,17 @@ action paid(s: string) = call blood_business.hr.pay_run_mark_paid(sid=s)
 
 action cancel_run = call blood_business.hr.pay_run_cancel(req={sid=selected, date=at(x_date), reason=x_reason.trim()})
     on ok
-        set cancelling = false
         toast success "Pay run cancelled"
+        set x_reason = ""
+        set cancelling = false
         reload runs
     on err: set x_error = err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload runs
+    reload slips
+    reload people
+    reload books
 
 BizFrame active="payroll" title="Payroll"
     PageHead "Payroll" sub=(runs.?value.hasValue() ? string(size(rows)) + " pay runs. Tax and social security lines come from the payroll provider." : "")
@@ -179,6 +190,7 @@ BizFrame active="payroll" title="Payroll"
                                     EmptyState "No lines." icon="file"
     Modal "Draft a pay run" open=drafting width=520
         on close: set drafting = false
+        Unsaved on=(d_start != "" || d_end != "" || d_pay != "") what="The pay run is not drafted"
         Form gap=3
             Text "One payslip per salaried active employee, with their base pay and approved expense claims not yet reimbursed." tone=mut
             Row gap=3
@@ -190,7 +202,8 @@ BizFrame active="payroll" title="Payroll"
                 Field "Pay date" error=(d_tried ? draft_error : "")
                     DateInput value<=>d_pay
                 Field "Currency" hint="Salaries in another currency are refused"
-                    Select ["eur", "usd", "chf", "gbp"] labels=["EUR", "USD", "CHF", "GBP"] value<=>d_cur
+                    TextInput value=d_cur.upperAscii() label="Currency" width="100px"
+                        on input: set d_cur = value.trim().lowerAscii()
             Field "Book" hint="The legal entity paying; none means the run is not booked"
                 Select ([""] + bs.map(b, b.?sid.orValue("0000"))) labels=(["Not booked"] + bs.map(b, b.name)) value<=>d_book
             if d_error != ""
@@ -205,6 +218,7 @@ BizFrame active="payroll" title="Payroll"
                     if draft_error == "": draft()
     Modal "Cancel the pay run" open=cancelling width=480
         on close: set cancelling = false
+        Unsaved on=(x_reason != "") what="The pay run is not cancelled"
         Form gap=3
             Text "An approved run's ledger entry is reversed, never deleted." tone=mut
             Field "Reversal date"

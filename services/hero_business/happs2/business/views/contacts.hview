@@ -4,6 +4,7 @@
 view contacts "Contacts"
 
 import "widgets/frame"
+import "widgets/unsaved"
 import "widgets/edit"
 
 use blood_business.contacts
@@ -46,8 +47,10 @@ action member(gsid: string, csid: string, on: bool) = call blood_business.contac
 
 action save_group() = call blood_business.contacts.group_set(data=g_draft)
     on ok
-        set g_open = false
         toast success "Group created"
+        set g_draft.name = ""
+        set g_draft.description = ""
+        set g_open = false
         reload groups
     on err: toast danger err.message
 
@@ -67,6 +70,10 @@ action remove_group() = call blood_business.contacts.group_delete(sid=del_g)
         toast success "Group deleted"
         reload groups
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload contacts
+    reload groups
 
 BizFrame active="contacts" title="Contacts"
     PageHead "Contacts" sub=(contacts.?value.hasValue() ? string(all.size()) + " in the address book, " + string(gl.size()) + " groups" : "")
@@ -146,6 +153,7 @@ BizFrame active="contacts" title="Contacts"
         on close: set edit = ""
     Modal "New group" open=g_open width=440
         on close: set g_open = false
+        Unsaved on=(g_draft.name != "" || g_draft.description != "") what="The group is not made"
         Form gap=3
             Field "Name" error=(g_tried && g_draft.name.trim() == "" ? "Give the group a name." : "")
                 TextInput value<=>g_draft.name placeholder="Suppliers"

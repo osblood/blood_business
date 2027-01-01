@@ -33,6 +33,11 @@ action remove(s: string, n: string) = call blood_business.hr.office_delete(sid=s
         reload offices
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload offices
+    reload employees
+    reload ccs
+
 BizFrame active="offices" title="Offices"
     PageHead "Offices" sub=(offices.?value.hasValue() ? string(size(rows)) + " locations · " + string(total_staff) + " people of " + string(total_cap) + " desks" : "")
         Button "Add office" tone=primary icon="plus"

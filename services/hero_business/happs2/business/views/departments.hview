@@ -34,6 +34,13 @@ action remove(s: string, n: string) = call blood_business.hr.department_delete(s
         reload depts
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload depts
+    reload employees
+    reload people
+    reload openings
+    reload ccs
+
 BizFrame active="departments" title="Departments"
     PageHead "Departments" sub=(depts.?value.hasValue() ? string(size(rows)) + " departments · " + string(math.sum(rows.map(r, r.staff))) + " active people" : "")
         Button "Add department" tone=primary icon="plus"

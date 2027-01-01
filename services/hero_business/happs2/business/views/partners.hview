@@ -32,6 +32,11 @@ action remove(sid: string) = call blood_business.accounting.partner_delete(sid=s
         toast success "Partner deleted"
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload partners
+    reload companies
+
 BizFrame active="partners" title="Partners"
     PageHead "Partners" sub="Customers, suppliers and everyone else the books deal with: VAT number, payment term and bank account."
         if size(blist) > 1

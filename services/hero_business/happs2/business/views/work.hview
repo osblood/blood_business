@@ -6,11 +6,17 @@ import "widgets/work"
 import "widgets/kinds"
 
 query todos = rpc(service="hero_planner", domain="todo", method="todo_list_full")
+    refresh every 30s
 query projects = rpc(service="hero_planner", domain="project", method="project_list_full")
+    refresh every 30s
 query boards = rpc(service="hero_planner", domain="board", method="board_list_full")
+    refresh every 30s
 query cards = rpc(service="hero_planner", domain="board", method="card_list_full")
+    refresh every 30s
 query links = rpc(service="blood_business", domain="hub", method="external_link_list_full")
+    refresh every 30s
 query named = each work_kinds() -> rpc(service="blood_business", domain=kind_list().filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    refresh every 30s
 
 state task: string = ""
 let open = todos.?value.orValue([]).filter(t, !t.done)
@@ -27,6 +33,14 @@ action add() = rpc(service="hero_planner", domain="todo", method="todo_set", par
 action finish(s: string) = rpc(service="hero_planner", domain="todo", method="todo_complete", params=json.encode({todo_sid=s}))
     on ok: reload todos
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload todos
+    reload projects
+    reload boards
+    reload cards
+    reload links
+    reload named
 
 BizFrame active="work" title="Work"
     PageHead "Work" sub="Projects and to-dos of the planner, and what in the business they are for."
@@ -57,7 +71,7 @@ BizFrame active="work" title="Work"
             EmptyState "No projects yet. Open a company or a deal, and start one under Work." icon="list"
         for p in projects.?value.orValue([]).filter(p, p.?template != true) key p.sid max 60
             Column gap=1 width="fill"
-                ProjectCard p boards=boards.?value.orValue([]) cards=cards.?value.orValue([])
+                ProjectCard p boards=boards.?value.orValue([]) cards=cards.?value.orValue([]) signals=(size(about(p.sid)) > 0)
                     on changed: reload cards
                 if size(about(p.sid)) > 0
                     Row gap=1 wrap=true align=center

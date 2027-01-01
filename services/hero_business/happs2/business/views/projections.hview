@@ -55,6 +55,11 @@ action remove() = call blood_business.finance.revenue_projection_delete(sid=del)
         reload projections
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload projections
+    reload pnl
+    reload products
+
 BizFrame active="projections" title="Revenue projections"
     PageHead "Revenue projections" sub="Forward revenue by scenario, against booked actuals."
         Segmented ["base", "optimistic", "pessimistic"] value<=>scenario

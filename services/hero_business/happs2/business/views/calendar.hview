@@ -23,8 +23,10 @@ query calendars = blood_business.calendar.calendar_list_full()
     refresh every 30s
 # What is in sight, repeated events once for each time.
 query events = rpc(service="blood_business", domain="calendar", method="event_get_in_range", params=json.encode({req={start_time=int(from_at), end_time=int(from_at) + days * 86400}}))
+    refresh every 30s
 # What else has a day: {the kind, its domain, its day}.
 query dated = each dues() -> rpc(service="blood_business", domain=item.d, method=item.w + "_list_full")
+    refresh every 30s
 
 state anchor: string = ""
 state mode: string = ""
@@ -91,7 +93,13 @@ action drop_row(s: string) = rpc(service="blood_business", domain="calendar", me
 
 # Another time for an event. Of one that repeats only this time changes: it gets a row of its own, tied to the series.
 fn retimed(t: any, from: int, to: int) -> any = (t.series ? t.event.keys().filter(k, !(k in ["sid", "created_at", "updated_at", "rrule"])).transformMapEntry(i, k, {(k): t.event[k]}).merge({exdates=[], recurrence_parent_sid=t.sid, recurrence_id=t.rid}) : t.event).merge({start_time=from, end_time=to})
-action put(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method="event_set", params=json.encode({data=retimed(t, from, to)}))
+# The event is read again first, so that only its time changes.
+action put(t: any, from: int, to: int) = rpc(service="blood_business", domain="calendar", method="event_get", params=json.encode({sid=t.sid}))
+    on ok: write(t=t, row=retimed(t.merge({event=json.decode(result)}), from, to))
+    on err
+        toast danger err.message
+        reload events
+action write(t: any, row: any) = rpc(service="blood_business", domain="calendar", method="event_set", params=json.encode({data=row}))
     on ok
         set selected = ""
         toast success (t.series ? "Only this time is changed" : "Changed")
@@ -117,6 +125,12 @@ action remove() = call blood_business.calendar.event_delete(sid=del)
         toast success "Event deleted"
         reload events
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload people
+    reload calendars
+    reload events
+    reload dated
 
 BizFrame active="calendar" title="Calendar"
     PageHead "Calendar" sub=(events.?value.hasValue() ? string(all.size()) + " events in sight on " + string(cals.size()) + " calendars" : "")
@@ -169,10 +183,19 @@ BizFrame active="calendar" title="Calendar"
                         if !id.startsWith("event|"): toast info "This day is that of a record: open it to change the day."
                     menu ev
                         if string(ev.id).startsWith("event|")
-                            MenuItem "Edit" icon="edit"
-                                on click: set edit = string(ev.id).split("|")[1]
+                            for t in times.filter(t, t.id == ev.id) key t.id max 1
+                                if t.series
+                                    MenuItem "Change only this time" icon="edit"
+                                        on click
+                                            set given = retimed(t, t.from, t.to)
+                                            set edit = "new"
+                                MenuItem (t.series ? "Edit all times of it" : t.parent != "" ? "Edit this one time" : "Edit") icon="edit"
+                                    on click: set edit = t.sid
+                                if t.rid > 0
+                                    MenuItem "Leave out this time"
+                                        on click: skip(t=t)
                             MenuSeparator
-                            MenuItem "Delete" icon="trash" tone=danger
+                            MenuItem (times.exists(t, t.id == ev.id && t.series) ? "Delete all times of it" : "Delete") icon="trash" tone=danger
                                 on click: set del = string(ev.id).split("|")[1]
         for p in picked key p.id max 1
             Column width="290px"
@@ -190,7 +213,14 @@ BizFrame active="calendar" title="Calendar"
                             Text p.notes tone=mut
                         if size(p.people) > 0
                             KeyValue p.people
+                        if p.series
+                            Text "What you change under Edit all times changes every time of this event." tone=mut size=12.5
                         Row gap=2 wrap=true
+                            if p.series
+                                Button "Change only this time" size=sm
+                                    on click
+                                        set given = retimed(p, p.from, p.to)
+                                        set edit = "new"
                             Button (p.series ? "Edit all times" : "Edit") size=sm
                                 on click: set edit = p.sid
                             if p.rid > 0

@@ -3,6 +3,8 @@
 view opportunity "Opportunity"
 
 import "widgets/frame"
+import "widgets/amounts"
+import "widgets/fields"
 import "widgets/edit"
 import "widgets/deal_close"
 
@@ -20,6 +22,7 @@ state draft: blood_business/deals/Deal = {name="-", kind="sale", stage="lead", v
 
 query opp = blood_business.deals.deal_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query people = blood_business.crm.person_list_full()
@@ -46,9 +49,18 @@ let history = ints.?value.orValue([]).filter(i, sid in i.deal_sids).map(i, {sid=
 let notes = notes_q.?value.orValue([]).filter(n, sid in n.deal_sids)
 
 
-# Saves the whole deal as it was read, with its new chance.
-action save_chance() = call blood_business.deals.deal_set(data=draft)
+# The chance as it is typed; null: as it is stored.
+state chance: any = null
+let chance_now = opp.?fresh.?probability.orValue(0)
+let chance_ok = chance != null && !is_unread(chance) && chance >= 0 && chance <= 100
+guard (chance != null && chance != chance_now) || note_text.trim() != "" (note_text.trim() != "" ? "The note is not added" : "The chance is not saved")
+# The deal is read again first, and only its chance changes.
+action save_chance(to: int) = rpc(service="blood_business", domain="deals", method="deal_get", params=json.encode({sid=sid}))
+    on ok: write(row=json.decode(result).merge({probability=to}))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="deals", method="deal_set", params=json.encode({data=row}))
     on ok
+        if chance == row.probability: set chance = null
         toast success "Saved"
         reload opp
     on err: toast danger err.message
@@ -79,6 +91,13 @@ action drop_note(nsid: string) = call blood_business.notes.note_delete(sid=nsid)
 
 # What went wrong with the lists beside it, when the deal itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0}), notes_q.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload opp
+    reload companies
+    reload people
+    reload ints
+    reload notes_q
 
 BizFrame active="opportunity" title=name
     PageHead name sub=o.about
@@ -115,13 +134,18 @@ BizFrame active="opportunity" title=name
                             on click
                                 if s != stage && s in ["won", "lost"]: set closing_to = s
                                 if s != stage && !(s in ["won", "lost"]): move(to=s)
-                Row gap=3 align=center
-                    Text "Chance of winning" tone=mut
-                    NumberInput value=opp.?fresh.?probability.orValue(0) min=0 max=100 step=5 width="120px"
-                        on change
-                            set draft = opp.?fresh.orValue(draft)
-                            set draft.probability = value
-                            save_chance()
+                Row gap=2 align=start
+                    Text "Chance of winning, %" tone=mut
+                    Box width="150px"
+                        NumberField whole=true need=true label="Chance of winning, %" value=(chance == null ? chance_now : chance)
+                            on change: set chance = value
+                    if chance != null && chance != chance_now
+                        Button "Save" size=sm tone=primary disabled=(!chance_ok) busy=(save_chance.running || write.running)
+                            on click: save_chance(to=chance)
+                        Button "Cancel" size=sm
+                            on click: set chance = null
+                    if chance != null && !is_unread(chance) && !chance_ok
+                        Text "From 0 to 100" size=12.5 tone=danger
         Row gap=4 align=start
             Column gap=4 grow=1
                 Card title="Details" padding=4
@@ -152,7 +176,7 @@ BizFrame active="opportunity" title=name
                                     Text string(n.body)
                                     if n.author_sid != ""
                                         Text n.author_sid tone=mut size=12
-                                IconButton "trash"
+                                IconButton "trash" label="Delete this note"
                                     on click: drop_note(nsid=n.?sid.orValue("0000"))
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running

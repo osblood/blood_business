@@ -62,11 +62,12 @@ Follow these five steps to see how CRM, sales, finance, accounting, and calendar
 
 | Key | What it does |
 |---|---|
-| `Cmd+K` | Find in everything |
+| `Cmd+K` | Find a record, a page or something to do |
 | `Cmd+[` | Back to the page before |
 | `Cmd+E` | The form of the record |
+| `Cmd+L` | Link the record with any other |
 | `Cmd+Shift+L` | The links of the record |
-| `Cmd+Shift+R` | Read the record again |
+| `Cmd+R` | Read the page again |
 | `Cmd+S` | Save the form |
 
 On Linux it is `Ctrl` in place of `Cmd`.

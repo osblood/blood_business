@@ -3,6 +3,7 @@
 view customers "Customers"
 
 import "widgets/frame"
+import "widgets/unsaved"
 
 use blood_business.crm
 use blood_business.deals
@@ -37,6 +38,7 @@ query opps = blood_business.deals.deal_list_full()
 query invoices = blood_business.finance.invoice_list_full()
     refresh every 30s
 
+state made: bool = false
 state creating: bool = false
 state tried: bool = false
 state kind: string = "company"
@@ -60,17 +62,32 @@ let rows = (company_rows + person_rows).map(r, {key=r.key, sid=r.sid, is_company
 
 action create_company() = call blood_business.crm.company_set(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), legal_name="", about="", industry="", website="", emails=[f_email.trim()].filter(e, e != ""), phone=f_phone.trim(), country="", vat_number="", registration_number="", parent_sid="", owner_sid="", address_sids=[], tags=[], active=true, types=["prospect"]})
     on ok
-        set creating = false
         toast success ("Added " + f_name.trim())
+        set f_name = ""
+        set f_email = ""
+        set f_phone = ""
+        set creating = false
+        set made = true
         go company(sid=result)
     on err: toast danger err.message
 
 action create_person() = call blood_business.crm.person_save(data={name=(f_name.trim() != "" ? f_name.trim() : "-"), email=f_email.trim(), emails=[], phone=f_phone.trim(), title="", country="", username="", pubkey="", about="", owner_sid="", roles=["contact"], address_sids=[], tags=[], active=true})
     on ok
-        set creating = false
         toast success ("Added " + f_name.trim())
+        set f_name = ""
+        set f_email = ""
+        set f_phone = ""
+        set creating = false
+        set made = true
         go person(sid=result)
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload companies
+    reload people
+    reload quotes
+    reload opps
+    reload invoices
 
 BizFrame active="customers" title="Customers"
     PageHead "Customers" sub=(companies.?value.hasValue() ? string(size(rows)) + " people and companies" : "")
@@ -81,6 +98,7 @@ BizFrame active="customers" title="Customers"
                 set f_email = ""
                 set f_phone = ""
                 set tried = false
+                set made = false
                 set creating = true
     LoadError of=companies method="blood_business.crm.company_list_full" retry=true
         on retry: reload companies
@@ -108,6 +126,7 @@ BizFrame active="customers" title="Customers"
                 EmptyState "No customers yet" icon="people"
     Modal "Add a customer" open=creating width=460
         on close: set creating = false
+        Unsaved on=(f_name != "" || f_email != "" || f_phone != "") what="The customer is not added" done<=>made
         Form gap=3
             on submit
                 set tried = true

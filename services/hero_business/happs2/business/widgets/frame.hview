@@ -3,14 +3,92 @@
 # Menu entries use `browse` with the view name, so a screen another person
 # is still writing does not stop the rest from checking.
 
-component BizFrame(active: string, title: string = "Business")
-    command find "Find in everything" keys="mod+k"
-        browse "records"
+import "widgets/kinds"
+import "widgets/find"
+
+# The pages of the side menu, for the field that finds everything.
+fn pages() -> [{id: string, label: string, sub: string, icon: string}] = [
+    {id="go|main", label="Overview", sub="", icon="apps"},
+    {id="go|customers", label="Customers", sub="Sales", icon="apps"},
+    {id="go|companies", label="Companies", sub="Sales", icon="apps"},
+    {id="go|people", label="People", sub="Sales", icon="apps"},
+    {id="go|leads", label="Leads", sub="Sales", icon="apps"},
+    {id="go|pipeline", label="Pipeline", sub="Sales", icon="apps"},
+    {id="go|quotes", label="Quotes", sub="Sales", icon="apps"},
+    {id="go|activities", label="Activities", sub="Sales", icon="apps"},
+    {id="go|interactions", label="Interactions", sub="Sales", icon="apps"},
+    {id="go|campaigns", label="Campaigns", sub="Sales", icon="apps"},
+    {id="go|support_cases", label="Support cases", sub="Sales", icon="apps"},
+    {id="go|deals", label="Deals", sub="Investments", icon="apps"},
+    {id="go|instruments", label="Instruments", sub="Investments", icon="apps"},
+    {id="go|cap_table", label="Cap table", sub="Investments", icon="apps"},
+    {id="go|valuations", label="Valuations", sub="Investments", icon="apps"},
+    {id="go|contracts", label="Contracts", sub="Investments", icon="apps"},
+    {id="go|change_requests", label="Change requests", sub="Investments", icon="apps"},
+    {id="go|transactions", label="Transactions", sub="Money", icon="apps"},
+    {id="go|currencies", label="Currencies", sub="Money", icon="apps"},
+    {id="go|spaces", label="Spaces", sub="Money", icon="apps"},
+    {id="go|products", label="Products", sub="Money", icon="apps"},
+    {id="go|pnl", label="Profit & loss", sub="Money", icon="apps"},
+    {id="go|projections", label="Projections", sub="Money", icon="apps"},
+    {id="go|budgets", label="Budgets", sub="Money", icon="apps"},
+    {id="go|invoices", label="Invoices", sub="Accounting", icon="apps"},
+    {id="go|ledger", label="Ledger", sub="Accounting", icon="apps"},
+    {id="go|chart", label="Chart of accounts", sub="Accounting", icon="apps"},
+    {id="go|open_items", label="Open items", sub="Accounting", icon="apps"},
+    {id="go|cash_flow", label="Cash flow", sub="Accounting", icon="apps"},
+    {id="go|bank", label="Bank", sub="Accounting", icon="apps"},
+    {id="go|partners", label="Partners", sub="Accounting", icon="apps"},
+    {id="go|fixed_assets", label="Fixed assets", sub="Accounting", icon="apps"},
+    {id="go|tax_codes", label="Tax codes", sub="Accounting", icon="apps"},
+    {id="go|tax_returns", label="Tax returns", sub="Accounting", icon="apps"},
+    {id="go|fiscal_years", label="Fiscal years", sub="Accounting", icon="apps"},
+    {id="go|employees", label="Employees", sub="People & HR", icon="apps"},
+    {id="go|departments", label="Departments", sub="People & HR", icon="apps"},
+    {id="go|hiring", label="Hiring", sub="People & HR", icon="apps"},
+    {id="go|time_off", label="Time off", sub="People & HR", icon="apps"},
+    {id="go|payroll", label="Payroll", sub="People & HR", icon="apps"},
+    {id="go|expense_claims", label="Expense claims", sub="People & HR", icon="apps"},
+    {id="go|offices", label="Offices", sub="People & HR", icon="apps"},
+    {id="go|cost_centers", label="Cost centers", sub="People & HR", icon="apps"},
+    {id="go|notes", label="Notes", sub="Workspace", icon="apps"},
+    {id="go|calendar", label="Calendar", sub="Workspace", icon="apps"},
+    {id="go|work", label="Work", sub="Workspace", icon="apps"},
+    {id="go|contacts", label="Contacts", sub="Workspace", icon="apps"},
+    {id="go|records", label="All records", sub="Everything", icon="apps"},
+    {id="go|commands", label="Commands", sub="Everything", icon="apps"},
+    {id="go|settings", label="Settings", sub="Everything", icon="apps"}
+]
+fn news() -> [{id: string, label: string, sub: string, icon: string}] = [
+    {id="new|company", label="New company", sub="", icon="plus"},
+    {id="new|person", label="New person", sub="", icon="plus"},
+    {id="new|deal", label="New deal", sub="", icon="plus"},
+    {id="new|invoice", label="New invoice", sub="", icon="plus"},
+    {id="new|note", label="New note", sub="", icon="plus"},
+    {id="new|event", label="New event", sub="", icon="plus"},
+    {id="new|activity", label="New activity", sub="", icon="plus"},
+    {id="new|contract", label="New contract", sub="", icon="plus"}
+]
+
+# `acts`: what can be done on this page, which the field finds too; `act` says which was chosen.
+component BizFrame(active: string, title: string = "Business", acts: any = [])
+    event act(id: string)
+    state finding: bool = false
+    command find "Find records, pages and actions" keys="mod+k"
+        set finding = true
     command earlier "Back" keys="mod+["
         go back
     AppShell clock="" app="apps/business/views/main"
+        RecordFinder kind_list().map(k, k.w) first=(acts.map(a, a.merge({id="act|" + a.id})) + news() + pages()) hint="Find a record, a page or something to do…" open<=>finding
+            on run
+                if id.startsWith("r|"): go record(kind=id.split("|")[1], sid=id.split("|")[2], given="{}")
+                if id.startsWith("new|"): go record(kind=id.substring(4), sid="", given="{}")
+                if id.startsWith("go|"): browse id.substring(3)
+                if id.startsWith("act|"): emit act(id=id.substring(4))
         AppWindow title layout="wide"
             Side "Business" icon="chart"
+                NavItem "Find…" icon="search"
+                    on click: set finding = true
                 NavItem "Overview" icon="sun" on=(active == "main")
                     on click: browse "main"
                 Section "Sales"

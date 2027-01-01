@@ -2,6 +2,8 @@
 view currencies "Currencies"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/edit"
 
 use blood_business.capital
@@ -30,7 +32,9 @@ let cur_rows = currencies.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"),
 let cur_keys = [""] + cur_rows.map(c, c.sid)
 let cur_labels = ["Choose"] + cur_rows.map(c, c.code)
 let rate_rows = rates.?value.orValue([]).map(r, {sid=r.?sid.orValue("0000"), cur=cur_rows.filter(c, c.sid == r.currency_sid).map(c, c.code).join(""), day=day_of(int(r.date)), at=int(r.date), rate=double(r.rate_micro) / 1000000.0})
-let rate_ok = f_rate.matches("^[0-9]+([.][0-9]+)?$") && double(f_rate) > 0.0
+let rate_ok = is_above(f_rate)
+
+guard f_code.trim() != "" || f_rate.trim() != "" (f_rate.trim() != "" ? "The rate is not added" : "The currency is not added")
 
 action add_currency() = call blood_business.capital.currency_set(data={code=(f_code.trim() != "" ? f_code.trim().lowerAscii() : "eur"), name=f_code.trim().upperAscii(), symbol=f_symbol.trim(), decimals=2, base=false})
     on ok
@@ -40,7 +44,7 @@ action add_currency() = call blood_business.capital.currency_set(data={code=(f_c
         reload currencies
     on err: toast danger err.message
 
-action add_rate() = call blood_business.capital.exchange_rate_set(data={currency_sid=f_rate_cur, rate_micro=int(double(f_rate) * 1000000.0), date=at(f_day), source="manual"})
+action add_rate() = call blood_business.capital.exchange_rate_set(data={currency_sid=f_rate_cur, rate_micro=micro_of(f_rate), date=at(f_day), source="manual"})
     on ok
         set f_rate = ""
         toast success "Rate added"
@@ -56,6 +60,10 @@ action drop_rate(s: string, n: string) = call blood_business.capital.exchange_ra
     confirm {title=("Delete the rate of " + n + "?"), effect="The exchange rate is removed.", object=[["Date", n]], verb="Delete"}
     on ok: reload rates
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload currencies
+    reload rates
 
 BizFrame active="currencies" title="Currencies"
     PageHead "Currencies" sub="The currencies you work in, and their exchange rates by date."
@@ -110,8 +118,8 @@ BizFrame active="currencies" title="Currencies"
                             Select cur_keys labels=cur_labels value<=>f_rate_cur
                         Field "Date"
                             DateInput value<=>f_day
-                        Field "Rate"
-                            TextInput value<=>f_rate placeholder="1.08"
+                        Field "Rate" error=(wrong_plus(f_rate) != "" ? "A rate above zero, such as 1.08, with at most 6 digits after the point" : "")
+                            TextInput value<=>f_rate
                         Button "Add" disabled=(!rate_ok || f_day == "" || f_rate_cur == "") busy=add_rate.running
                             on click: add_rate()
     RecordEdit "currency" sid=edit

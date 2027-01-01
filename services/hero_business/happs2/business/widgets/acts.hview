@@ -1,0 +1,87 @@
+# What can be done with a record as it stands now, and what such a command is called.
+
+import "widgets/values"
+
+# `of`: the field that decides, and the values of it with which it can be done; "" for always.
+fn act_list() -> [{m: string, label: string, of: string, at: [string]}] = [
+    {m="invoice_post", label="Send and book", of="status", at=["draft"]},
+    {m="invoice_payment_record", label="Record a payment", of="status", at=["sent", "partially_paid", "overdue"]},
+    {m="invoice_cancel", label="Cancel the invoice", of="status", at=["draft", "sent", "overdue"]},
+    {m="deal_move", label="Move to a stage", of="stage", at=["lead", "qualified", "proposal", "negotiation", "diligence", "closing"]},
+    {m="deal_close", label="Won or lost", of="stage", at=["lead", "qualified", "proposal", "negotiation", "diligence", "closing"]},
+    {m="entry_post", label="Post", of="status", at=["draft"]},
+    {m="entry_check", label="Check it", of="status", at=["draft"]},
+    {m="entry_reverse", label="Reverse", of="status", at=["posted"]},
+    {m="bank_statement_post", label="Post the lines", of="status", at=["open"]},
+    {m="tax_return_compute", label="Compute", of="status", at=["draft"]},
+    {m="tax_return_settle", label="Settle", of="status", at=["draft", "filed"]},
+    {m="fiscal_year_open", label="Open a fiscal year", of="", at=[]},
+    {m="period_lock", label="Lock a period", of="status", at=["open"]},
+    {m="period_unlock", label="Unlock a period", of="status", at=["open"]},
+    {m="fiscal_year_close", label="Close the year", of="status", at=["open"]},
+    {m="asset_depreciate", label="Post depreciation", of="", at=[]},
+    {m="book_setup", label="Set up accounts, journals and taxes", of="", at=[]},
+    {m="reconciliation_make", label="Match lines", of="", at=[]},
+    {m="contract_version_add", label="New version", of="", at=[]},
+    {m="contract_version_sign", label="Sign", of="state", at=["out_for_signature"]},
+    {m="contract_balance", label="Balance", of="", at=[]},
+    {m="instrument_convert", label="Convert to shares", of="state", at=["draft", "open", "active"]},
+    {m="transaction_confirm", label="Confirm", of="confirmed", at=["false"]},
+    {m="cap_table", label="Cap table", of="", at=[]},
+    {m="portfolio_positions", label="What it invested in", of="", at=[]},
+    {m="company_people", label="People there now", of="", at=[]},
+    {m="company_tree", label="Companies below it", of="", at=[]},
+    {m="company_conflicts", label="Conflicting copies", of="", at=[]},
+    {m="person_companies", label="Companies now", of="", at=[]},
+    {m="person_merge", label="Merge with another", of="", at=[]},
+    {m="interaction_done", label="Follow-up done", of="follow_up_done", at=["false"]},
+    {m="share_issue", label="Issue or move shares", of="", at=[]},
+    {m="compensation_record", label="Change the pay", of="", at=[]},
+    {m="pay_run_approve", label="Approve", of="status", at=["draft"]},
+    {m="pay_run_mark_paid", label="Mark as paid", of="status", at=["approved"]},
+    {m="pay_run_bank_set", label="Set the bank account", of="status", at=["draft", "approved"]},
+    {m="pay_run_cancel", label="Cancel the run", of="status", at=["draft", "approved"]},
+    {m="expense_claim_decide", label="Approve or refuse", of="status", at=["submitted"]},
+    {m="expense_claim_receipt_set", label="Set the receipt", of="status", at=["submitted"]},
+    {m="change_request_decide", label="Approve or refuse", of="status", at=["pending"]},
+    {m="event_add_attendee", label="Invite", of="", at=[]},
+    {m="event_remove_attendee", label="Take someone off", of="", at=[]},
+    {m="event_update_attendee_status", label="Set an answer", of="", at=[]},
+    {m="event_skip_occurrence", label="Skip one time", of="", at=[]},
+    {m="calendar_get_ics", label="Export as iCal", of="", at=[]},
+    {m="calendar_import_ics", label="Import iCal", of="", at=[]},
+    {m="contact_set_favorite", label="Favorite or not", of="", at=[]},
+    {m="group_set_membership", label="Add or remove someone", of="", at=[]},
+    {m="segment_resolve", label="Who is in it", of="", at=[]},
+    {m="item_timeline", label="Timeline", of="", at=[]},
+    {m="item_links", label="Links elsewhere", of="", at=[]},
+    {m="item_notes", label="Notes", of="", at=[]},
+    {m="product_quote", label="Price as the shop says it", of="", at=[]},
+    {m="attachment_upload", label="Attach a file", of="", at=[]},
+    {m="change_request_file", label="Ask for a change", of="", at=[]},
+    {m="report_trial_balance", label="Trial balance", of="", at=[]},
+    {m="report_balance_sheet", label="Balance sheet", of="", at=[]},
+    {m="report_profit_loss", label="Profit and loss", of="", at=[]},
+    {m="report_ledger", label="Ledger", of="", at=[]},
+    {m="report_open_items", label="Open items", of="", at=[]},
+    {m="report_monthly", label="Month by month", of="", at=[]},
+    {m="report_cash_flow", label="Cash flow", of="", at=[]},
+    {m="report_runway", label="Runway", of="", at=[]},
+    {m="report_budget_vs_actual", label="Budget and actual", of="", at=[]}
+]
+fn act_name(m: string) -> string = act_list().filter(a, a.m == m).map(a, a.label).first().orValue(words_of(m))
+fn fits(m: string, r: any) -> bool = act_list().filter(a, a.m == m && a.of != "").all(a, string(r[?a.of].orValue(false)) in a.at)
+
+# The stage that comes after this one, as far as a deal is open.
+fn next_stage(s: string) -> string = cel.bind(all, ["lead", "qualified", "proposal", "negotiation", "diligence", "closing"], lists.range(size(all) - 1).filter(i, all[i] == s).map(i, all[i + 1]).first().orValue("closing"))
+
+# What is most likely meant with a command about the record `r`: most forms then only have to be read.
+fn suggested(m: string, w: string, r: any, books: any, banks: any, today: int) -> any = (
+    {book_sid=(w == "book" ? r.sid : r.?book_sid.orValue(size(books) == 1 ? books[0].sid : "")), bank_account_sid=(w == "bank_account" ? r.sid : r.?bank_account_sid.orValue(size(banks) == 1 ? banks[0].sid : ""))}.merge(
+        m == "invoice_payment_record" ? {amount=[r.total[0], math.greatest(0, r.total[1] - (r.?paid.hasValue() ? r.paid[1] : 0))]} :
+        m == "deal_close" ? {won=true} :
+        m == "deal_move" ? {stage=next_stage(string(r.?stage.orValue("")))} :
+        m == "contact_set_favorite" ? {favorite=(r.?is_favorite != true)} :
+        m in ["expense_claim_decide", "change_request_decide"] ? {approve=true} :
+        m == "compensation_record" ? {salary=r.?salary, salary_period=r.?salary_period, rate=r.?rate, rate_unit=r.?rate_unit, fte=r.?fte, effective_date=today} :
+        m == "contract_version_add" ? {title=r.name, value=r.?amount, signers=[]} : {}))

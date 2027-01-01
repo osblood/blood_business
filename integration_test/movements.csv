@@ -1,0 +1,5 @@
+Date;Counterparty;Description;Amount;Reference
+02/12/2026;"Test, Sons & Co";"Rent; december";-1.250,50;test_ref_1
+03/12/2026;"Test ""Quoted""";Coffee;12,50;test_ref_2
+04/12/2026;Test fee;Cost of the account;-5,00;test_ref_3
+05/12/2026;Test fee;Not an amount;12x;test_ref_4

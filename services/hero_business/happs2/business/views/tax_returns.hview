@@ -2,6 +2,7 @@
 view tax_returns "Tax returns"
 
 import "widgets/frame"
+import "widgets/unsaved"
 
 use blood_business.accounting
 
@@ -38,7 +39,6 @@ state fl_ref: string = ""
 state s_date: string = ""
 state s_pay: bool = False
 state s_bank: string = ""
-state draft: TaxReturn = {book_sid="", kind="vat", jurisdiction="", period_start=0, period_end=0, grids={}, payable={amount=["eur", 0], negative=False}, status="draft", reference="", settlement_entry_sid=""}
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s
@@ -72,23 +72,31 @@ action compute(sid: string) = call blood_business.accounting.tax_return_compute(
 
 action create() = call blood_business.accounting.tax_return_set(data={book_sid=book, kind=json.decode(json.encode(n_kind), TaxKind).orValue("vat"), jurisdiction=n_jur, period_start=(n_start != "" ? int(timestamp(n_start + "T00:00:00Z")) : 0), period_end=(n_end != "" ? int(timestamp(n_end + "T00:00:00Z")) : 0), grids={}, payable={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], negative=False}, status="draft", reference="", settlement_entry_sid=""})
     on ok
+        set n_start = ""
+        set n_end = ""
         set adding = False
         set picked = result.replace("\"", "")
         compute(sid=result.replace("\"", ""))
     on err: toast danger err.message
 
-action mark_filed() = call blood_business.accounting.tax_return_set(data=draft)
+# The return is read again first, and only what filing says changes.
+action mark_filed(day: int, ref: string) = rpc(service="blood_business", domain="accounting", method="tax_return_get", params=json.encode({sid=picked}))
+    on ok: write(row=json.decode(result).merge({status="filed", filed_date=day, reference=ref}))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="accounting", method="tax_return_set", params=json.encode({data=row}))
     on ok
+        toast success "Marked filed"
+        set fl_ref = ""
         set filing = False
         reload returns
-        toast success "Marked filed"
     on err: toast danger err.message
 
 action settle() = call blood_business.accounting.tax_return_settle(req={sid=picked, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), pay=s_pay, bank_account_sid=s_bank})
     on ok
+        toast success "Return settled in the ledger"
+        set s_date = ""
         set settling = False
         reload returns
-        toast success "Return settled in the ledger"
     on err: toast danger err.message
 
 action remove(sid: string) = call blood_business.accounting.tax_return_delete(sid=sid)
@@ -97,6 +105,11 @@ action remove(sid: string) = call blood_business.accounting.tax_return_delete(si
         set picked = ""
         reload returns
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload returns
+    reload banks
 
 BizFrame active="tax_returns" title="Tax returns"
     PageHead "Tax returns" sub="Work out a period's return from the posted books, check the boxes and the amount due, then mark it filed and paid."
@@ -169,6 +182,7 @@ BizFrame active="tax_returns" title="Tax returns"
                     KeyValue [["Settlement entry", settle_entry], ["Payment entry", pay_entry]]
     Modal "New return" open=adding width=440
         on close: set adding = False
+        Unsaved on=(n_start != "" || n_end != "") what="The return is not made"
         Column gap=3
             Field "Tax"
                 Select ["vat", "sales_tax", "use_tax", "withholding"] labels=["VAT", "Sales tax", "Use tax", "Withholding tax"] value<=>n_kind width="100%"
@@ -187,6 +201,7 @@ BizFrame active="tax_returns" title="Tax returns"
                 on click: create()
     Modal "Mark the return filed" open=filing width=420
         on close: set filing = False
+        Unsaved on=(fl_ref != "") what="The return is not marked filed"
         Column gap=3
             Field "Submitted on"
                 DateInput value<=>fl_date
@@ -196,15 +211,11 @@ BizFrame active="tax_returns" title="Tax returns"
             Button "Cancel"
                 on click: set filing = False
             Button "Mark filed" tone=primary
-                disabled = fl_date == "" || mark_filed.running
-                on click
-                    set draft = rlist.filter(r, r.?sid.orValue("0000") == picked).first().orValue(draft)
-                    set draft.status = "filed"
-                    set draft.filed_date = (fl_date != "" ? int(timestamp(fl_date + "T00:00:00Z")) : 0)
-                    set draft.reference = fl_ref
-                    mark_filed()
+                disabled = fl_date == "" || mark_filed.running || write.running
+                on click: mark_filed(day=int(timestamp(fl_date + "T00:00:00Z")), ref=fl_ref)
     Modal "Settle the return" open=settling width=440
         on close: set settling = False
+        Unsaved on=(s_date != "") what="The return is not settled"
         Column gap=3
             Text "The period's tax accounts are cleared into the book's settlement account on the day below." tone=mut
             Field "Booking date"

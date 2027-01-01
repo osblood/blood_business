@@ -2,6 +2,9 @@
 view fixed_assets "Fixed assets"
 
 import "widgets/frame"
+import "widgets/fields"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/edit"
 
 use blood_business.accounting
@@ -28,8 +31,6 @@ fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn money(c: string, m: int) -> string = money_c(c, m)
 fn units(m: int, cur: string) -> string = money_c(cur, m)
-fn amt_ok(t: string) -> bool = t.matches("^[0-9]+([.][0-9]{1,6})?$")
-fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t) * 1000000.0 + 0.5) : 0
 state bookpick: string = ""
 state adding: bool = False
 state running: bool = False
@@ -42,14 +43,13 @@ state f_service: string = ""
 state f_cost: string = ""
 state f_salvage: string = "0"
 state f_method: string = "straight_line"
-state f_life: int = 36
+state f_life: any = 36
 state f_rate: string = "0"
 state f_asset: string = ""
 state f_accum: string = ""
 state f_expense: string = ""
 state f_journal: string = ""
 state f_partner: string = ""
-guard adding && (f_code != "" || f_name != "" || f_cost != "") "The asset is not added"
 
 query books = blood_business.accounting.book_list_full()
     refresh every 30s
@@ -85,13 +85,18 @@ let held = assets.?value.orValue([]).filter(a, a.book_sid == book)
 let cost_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.cost[1])))
 let dep_sum = math.sum(held.filter(a, string(a.status) != "disposed").map(a, int(a.depreciated[1])))
 let rows = held.map(a, {sid=a.?sid.orValue("0000"), code=a.code, name=a.name, since=day(a.in_service_date), method=string(a.method), cost=money(a.cost[0], a.cost[1]), dep=money(a.depreciated[0], a.depreciated[1]), left=units(int(a.cost[1]) - int(a.depreciated[1]), a.cost[0]), upto=a.?depreciated_until.hasValue() ? day(a.?depreciated_until.orValue(0)) : "", status=string(a.status)})
-let valid = f_code != "" && f_name != "" && f_bought != "" && amt_ok(f_cost) && amt_ok(f_salvage) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
+let valid = f_code != "" && f_name != "" && f_bought != "" && f_cost.trim() != "" && wrong_plus(f_cost) == "" && wrong_plus(f_salvage) == "" && wrong_number(f_rate, false) == "" && number_of(f_rate) >= 0.0 && !is_unread(f_life) && f_life > 0 && f_asset != "" && f_accum != "" && f_expense != "" && f_journal != ""
 
-action create() = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=(amt_ok(f_rate) ? double(f_rate) : 0.0), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
+action create() = call blood_business.accounting.fixed_asset_set(data={book_sid=book, code=f_code, name=f_name, category=f_category, acquisition_date=(f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0), in_service_date=(f_service != "" ? int(timestamp(f_service + "T00:00:00Z")) : (f_bought != "" ? int(timestamp(f_bought + "T00:00:00Z")) : 0)), cost=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_cost)], salvage=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(f_salvage)], method=json.decode(json.encode(f_method), DepreciationMethod).orValue("straight_line"), life_months=f_life, declining_rate=number_of(f_rate), asset_account_sid=f_asset, accum_account_sid=f_accum, expense_account_sid=f_expense, journal_sid=f_journal, partner_sid=f_partner, purchase_entry_sid="", depreciated=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), 0], status="active", disposal_entry_sid=""})
     on ok
+        toast success "Asset added"
+        set f_code = ""
+        set f_name = ""
+        set f_category = ""
+        set f_bought = ""
+        set f_cost = ""
         set adding = False
         reload assets
-        toast success "Asset added"
     on err: toast danger err.message
 
 action remove(sid: string) = call blood_business.accounting.fixed_asset_delete(sid=sid)
@@ -103,10 +108,18 @@ action remove(sid: string) = call blood_business.accounting.fixed_asset_delete(s
 
 action depreciate() = call blood_business.accounting.asset_depreciate(req={book_sid=book, until=(r_until != "" ? int(timestamp(r_until + "T00:00:00Z")) : 0)})
     on ok
+        toast success ("Depreciation booked: " + string(size(result)) + " entries")
+        set r_until = ""
         set running = False
         reload assets
-        toast success ("Depreciation booked: " + string(size(result)) + " entries")
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload assets
+    reload accounts
+    reload journals
+    reload partners
 
 BizFrame active="fixed_assets" title="Fixed assets"
     PageHead "Fixed assets" sub="What the company owns and writes off over several years: cost, depreciation so far and the value left in the books."
@@ -174,6 +187,7 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 EmptyState "No fixed asset in this book yet. Add what the company bought to use for more than a year." icon="grid"
     Modal "New fixed asset" open=adding width=640
         on close: set adding = False
+        Unsaved on=(f_code != "" || f_name != "" || f_category != "" || f_bought != "" || f_cost != "") what="The asset is not added"
         Column gap=3
             Row gap=3
                 Field "Register number"
@@ -188,16 +202,16 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 Field "In use from (empty = bought on)"
                     DateInput value<=>f_service
             Row gap=3
-                Field ("Cost (" + cur.upperAscii() + ")")
-                    TextInput value<=>f_cost placeholder="1499.00"
-                Field "Value left at the end"
+                Field ("Cost (" + cur.upperAscii() + ")") error=wrong_plus(f_cost)
+                    TextInput value<=>f_cost
+                Field "Value left at the end" error=wrong_plus(f_salvage)
                     TextInput value<=>f_salvage
             Row gap=3
                 Field "Depreciation"
                     Select ["straight_line", "declining_balance", "none"] labels=["Straight line", "Declining balance", "Not depreciated"] value<=>f_method width="200px"
                 Field "Useful life (months)"
-                    NumberInput value<=>f_life min=1 max=600
-                Field "Yearly rate % (declining)"
+                    NumberField whole=true need=true label="Useful life (months)" value<=>f_life
+                Field "Yearly rate % (declining)" error=wrong_number(f_rate, false)
                     TextInput value<=>f_rate
             Field "Account holding the cost"
                 Select asset_ids labels=asset_labels value<=>f_asset width="100%"
@@ -217,6 +231,7 @@ BizFrame active="fixed_assets" title="Fixed assets"
                 on click: create()
     Modal "Run depreciation" open=running width=420
         on close: set running = False
+        Unsaved on=(r_until != "") what="The depreciation is not booked"
         Column gap=3
             Field "Depreciate up to (a month end)" hint="The month must be in an open fiscal year. Entries are posted in the ledger."
                 DateInput value<=>r_until

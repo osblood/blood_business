@@ -6,7 +6,9 @@ use blood_business.notes
 
 component InvNotes(kind: string, sid: string)
     query notes_q = blood_business.notes.note_list_full()
+        refresh every 30s
     query files = blood_business.business.attachment_list_full()
+        refresh every 30s
     state draft: string = ""
     guard draft.trim() != "" "The note is not added"
     state f_name: string = ""

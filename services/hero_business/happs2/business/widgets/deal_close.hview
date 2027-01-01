@@ -1,10 +1,20 @@
 # The end of a deal: won or lost, with the reason. Open as long as `to` is "won" or "lost".
+
 component DealClose(sid: string, name: string, to: string)
+    event done()
+    event close()
+    for t in [to].filter(x, x in ["won", "lost"]) key (sid + t)
+        DealEnd sid name=name to=t
+            on done: emit done()
+            on close: emit close()
+
+# What is filled in goes with the window.
+component DealEnd(sid: string, name: string, to: string)
     event done()
     event close()
     state reason: string = ""
     state instrument: string = ""
-    guard to != "" && reason.trim() != "" "The end of the deal is not saved"
+    guard reason.trim() != "" || instrument != "" "The end of the deal is not saved"
     state tried: bool = false
     query instruments = rpc(service="blood_business", domain="capital", method="instrument_list_full")
         when to == "won"
@@ -13,14 +23,12 @@ component DealClose(sid: string, name: string, to: string)
     action end = rpc(service="blood_business", domain="deals", method="deal_close", params=json.encode({req={deal_sid=sid, won=(to == "won"), reason=reason.trim(), instrument_sid=instrument}}))
         on ok
             toast success (name + " is " + to)
+            # It is saved: nothing is left to ask about.
             set reason = ""
             set instrument = ""
-            set tried = false
             emit done()
-    Modal ((to == "won" ? "Won: " : "Lost: ") + name) open=(to in ["won", "lost"]) width=480
-        on close
-            set reason = ""
-            emit close()
+    Modal ((to == "won" ? "Won: " : "Lost: ") + name) open=true width=480
+        on close: emit close()
         Form gap=3
             Field (to == "won" ? "Why it was won" : "Why it was lost") error=(tried && !ready ? "Say why it was lost." : "")
                 TextArea value<=>reason rows=3
@@ -31,9 +39,7 @@ component DealClose(sid: string, name: string, to: string)
                 Text end.error.message tone=danger
         slot actions
             Button "Cancel"
-                on click
-                    set reason = ""
-                    emit close()
+                on click: emit close()
             Button (to == "won" ? "Close as won" : "Close as lost") tone=primary busy=end.running
                 on click
                     set tried = true

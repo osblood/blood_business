@@ -2,6 +2,8 @@
 view ledger "Ledger"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/spans"
 import "widgets/edit"
 
@@ -32,8 +34,6 @@ fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (
 fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
 fn money(c: string, m: int) -> string = money_c(c, m)
 fn units(m: int, cur: string) -> string = money_c(cur, m)
-fn amt_ok(t: string) -> bool = t == "" || t.matches("^[0-9]+([.][0-9]{1,6})?$")
-fn amt_micro(t: string) -> int = (t != "" && amt_ok(t)) ? int(double(t) * 1000000.0 + 0.5) : 0
 state bookpick: string = ""
 state tab: string = "entries"
 state ran: int = 0
@@ -52,7 +52,6 @@ state e_journal: string = ""
 state e_date: string = ""
 state e_desc: string = ""
 state e_lines: [{account: string, debit: string, credit: string}] = [{account="", debit="", credit=""}, {account="", debit="", credit=""}]
-guard adding && (e_desc != "" || e_lines.exists(l, l.account != "" || l.debit != "" || l.credit != "")) "The journal entry is not saved"
 state r_kind: string = "trial"
 state r_from: string = ""
 state r_to: string = ""
@@ -79,17 +78,21 @@ let aids = [""] + alist.map(a, a.?sid.orValue("0000"))
 let alabels = ["Choose an account"] + alist.map(a, a.code + " " + a.name)
 let elist = entries.?value.orValue([]).filter(e, e.book_sid == book)
 let rows = elist.map(e, {sid=e.?sid.orValue("0000"), date=day(e.date), journal=jlist.filter(j, j.?sid.orValue("0000") == e.journal_sid).map(j, j.code).join(""), number=e.number, desc=e.description, lines=size(e.lines), total=units(math.sum(e.lines.map(l, int(l.debit[1]))), cur), status=string(e.status)})
-let e_debit = math.sum(e_lines.map(l, amt_micro(l.debit)))
-let e_credit = math.sum(e_lines.map(l, amt_micro(l.credit)))
-let e_valid = e_journal != "" && e_date != "" && e_desc != "" && e_debit > 0 && e_debit == e_credit && e_lines.filter(l, l.account == "" && (l.debit != "" || l.credit != "")).size() == 0 && e_lines.filter(l, !amt_ok(l.debit) || !amt_ok(l.credit)).size() == 0
+let e_debit = math.sum(e_lines.map(l, micro_of(l.debit)))
+let e_credit = math.sum(e_lines.map(l, micro_of(l.credit)))
+let e_valid = e_journal != "" && e_date != "" && e_desc != "" && e_debit > 0 && e_debit == e_credit && e_lines.filter(l, l.account == "" && (l.debit != "" || l.credit != "")).size() == 0 && e_lines.filter(l, wrong_plus(l.debit) != "" || wrong_plus(l.credit) != "").size() == 0
 let r_from_ts = r_from != "" ? int(timestamp(r_from + "T00:00:00Z")) : 0
 let r_to_ts = r_to != "" ? int(timestamp(r_to + "T00:00:00Z")) : int(ui.now)
 
-action save_entry() = call blood_business.accounting.entry_save(entry={book_sid=book, journal_sid=e_journal, number="", date=(e_date != "" ? int(timestamp(e_date + "T00:00:00Z")) : 0), period="", status="draft", source="manual", source_sid="", reference="", description=e_desc, partner_sid="", lines=e_lines.filter(l, l.account != "").map(l, {account_sid=l.account, debit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(l.debit)], credit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(l.credit)]}), reversal_of="", reversed_by="", posted_by=""})
+action save_entry() = call blood_business.accounting.entry_save(entry={book_sid=book, journal_sid=e_journal, number="", date=(e_date != "" ? int(timestamp(e_date + "T00:00:00Z")) : 0), period="", status="draft", source="manual", source_sid="", reference="", description=e_desc, partner_sid="", lines=e_lines.filter(l, l.account != "").map(l, {account_sid=l.account, debit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(l.debit)], credit=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(l.credit)]}), reversal_of="", reversed_by="", posted_by=""})
     on ok
+        toast success "Draft saved. Post it from the list."
+        set e_desc = ""
+        set e_journal = ""
+        set e_date = ""
+        set e_lines = []
         set adding = False
         reload entries
-        toast success "Draft saved. Post it from the list."
     on err: toast danger err.message
 
 action post_entry(sid: string) = call blood_business.accounting.entry_post(sid=sid)
@@ -107,9 +110,11 @@ action discard_entry(sid: string) = call blood_business.accounting.entry_discard
 
 action reverse() = call blood_business.accounting.entry_reverse(req={entry_sid=rv_sid, date=(rv_date != "" ? int(timestamp(rv_date + "T00:00:00Z")) : 0), reason=rv_reason})
     on ok
+        toast success "Entry reversed"
+        set rv_reason = ""
+        set rv_date = ""
         set reversing = False
         reload entries
-        toast success "Entry reversed"
     on err: toast danger err.message
 
 action setup_book(sid: string) = call blood_business.accounting.book_setup(req={book_sid=sid, template=(b_framework == "us_gaap" ? "us_gaap" : "be_pcmn")})
@@ -121,6 +126,9 @@ action setup_book(sid: string) = call blood_business.accounting.book_setup(req={
 
 action create_book() = call blood_business.accounting.book_set(data={name=b_name, legal_name=(b_legal != "" ? b_legal : b_name), company_sid="", country=b_country.upperAscii(), framework=(b_framework == "us_gaap" ? "us_gaap" : (b_framework == "ifrs" ? "ifrs" : "be_gaap")), currency=b_currency.lowerAscii(), tax_filing="quarterly", fy_start_month=1, accounts={}, status="active"})
     on ok
+        set b_name = ""
+        set b_legal = ""
+        set b_country = ""
         set new_book = False
         reload books
         setup_book(sid=result.replace("\"", ""))
@@ -141,6 +149,12 @@ let line_rows = lists.range(size(posted.?result.orValue([]))).map(i, {key=string
 let trial_rows = trial.?result.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
 let sheet_rows = sheet.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
 let pnl_rows = pnl.?result.?rows.orValue([]).map(r, {key=r.account_sid, account=r.code + " " + r.name, kind=string(r.kind), opening=smoney(r.opening), debit=money(r.debit[0], r.debit[1]), credit=money(r.credit[0], r.credit[1]), closing=smoney(r.closing)})
+
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload entries
+    reload journals
+    reload accounts
 
 BizFrame active="ledger" title="Ledger"
     PageHead "Ledger" sub="The statutory books: journal entries posted and reversed, never edited once posted, and the reports for any period."
@@ -286,6 +300,7 @@ BizFrame active="ledger" title="Ledger"
                         EmptyState "Run the report to see every posted line, one after the other." icon="book"
     Modal "New journal entry" open=adding width=760
         on close: set adding = False
+        Unsaved on=(e_desc != "" || e_journal != "" || e_date != "" || e_lines.exists(l, l.account != "" || l.debit != "" || l.credit != "")) what="The journal entry is not saved"
         Column gap=3
             Row gap=3
                 Field "Journal"
@@ -299,11 +314,11 @@ BizFrame active="ledger" title="Ledger"
                     Field "Account"
                         Select aids labels=alabels value=l.account width="300px"
                             on change: set e_lines = e_lines.slice(0, i) + [{account=value, debit=l.debit, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
-                    Field "Debit"
-                        TextInput value=l.debit
+                    Field "Debit" error=wrong_plus(l.debit)
+                        TextInput value=l.debit label=("Debit of line " + string(i + 1))
                             on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=value, credit=l.credit}] + e_lines.slice(i + 1, size(e_lines))
-                    Field "Credit"
-                        TextInput value=l.credit
+                    Field "Credit" error=wrong_plus(l.credit)
+                        TextInput value=l.credit label=("Credit of line " + string(i + 1))
                             on input: set e_lines = e_lines.slice(0, i) + [{account=l.account, debit=l.debit, credit=value}] + e_lines.slice(i + 1, size(e_lines))
                     Button "Remove" size=sm
                         disabled = size(e_lines) <= 2
@@ -319,6 +334,7 @@ BizFrame active="ledger" title="Ledger"
                 on click: save_entry()
     Modal "Reverse the entry" open=reversing width=440
         on close: set reversing = False
+        Unsaved on=(rv_reason != "" || rv_date != "") what="The entry is not reversed"
         Column gap=3
             Field "Date of the reversal (an open month)"
                 DateInput value<=>rv_date
@@ -332,6 +348,7 @@ BizFrame active="ledger" title="Ledger"
                 on click: reverse()
     Modal "New book" open=new_book width=480
         on close: set new_book = False
+        Unsaved on=(b_name != "" || b_legal != "" || b_country != "") what="The book is not made"
         Column gap=3
             Field "Name"
                 TextInput value<=>b_name placeholder="Acme NV"

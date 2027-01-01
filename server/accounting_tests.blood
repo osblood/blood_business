@@ -55,6 +55,43 @@ test "a reversal takes an entry back once, and the books are at zero again" {
     }
 }
 
+priv fn out(n: u64) -> SignedAmount { SignedAmount { amount: ("eur", n), negative: n > 0 } }
+priv fn fee(reference: str, account: str) -> BankLine {
+    BankLine { date: biz.at(JANUARY + 3 * 86400), amount: out(5000000), communication: .Some("fee"), bank_reference: if reference == "" { .None } else { .Some(reference.clone()) }, account_sid: .Some(account.clone()) }
+}
+priv fn bank_entries() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } { let n: u64 = 0; for e in store.all<JournalEntry>()? { if e.source == .Bank { n += 1 } }; n }
+
+test "a line of a bank statement is booked once, also when an old copy is saved or the bank sends it again" {
+    provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
+        let (b, codes, _) = new_book()?
+        let journal = ""
+        for j in journals_of(b)? { if j.kind == .Bank { journal = (j.sid ?? "").clone() } }
+        let account = store.set(BankAccount { book_sid: b.clone(), name: "test", bank_name: "test", currency: "eur", account_sid: of(codes, "550000"), journal_sid: journal, active: true })?
+        let costs = of(codes, "657000")
+        // Two lines are equal: both are real.
+        let sent = BankStatement { book_sid: b.clone(), bank_account_sid: account.clone(), number: "1", date: biz.at(JANUARY + 5 * 86400), start_balance: out(0), end_balance: out(15000000), lines: [fee("", costs), fee("", costs), fee("R1", costs)], source: .Manual, status: .Open }
+        let sid = store.set(sent)?
+        let old = store.get<BankStatement>(sid)?
+        let _ = post_statement(sid)?
+        assert bank_entries()? == 3
+        // An old copy, from before they were booked.
+        let _ = store.sent<BankStatement>(old)?
+        for l in store.get<BankStatement>(sid)?.lines { assert l.entry_sid is .Some(_) }
+        let _ = post_statement(sid)?
+        assert bank_entries()? == 3
+        // One that is taken out stays out.
+        let less = store.get<BankStatement>(sid)?
+        less.lines = [less.lines[1].clone(), less.lines[2].clone()]
+        let _ = store.sent<BankStatement>(less)?
+        assert store.get<BankStatement>(sid)?.lines.len() == 2
+        // The same movement on the next statement.
+        let again = BankStatement { book_sid: b.clone(), bank_account_sid: account.clone(), number: "2", date: biz.at(JANUARY + 6 * 86400), start_balance: out(15000000), end_balance: out(20000000), lines: [fee("R1", costs)], source: .Manual, status: .Open }
+        let second = store.set(again)?
+        assert (try post_statement(second)) is .Err(_)
+        assert bank_entries()? == 3
+    }
+}
+
 test "lines are matched to zero, or in part, and an undone match leaves them open" {
     provide { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(biz.CONTRACT, 0), rpcbin.Caller.Is(box()) } {
         let (b, codes, journal) = new_book()?

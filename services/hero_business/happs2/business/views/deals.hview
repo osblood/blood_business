@@ -33,6 +33,10 @@ action remove(s: string, n: string) = call blood_business.deals.deal_delete(sid=
         reload deals
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload deals
+    reload companies
+
 BizFrame active="deals" title="Deals"
     PageHead "Investments and exits" sub=(deals.?value.hasValue() ? string(size(rows)) + " deals" + (totals == "" ? "" : " · " + totals) : "")
         Button "New deal" tone=primary icon="plus"

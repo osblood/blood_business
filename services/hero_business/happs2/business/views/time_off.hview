@@ -41,6 +41,11 @@ action remove(s: string, n: string) = call blood_business.hr.time_off_delete(sid
         reload leaves
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload leaves
+    reload employees
+    reload people
+
 BizFrame active="time_off" title="Time off"
     PageHead "Time off" sub=(leaves.?value.hasValue() ? string(size(pending)) + " waiting for a decision · " + string(size(rows)) + " entries" : "")
         Button "Log leave" tone=primary icon="plus"

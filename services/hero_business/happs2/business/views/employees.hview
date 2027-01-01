@@ -48,6 +48,12 @@ action remove(s: string, n: string) = call blood_business.hr.employee_delete(sid
         reload employees
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload employees
+    reload depts
+    reload ccs
+    reload people
+
 BizFrame active="employees" title="Employees"
     PageHead "Employees" sub="Employment records: compensation lives here, never on a public Person profile."
         Button "Add employee" tone=primary icon="plus"

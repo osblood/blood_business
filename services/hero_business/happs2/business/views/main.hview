@@ -49,6 +49,15 @@ query asked = blood_business.business.change_request_list_full()
 query claims = blood_business.hr.expense_claim_list_full()
     refresh every 30s
 
+query books = blood_business.accounting.book_list_full()
+    refresh every 30s
+let book = books.?value.orValue([]).first().?sid.orValue("")
+# A year back from the first day of this month.
+let year_ago = int(timestamp(string(int(ui.today.substring(0, 4)) - 1) + ui.today.substring(4, 8) + "01T00:00:00Z"))
+query monthly = rpc(service="blood_business", domain="accounting", method="report_monthly", params=json.encode({req={book_sid=book, from=year_ago, to=int(timestamp(ui.today + "T00:00:00Z")) + 86399}}))
+    when book != ""
+    refresh every 60s
+
 let now = int(ui.now)
 fn day(t: int) -> string = day_s(string(timestamp(t)).substring(0, 10))
 let cos = companies.?value.orValue([])
@@ -59,6 +68,12 @@ let won_opps = all_opps.filter(o, string(o.?stage.orValue("lead")) == "won")
 let open_curs = open_opps.map(o, o.value[0]).distinct()
 let open_txt = open_curs.size() == 0 ? "0" : open_curs.map(c, money_u(c, double(math.sum(open_opps.filter(o, o.value[0] == c).map(o, double(o.value[1]) / 1000000.0))))).join(" · ")
 let weighted_txt = open_curs.size() == 0 ? "0" : open_curs.map(c, money_u(c, double(math.sum(open_opps.filter(o, o.value[0] == c).map(o, double(o.value[1]) / 1000000.0 * double(o.?probability.orValue(50)) / 100.0))))).join(" · ")
+
+# The value in each stage, in the currency with most of it: amounts of two currencies do not add up.
+let chart_cur = open_curs.sortBy(c, -math.sum(open_opps.filter(o, o.value[0] == c).map(o, double(o.value[1])))).first().orValue("")
+let by_stage = ["lead", "qualified", "proposal", "negotiation", "diligence", "closing"].map(x, {stage=x, value=math.sum([0.0] + open_opps.filter(o, o.value[0] == chart_cur && string(o.?stage.orValue("lead")) == x).map(o, double(o.value[1]) / 1000000.0))})
+fn signed(a: any) -> double = (a.negative ? -1.0 : 1.0) * double(a.amount[1]) / 1000000.0
+let by_month = monthly.?value.orValue([]).map(m, {month=day_s(string(m.month).substring(0, 7)), result=signed(m.revenue) - signed(m.expense)})
 
 let waiting = quotes.?value.orValue([]).filter(q, q.status == "sent")
 let live = ["sent", "partially_paid", "overdue"]
@@ -106,9 +121,24 @@ action open_item(kind: string, sid: string) = local
         if kind == "change": go change_requests()
         if kind == "claim": go expense_claims()
 
+command read_again "Read it again" keys="mod+r"
+    reload companies
+    reload people
+    reload opps
+    reload quotes
+    reload invoices
+    reload touches
+    reload contracts
+    reload asked
+    reload claims
+
 BizFrame active="main" title="Overview"
     PageHead "Today" sub="What needs your attention, across the CRM and the books of this Hero"
-        Button "Pipeline" icon="rows" tone=primary
+        Button "New company" icon="plus"
+            on click: go record(kind="company", sid="", given="{}")
+        Button "New deal" icon="plus" tone=primary
+            on click: go record(kind="deal", sid="", given="{}")
+        Button "Pipeline" icon="rows"
             on click: go pipeline()
     LoadError error=lists_err title="Part of this page could not be loaded" hint="What it shows as a dash or leaves out was not read." retry=true
         on retry
@@ -127,6 +157,15 @@ BizFrame active="main" title="Overview"
         StatCard "Unpaid invoices" value=(invoices.?error.hasValue() ? "–" : owed_txt) hint=(invoices.?error.hasValue() ? "" : string(overdue.size()) + " past due" + (bill_txt == "" ? "" : " · you owe " + bill_txt)) tone=(overdue.size() > 0 ? "danger" : "") word=(overdue.size() > 0 ? "overdue" : "") loading=(invoices.loading && !invoices.?value.hasValue())
         StatCard "Companies" value=(companies.?error.hasValue() ? "–" : string(cos.size())) href="companies" loading=(companies.loading && !companies.?value.hasValue())
         StatCard "People" value=(people.?error.hasValue() ? "–" : string(ppl.size())) href="people" loading=(people.loading && !people.?value.hasValue())
+    Grid columns=2 gap=4
+        if !opps.?error.hasValue()
+            Card title=("Pipeline, value in each stage" + (size(open_curs) > 1 ? " (" + chart_cur.upperAscii() + " only)" : "")) padding=4
+                Chart by_stage x="stage" kind="bar" height=200 unit=chart_cur.upperAscii() series=[{y="value", label="Value", tone="accent"}] empty="No open deals yet" loading=loading
+        if book != ""
+            Card title="Result by month, the last year" padding=4
+                LoadError of=monthly retry=true
+                    on retry: reload monthly
+                Chart by_month x="month" kind="line" height=200 unit=books.?value.orValue([]).first().?currency.orValue("").upperAscii() series=[{y="result", label="Result", tone="success"}] empty="Nothing posted in the last year" loading=(monthly.loading && !monthly.?value.hasValue())
     Card title="Needs your attention" padding=4
         Column gap=3
             for a in attention.slice(0, all_shown ? size(attention) : math.least(8, size(attention))) key a.k max 200

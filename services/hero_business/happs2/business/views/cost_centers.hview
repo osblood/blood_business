@@ -48,6 +48,13 @@ action remove(s: string, n: string) = call blood_business.hr.cost_center_delete(
         reload ccs
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload ccs
+    reload employees
+    reload depts
+    reload offices
+    reload people
+
 BizFrame active="cost_centers" title="Cost centers"
     PageHead "Cost centers" sub=(ccs.?value.hasValue() ? string(size(rows)) + " cost centers" + (budget_line != "" ? " · budget " + budget_line : "") : "")
         Button "Add cost center" tone=primary icon="plus"

@@ -10,8 +10,11 @@ use blood_business.system
 let ks = kind_list()
 
 query who = blood_business.system.system_whoami()
+    refresh every 30s
 query counts = blood_business.system.system_counts()
+    refresh every 30s
 query mcp = blood_business.system.system_mcp_info()
+    refresh every 30s
 
 state wipe: bool = false
 
@@ -46,6 +49,11 @@ action reset = call blood_business.system.system_reset()
         toast success "The business is empty"
         reload counts
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload who
+    reload counts
+    reload mcp
 
 BizFrame active="settings" title="Settings"
     PageHead "Settings" sub=(counts.?value.hasValue() ? string(total) + " records are kept" : "")

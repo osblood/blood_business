@@ -51,6 +51,10 @@ component OppCard(name: string, company: string, value: double, cur: string, pro
             Spacer
             Text (string(prob) + "%") tone=mut size=12
 
+command read_again "Read it again" keys="mod+r"
+    reload opps
+    reload companies
+
 BizFrame active="pipeline" title="Pipeline"
     PageHead "Pipeline" sub=(opps.?value.hasValue() ? string(size(open_rows)) + " open · " + open_value_text + " open value" : "")
         Button "New opportunity" tone=primary icon="plus"

@@ -13,6 +13,9 @@ query companies = blood_business.crm.company_list_full()
 
 let rows = companies.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), industry=c.industry, country=c.country, stage=(has(c.stage) ? string(c.?stage.orValue("seed")) : ""), kind=c.types.map(k, string(k)).join(", "), active=c.active})
 
+command read_again "Read it again" keys="mod+r"
+    reload companies
+
 BizFrame active="companies" title="Companies"
     PageHead "Companies" sub=(companies.?value.hasValue() ? string(size(rows)) + " in the CRM" : "")
         Button "New company" tone=primary icon="plus"

@@ -9,6 +9,7 @@ import "widgets/record"
 import "widgets/links"
 import "widgets/work"
 import "widgets/map"
+import "widgets/acts"
 
 state kind: string = "company" route
 state sid: string = "" route
@@ -16,6 +17,7 @@ state sid: string = "" route
 state given: string = "{}" route
 state tab: string = "fields"
 state doing: string = ""
+state linking: bool = false
 
 let ks = kind_list()
 let k = ks.filter(x, x.w == kind).first().orValue(ks[0])
@@ -28,20 +30,30 @@ let doms = ([k.d] + (is_item ? ["hub", "notes"] : []) + (w == "company" ? ["capi
 query specs = each doms -> rpc(service="blood_business", domain=item, method="rpc.discover")
 query rec = rpc(service="blood_business", domain=k.d, method=w + "_get", params=json.encode({sid=sid}))
     when sid != ""
+    refresh every 30s
 let spec = specs.?value.orValue([])[?0].orValue({})
 let all = spec.?components.?schemas.orValue({})
 let r = rec.?fresh.orValue({})
 
 let need = named_by(w, ks)
 query lists = each need.slice(1) -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    refresh every 30s
 let known = lists.range(size(need) - 1).map(i, {w=need[i + 1], rows=lists.?value.orValue([])[?i].orValue([])})
 let name = sid == "" ? "New " + k.one.lowerAscii() : r == {} ? k.one : name_of(w, r, ks, known)
 
+# For the forms of what can be done: where there is only one book or one bank account, it is meant.
+query books = blood_business.accounting.book_list_full()
+    refresh every 30s
+query banks = blood_business.accounting.bank_account_list_full()
+    refresh every 30s
+let helped = !(books.loading && !books.?value.hasValue()) && !(banks.loading && !banks.?value.hasValue())
 # What is known of a request about this record.
-let about = {sid=sid, record_sid=sid, kind=w, (w + "_sid"): sid, entry_sid=(w == "journal_entry" ? sid : null), keep_sid=(w == "person" ? sid : null), amount=(w == "invoice" && r != {} ? [r.total[0], r.total[1] - (r.?paid.hasValue() ? r.paid[1] : 0)] : null), book_sid=(w == "book" ? sid : r.?book_sid), sku=(w == "commerce_product" ? r.?sku : null)}
+let about = {sid=sid, record_sid=sid, kind=w, (w + "_sid"): sid, entry_sid=(w == "journal_entry" ? sid : null), keep_sid=(w == "person" ? sid : null), sku=(w == "commerce_product" ? r.?sku : null)}.merge(r == {} ? {} : suggested(doing, w, r, books.?value.orValue([]), banks.?value.orValue([]), int(timestamp(ui.today + "T00:00:00Z"))))
 fn is_about(m: any, sc: any) -> bool = !m[?"x-crud-kind"].hasValue() && m.name != k.make && m.name != k.save && m.name != k.drop && !m.name.endsWith("_ping") && size(m.params) == 1 && (m.params[0].name == "item" || m.params[0].name == w + "_sid" || (m.params[0].name == "sid" && (m.name.startsWith(w + "_") || (w == "journal_entry" && m.name.startsWith("entry_")))) || cel.bind(p, full(m.params[0].schema, sc).?properties.orValue({}), (w + "_sid") in p || ("record_sid" in p && has_files) || (w == "journal_entry" && "entry_sid" in p) || (w == "person" && "keep_sid" in p) || (w == "calendar" && "calendar_sid" in p) || ("sid" in p && m.name.startsWith(w + "_"))))
 let commands = sid == "" ? [] : lists.range(size(doms)).map(i, {d=doms[i], s=specs.?value.orValue([])[?i].orValue({})}).filter(x, x.s.?methods.hasValue()).map(x, x.s.methods.filter(m, is_about(m, x.s.components.schemas)).map(m, {d=x.d, m=m, s=x.s})).flatten()
-let now_doing = commands.filter(c, c.m.name == doing)
+# Only what goes with the state it is in.
+let fitting = commands.filter(c, fits(c.m.name, r))
+let now_doing = helped ? commands.filter(c, c.m.name == doing) : []
 let maker = spec.?methods.orValue([]).filter(m, m.name == k.make)
 let service_kept = r == {} ? [] : kept().filter(n, n in all[?k.t].?properties.orValue({}) && !is_open(r[?n])).map(n, [words_of(n), n in ["created_at", "updated_at"] ? value_text(int(r[n]), n, {format="otime"}, all, "", ks, known) : value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
 
@@ -50,16 +62,23 @@ command fields "Change it" keys="mod+e"
     set tab = "fields"
 command links "Links" keys="mod+shift+l"
     set tab = "links"
-command again "Read it again" keys="mod+shift+r"
+command link "Link it with another record" keys="mod+l"
+    set linking = true
+command again "Read it again" keys="mod+r"
     reload rec
+    reload specs
+    reload lists
 
-BizFrame active="records" title=name
+BizFrame active="records" title=name acts=(r == {} ? [] : [{id="link", label="Link " + name + " with…", sub="Any other record", icon="link"}] + fitting.map(c, {id="do " + c.m.name, label=act_name(c.m.name), sub=name, icon="zap"}))
+    on act
+        if id == "link": set linking = true
+        if id.startsWith("do "): set doing = id.substring(3)
     PageHead name sub=(k.one + (r.?status.hasValue() ? " · " + string(r.status).replace("_", " ") : r.?state.hasValue() ? " · " + string(r.state).replace("_", " ") : ""))
-        if size(commands) > 0
+        if size(fitting) > 0
             MenuButton "Do" icon="chevron_down"
                 menu
-                    for c in commands key (c.d + c.m.name) max 60
-                        MenuItem words_of(c.m.name)
+                    for c in fitting key (c.d + c.m.name) max 60
+                        MenuItem act_name(c.m.name)
                             on click: set doing = c.m.name
         Button "Back" icon="chevron_left"
             on click: go back
@@ -90,7 +109,7 @@ BizFrame active="records" title=name
             Text "The service does not let anybody change this kind of record. What can be done with it stands under Do." tone=mut
             KeyValue all[k.t].properties.keys().filter(n, !(n in kept()) && !is_open(r[?n])).map(n, [words_of(n), value_text(r[n], n, full(all[k.t].properties[n], all), all, "", ks, known)])
         else
-            for x in [r] key json.encode(x)
+            for x in [r] key sid
                 Column gap=3 width="fill" max_width="860px"
                     RecordForm k start=x spec=spec ks=ks
                         on saved: reload rec
@@ -104,6 +123,7 @@ BizFrame active="records" title=name
     elif r != {} && tab == "links"
         RecordLinks w sid=sid r=r name=name
             on changed: reload rec
+            on link: set linking = true
     elif r != {} && tab == "map"
         RecordMap w sid=sid
     elif r != {} && tab == "work"
@@ -114,8 +134,16 @@ BizFrame active="records" title=name
         RecordFiles w sid=sid
     elif r != {}
         JsonView json.encode(r) mode="fields" height="640px"
-    Modal words_of(doing) open=(size(now_doing) > 0) width=780
+    if r != {}
+        LinkTo w sid=sid name=name open<=>linking
+            on changed
+                reload rec
+                reload lists
+    Modal act_name(doing) open=(size(now_doing) > 0) width=780
         on close: set doing = ""
         for c in now_doing key c.m.name max 1
             CommandForm c.m d=c.d spec=c.s ks=ks about=w given=about
-                on done: reload rec
+                on done
+                    if !out.startsWith("["): set doing = ""
+                    reload rec
+                    reload lists

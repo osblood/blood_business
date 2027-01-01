@@ -19,6 +19,10 @@ let camps = campaigns.?value.orValue([])
 let rows = leads.?value.orValue([]).map(l, {sid=l.?sid.orValue("0000"), name=string(l.name), company=l.company_name, email=l.email, status=string(l.status), rating=(has(l.rating) ? string(l.rating) : ""), source=l.source, campaign=camps.filter(c, c.?sid.orValue("0000") == l.campaign_sid).map(c, string(c.name)).join(""), value=(has(l.estimated_value) ? double(l.estimated_value[1]) / 1000000.0 : 0.0), cur=(has(l.estimated_value) ? l.estimated_value[0].upperAscii() : "")})
 let n_open = rows.filter(r, !(r.status in ["converted", "unqualified"])).size()
 
+command read_again "Read it again" keys="mod+r"
+    reload leads
+    reload campaigns
+
 BizFrame active="leads" title="Leads"
     PageHead "Leads" sub=(leads.?value.hasValue() ? string(size(rows)) + " leads · " + string(n_open) + " still open" : "")
         Button "Add lead" tone=primary icon="plus"

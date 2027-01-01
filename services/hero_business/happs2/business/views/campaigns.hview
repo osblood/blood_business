@@ -38,6 +38,11 @@ let lds = leads.?value.orValue([])
 let ops = opps.?value.orValue([])
 let rows = camps.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), name=string(c.name), kind=string(c.kind), status=string(c.status), start=(has(c.start_date) ? day(c.start_date) : ""), end=(has(c.end_date) ? day(c.end_date) : ""), budget=(has(c.budget) ? money(c.budget[0], c.budget[1]) : ""), cost=(has(c.actual_cost) ? money(c.actual_cost[0], c.actual_cost[1]) : ""), rev=(has(c.expected_revenue) ? money(c.expected_revenue[0], c.expected_revenue[1]) : ""), leads=lds.filter(l, l.campaign_sid == c.?sid.orValue("0000")).size(), deals=ops.filter(o, o.campaign_sid == c.?sid.orValue("0000")).size(), owner=c.owner_sid})
 
+command read_again "Read it again" keys="mod+r"
+    reload camps
+    reload leads
+    reload opps
+
 BizFrame active="campaigns" title="Campaigns"
     PageHead "Campaigns" sub=(camps.?value.hasValue() ? string(size(rows)) + " campaigns" : "")
         Button "Add campaign" tone=primary icon="plus"

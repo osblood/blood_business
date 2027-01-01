@@ -33,6 +33,11 @@ action remove() = call blood_business.finance.budget_delete(sid=del)
         reload budgets
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload budgets
+    reload pnl
+    reload ccs
+
 BizFrame active="budgets" title="Budgets"
     PageHead "Budgets" sub="Spending plans per cost center, against the cost figures of the P&L."
         Button "New budget" tone=primary icon="plus"

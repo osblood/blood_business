@@ -1,0 +1,6 @@
+# Asks before what was typed in a window over the page is lost: with Cancel, with Escape and on every other way out.
+# It stands inside that window, so it goes when the window goes.
+# `done`: it is saved, and the page goes on to what was made.
+component Unsaved(on: bool, what: string)
+    bind done: bool = false
+    guard on && !done (what)

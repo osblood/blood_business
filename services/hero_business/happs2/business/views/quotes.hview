@@ -21,6 +21,10 @@ fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (
 let cos = companies.?value.orValue([])
 let rows = quotes.?value.orValue([]).map(q, {sid=q.?sid.orValue("0000"), number=string(q.number), name=q.name, status=string(q.status), company=cos.filter(c, c.?sid.orValue("0000") == q.company_sid).map(c, string(c.name)).join(""), issued=day(q.issue_date), valid=(has(q.valid_until) ? day(q.valid_until) : ""), total=double(q.total[1]) / 1000000.0, cur=q.total[0].upperAscii()})
 
+command read_again "Read it again" keys="mod+r"
+    reload quotes
+    reload companies
+
 BizFrame active="quotes" title="Quotes"
     PageHead "Quotes" sub=(quotes.?value.hasValue() ? string(size(rows)) + " quotes" : "")
         Button "New quote" tone=primary icon="plus"

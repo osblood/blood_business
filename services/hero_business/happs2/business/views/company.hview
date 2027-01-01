@@ -15,6 +15,7 @@ state sid: string = "" route
 
 query company = blood_business.crm.company_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query people = blood_business.crm.person_list_full()
     refresh every 30s
 query links = blood_business.crm.affiliation_list_full()
@@ -43,6 +44,13 @@ action remove() = call blood_business.crm.company_delete(sid=sid)
 
 # What went wrong with the lists beside it, when the company itself is there.
 let lists_err = [people.?error.orValue({message="", code=0}), links.?error.orValue({message="", code=0}), opps.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload company
+    reload people
+    reload links
+    reload opps
+    reload ints
 
 BizFrame active="company" title=name
     PageHead name sub=company.?fresh.?about.orValue("")

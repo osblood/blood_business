@@ -34,6 +34,7 @@ state note_del: string = ""
 
 query product = blood_business.finance.product_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query pnl = blood_business.finance.pnl_entry_list_full()
     refresh every 30s
 query projections = blood_business.finance.revenue_projection_list_full()
@@ -65,6 +66,8 @@ action remove() = call blood_business.finance.product_delete(sid=sid)
         go products()
     on err: toast danger err.message
 
+guard note_text.trim() != "" "The note is not saved"
+
 action add_note() = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[sid], transaction_sids=[]})
     on ok
         set note_text = ""
@@ -79,6 +82,12 @@ action del_note() = call blood_business.notes.note_delete(sid=note_del)
 
 # What went wrong with the lists beside it, when the product itself is there.
 let lists_err = [pnl.?error.orValue({message="", code=0}), projections.?error.orValue({message="", code=0}), notes_q.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload product
+    reload pnl
+    reload projections
+    reload notes_q
 
 BizFrame active="product" title=name
     PageHead name sub=p.description

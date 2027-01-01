@@ -4,7 +4,7 @@ and must be what it was. The same from the pages with a form of their own. Then 
 and another won, a link goes, a file is kept, and a calendar is changed by hand, written to a file and read back.
 On the real service of this Hero, in windows that are not on the screen.
 
-    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | guard | pay | won | unlink | upload | days]...
+    happ_test.py [--hnav PROGRAM] [--pictures FOLDER] [KIND | new | customer | money | lines | statement | inside | link | guard | pay | won | unlink | upload | days]...
 
 What it makes has a name that starts with test_ and is taken away again, also when something fails. `employee` and `pay`
 only run when they are named: a new employee leaves a line in the history of pay, which no method takes away.
@@ -134,6 +134,11 @@ def press(ui, what, seconds=8):
         if m: ui("ui_click", on=m[1]); return
         assert time.time() < end, f"no button `{what}`"
         time.sleep(0.1)
+
+
+def press_off(ui, what):
+    """A button that is there, and can not be pressed."""
+    assert re.search(rf'^\w+  button "{what}"[^\n]*disabled', ui("ui_elements", find=what), re.M), f"`{what}` can be pressed: " + ui("ui_elements", find=what)[:200]
 
 
 def differ(was, now): return {n: (was.get(n), now.get(n)) for n in {*was, *now} if was.get(n) != now.get(n)}
@@ -376,6 +381,187 @@ def days(ui, a, m):
         for e in mine(): ask("calendar", "event_delete", sid=e["sid"])
 
 
+def customer(ui, a, m):
+    """What is made in a window opens its page, and nothing asks whether it may be lost."""
+    ours = lambda: [c["sid"] for c in ask("crm", "company_list_full") if c["name"] == "test_customer"]
+    try:
+        with Page(ui, a, "customers"):
+            press(ui, "Add customer")
+            time.sleep(0.5)
+            write(ui, "Name", "test_customer")
+            ui("ui_click", on=re.findall(r'^(\w+)  button "Add customer"', ui("ui_elements", find="Add customer"), re.M)[-1])
+            until(ui, "All about it")
+        assert len(ours()) == 1, ours()
+    finally:
+        for c in ours(): ask("crm", "company_delete", sid=c)
+
+
+def money(ui, a, m):
+    """An amount is what was typed, and one that can not be read is not saved. A save changes only what was changed here."""
+    k, sid = m.kinds["product"], m.sid("product")
+    was = stored(k, sid)
+    with Page(ui, a, f"record?kind=product&sid={sid}"):
+        until(ui, "Cancel")
+        for text, says in (("12,50", "Price"), ("1.2.3", "Price"), ("", "Price")):
+            write(ui, "Price *", text)
+            until(ui, "Not filled in right, so it can not be saved yet: " + says)
+            ui("ui_key", keys=["cmd+s"])
+            time.sleep(0.3)
+            assert stored(k, sid) == was, f"`{text}` was saved"
+        write(ui, "Price *", "1,250.50")
+        write(ui, "Name", "test_money")
+        # Somebody else changes another field in the meantime.
+        ask("finance", "product_set", data={**ask("finance", "product_get", sid=sid), "category": "test_elsewhere"})
+        ui("ui_key", keys=["cmd+s"])
+        until(ui, "Product saved")
+    now = stored(k, sid)
+    assert differ(was, now) == {"price": (was["price"], [was["price"][0], 1250500000]), "name": (was["name"], "test_money"), "category": (was["category"], "test_elsewhere")}, differ(was, now)
+
+
+def lines(ui, a, m):
+    """A line of a quote: the price as it was typed, and none goes without a question."""
+    k, sid = m.kinds["quote"], m.make("quote")
+    was = stored(k, sid)
+    with Page(ui, a, f"quote?sid={sid}"):
+        ui("ui_resize", width=1300, height=1400)
+        press(ui, "Add line")
+        write(ui, "Description", "test_line")
+        write(ui, "Unit price", "12x")
+        press_off(ui, "Add to quote")
+        write(ui, "Unit price", "1,250")
+        write(ui, "Tax %", "0")
+        press(ui, "Add to quote")
+        end = time.time() + 8
+        while len(stored(k, sid)["lines"]) == len(was["lines"]): assert time.time() < end, "no line"; time.sleep(0.1)
+        now = stored(k, sid)
+        assert now["lines"][:-1] == was["lines"] and now["lines"][-1]["unit_price"][1] == 1250000000 and now["lines"][-1]["amount"][1] == 1250000000, now["lines"]
+        press(ui, "Take out test_line")
+        time.sleep(0.5)
+        assert stored(k, sid) == now, "a line went without a question"
+        ui("ui_key", keys=["Escape"])
+        time.sleep(0.5)
+        assert stored(k, sid) == now, "a line went after Escape"
+
+
+def statement(ui, a, m):
+    """The lines of a bank statement: two quick choices both stay, of two equal lines the pressed one changes, and a file shows what it holds before it is added."""
+    k, sid = m.kinds["bank_statement"], m.make("bank_statement")
+    row = ask("accounting", "bank_statement_get", sid=sid)
+    first = next(s for w, s in m.made if w == "account")
+    other = ask("accounting", "account_save", data={**{n: v for n, v in ask("accounting", "account_get", sid=first).items() if n not in ("sid", "created_at", "updated_at")}, "code": "test_2", "name": "test_other", "role": "other"})
+    m.made.insert(len(m.made) - 1, ("account", other if isinstance(other, str) else other["sid"]))
+    line = lambda who, units, **more: {"date": 1781532000, "amount": {"amount": ["eur", units * 1000000], "negative": True}, "counterparty": who, "communication": "test", **more}
+    same = [line("test_same", 5), line("test_same", 5), line("test_else", 7)]
+    ask("accounting", "bank_statement_set", data={**row, "status": "open", "lines": same})
+    now = lambda: stored(k, sid)["lines"]
+
+    def becomes(what, why):
+        end = time.time() + 8
+        while not what(now()): assert time.time() < end, f"{why}: {now()}"; time.sleep(0.2)
+
+    def account(name):
+        """Of the last line that has none."""
+        boxes = re.findall(r'^(\w+)  button "Not decided"[^\n]*?  at \d+,(\d+)', ui("ui_elements", find="Not decided"), re.M)
+        ui("ui_click", on=max(boxes, key=lambda b: int(b[1]))[0])
+        ui("ui_click", on=tap(ui, "text", name)[0])
+        time.sleep(0.2)
+
+    with Page(ui, a, f"bank_statement?sid={sid}"):
+        ui("ui_resize", width=1500, height=1200)
+        until(ui, "test_else")
+        account("test_2")
+        account("test_2")
+        becomes(lambda l: [bool(x.get("account_sid")) for x in l] == [False, True, True], "not the two that were chosen")
+        for b in re.findall(r'^(\w+)  button "Remove"  at \d+,(\d+)', ui("ui_elements", find="Remove"), re.M)[:1]: ui("ui_click", on=b[0])
+        until(ui, "The line is removed from the statement.")
+        ui("ui_click", on=re.findall(r'^(\w+)  button "Remove"  at', ui("ui_elements", find="Remove"), re.M)[-1])
+        becomes(lambda l: [(x["counterparty"], bool(x.get("account_sid"))) for x in l] == [("test_same", True), ("test_else", True)], "the wrong line went")
+        # The file: one line of it is there already, and one can not be read.
+        ask("accounting", "bank_statement_set", data={**ask("accounting", "bank_statement_get", sid=sid), "lines": now() + [line("Test fee", 5, bank_reference="test_ref_3")]})
+        press(ui, "Import CSV")
+        choose_file(ui, "Choose a CSV file", f"{ROOT}/integration_test/movements.csv")
+        until(ui, "Add 2 lines")
+        # The window becomes as high as the lines need.
+        time.sleep(0.8)
+        assert len(now()) == 3, "added before it was asked for"
+        if a.pictures: open(f"{a.pictures}/import.png", "wb").write(ui.picture("ui_screenshot"))
+        press(ui, "Add 2 lines")
+        becomes(lambda l: len(l) == 5, "the lines of the file")
+        got = [(x["counterparty"], x["communication"], x["amount"]["amount"][1], x["amount"]["negative"], x["bank_reference"]) for x in now()[3:]]
+        assert got == [("Test, Sons & Co", "Rent; december", 1250500000, True, "test_ref_1"), ('Test "Quoted"', "Coffee", 12500000, False, "test_ref_2")], got
+
+
+def inside(ui, a, m):
+    """A record that is not there yet is made over the form and chosen in it, and what was typed in the form stays. Escape asks."""
+    k, sid = m.kinds["activity"], m.make("activity")
+    ask("crm", "activity_set", data={**ask("crm", "activity_get", sid=sid), "company_sid": ""})
+    was = stored(k, sid)
+    ours = lambda: [c["sid"] for c in ask("crm", "company_list_full") if c["name"] == "test_inside"]
+    try:
+        with Page(ui, a, f"record?kind=activity&sid={sid}"):
+            ui("ui_resize", width=1300, height=1100)
+            until(ui, "Cancel")
+            write(ui, "Subject *", "test_typed")
+            press(ui, "New company")
+            until(ui, "Make it")
+            time.sleep(0.5)
+            write(ui, "Name *", "test_inside")
+            ui("ui_key", keys=["Escape"])
+            until(ui, "Company is not saved")
+            press(ui, "Cancel")
+            time.sleep(0.5)
+            press(ui, "customer")
+            press(ui, "Make it")
+            until(ui, "Company made")
+            time.sleep(0.5)
+            press(ui, "Save")
+            until(ui, "Activity saved")
+        assert differ(was, stored(k, sid)) == {"subject": (was["subject"], "test_typed"), "company_sid": ("", ours()[0])}, differ(was, stored(k, sid))
+    finally:
+        for c in ours(): ask("crm", "company_delete", sid=c)
+
+
+def link(ui, a, m):
+    """Cmd+K finds any record. Cmd+L links one with any other, or makes a new one between the two."""
+    k, deal, product = m.kinds["activity"], m.sid("deal"), m.sid("product")
+    sid = m.make("activity")
+    ask("crm", "activity_set", data={**ask("crm", "activity_get", sid=sid), "company_sid": "", "subject": "test_link"})
+    was = stored(k, sid)
+    to = ask("crm", "company_set", data={"name": "test_link_company", "types": ["customer"]})
+    m.made.append(("company", to if isinstance(to, str) else to["sid"]))
+
+    def find(key, text, kind):
+        ui("ui_key", keys=[key])
+        time.sleep(0.5)
+        ui("ui_type", text=f"{text} {kind}")
+        tap(ui, "text", kind)
+        time.sleep(0.5)
+        ui("ui_key", keys=["Enter"])
+
+    with Page(ui, a, "main"):
+        until(ui, "Today")
+        find("cmd+k", was["subject"], "Activity")
+        until(ui, "All activities")
+        until(ui, "Save")
+        find("cmd+l", "test_link_company", "Company")
+        press(ui, f"Company of {was['subject']}")
+        until(ui, "Linked")
+    assert differ(was, stored(k, sid)) == {"company_sid": ("", m.made[-1][1])}, differ(was, stored(k, sid))
+    with Page(ui, a, f"record?kind=deal&sid={deal}"):
+        ui("ui_resize", width=1300, height=1100)
+        until(ui, "Save")
+        find("cmd+l", ask("finance", "product_get", sid=product)["name"], "Product")
+        ui("ui_click", on=tap(ui, "button", "New note between the two")[0])
+        until(ui, "New note")
+        write(ui, "Title", "test_between")
+        write(ui, "Body *", "test")
+        press(ui, "Make it")
+        until(ui, "Note made")
+    notes = [n for n in ask("notes", "note_list_full") if n["title"] == "test_between"]
+    for n in notes: m.made.append(("note", n["sid"]))
+    assert [(n["deal_sids"], n["product_sids"]) for n in notes] == [([deal], [product])], notes
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--hnav", default=os.path.expanduser("~/hero/bin/hnav"))
@@ -395,7 +581,7 @@ if __name__ == "__main__":
                     if w == "deal": lost(ui, a, k, sid)
                     print("ok  ", w)
                 except Exception as e: bad += 1; print("BAD ", w, str(e)[:600])
-            for f in (new, guard, pay, won, unlink, upload, days):
+            for f in (new, customer, money, lines, statement, inside, link, guard, pay, won, unlink, upload, days):
                 if a.kinds and f.__name__ not in a.kinds or f.__name__ in LEAVES and f.__name__ not in a.kinds: continue
                 try: f(ui, a, m); print("ok  ", f.__name__)
                 except Exception as e: bad += 1; print("BAD ", f.__name__, type(e).__name__, str(e)[:600])

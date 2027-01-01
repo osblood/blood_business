@@ -32,6 +32,10 @@ action remove(s: string, n: string) = call blood_business.capital.transaction_de
         reload txs
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload txs
+    reload contracts
+
 BizFrame active="transactions" title="Transactions"
     PageHead "Transactions" sub=(txs.?value.hasValue() ? string(size(rows)) + " recorded · " + string(unconfirmed) + " not reconciled" + (net_text == "" ? "" : " · net " + net_text) : "")
         Button "Record transaction" tone=primary icon="plus"

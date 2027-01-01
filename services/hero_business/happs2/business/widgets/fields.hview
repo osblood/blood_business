@@ -3,47 +3,65 @@
 
 import "widgets/kinds"
 import "widgets/values"
+import "widgets/amounts"
+import "widgets/record"
 
-component NumberField(whole: bool = false, need: bool = false)
+component NumberField(whole: bool = false, need: bool = false, label: string = "")
     bind value: any = null
+    event change(value: any)
     state typed: string = ""
+    # What was made of it. Another value than that came from elsewhere, and is shown.
+    state made: any = null
     state edited: bool = false
-    let fine = !edited || (typed.trim() == "" ? !need : typed.trim().matches(whole ? "^-?[0-9]+$" : "^-?[0-9]+([.][0-9]+)?$"))
+    let live = edited && value == made
+    let shown = live ? typed : is_unread(value) ? value.not_read : value == null ? "" : string(value)
+    let wrong = wrong_number(shown, whole)
     Column gap=1 width="fill"
-        TextInput value=(edited ? typed : value == null ? "" : string(value)) width="fill"
+        TextInput value=shown width="fill" label=(label != "" ? label : "Number") invalid=(wrong != "")
             on input
                 set typed = value
+                set made = typed.trim() == "" ? (need ? {not_read=""} : null) : wrong_number(typed, whole) != "" ? {not_read=typed} : whole ? int(plain(typed)) : to_number(typed)
                 set edited = true
-                if typed.trim() == "" && !need: set value = null
-                if typed.trim().matches(whole ? "^-?[0-9]+$" : "^-?[0-9]+([.][0-9]+)?$"): set value = whole ? int(typed.trim()) : double(typed.trim())
-        if !fine
-            Text (whole ? "A whole number, please" : "A number, please, such as 12.5") size=12.5 tone=danger
+                set value = made
+                emit change(value=made)
+        if wrong != "" || (live && need && typed.trim() == "")
+            Text (wrong != "" ? wrong : "This is needed") size=12.5 tone=danger
 
 # An amount and its currency. `signed`: it may be below zero.
-component MoneyField(signed: bool = false, need: bool = false)
+component MoneyField(signed: bool = false, need: bool = false, label: string = "")
     bind value: any = null
     state typed: string = ""
-    state edited: bool = false
     state code: string = "eur"
+    state made: any = null
+    state edited: bool = false
     let pair = signed ? value.?amount : value
-    let cur = pair == null ? code : pair[0]
-    let now = pair == null ? 0 : signed && value.?negative ? -pair[1] : pair[1]
-    fn made(c: string, m: int, signed: bool) -> any = signed ? {amount=[c, math.abs(m)], negative=(m < 0)} : [c, math.abs(m)]
-    let fine = !edited || (typed.trim() == "" ? !need : is_amount(typed) && (signed || !typed.trim().startsWith("-")))
+    let live = edited && value == made
+    let shown = live ? typed : is_unread(value) ? value.not_read : pair == null ? "" : to_units(signed && value.?negative ? -pair[1] : pair[1])
+    let cur = live ? code : is_unread(value) ? value.code : pair == null ? code : pair[0]
+    fn wrong_in(t: string, signed: bool) -> string = signed ? wrong_amount(t) : wrong_plus(t)
+    fn cur_ok(c: string) -> bool = c.trim().lowerAscii().matches("^[a-z0-9]{1,5}$")
+    fn made_of(t: string, c: string, signed: bool, need: bool) -> any = t.trim() == "" && !need ? null : t.trim() == "" || wrong_in(t, signed) != "" || !cur_ok(c) ? {not_read=t, code=c} : signed ? {amount=[c.trim().lowerAscii(), math.abs(to_micro(t))], negative=(to_micro(t) < 0)} : [c.trim().lowerAscii(), to_micro(t)]
+    let wrong = wrong_in(shown, signed)
     Column gap=1 width="fill"
         Row gap=1.5 width="fill" align=center
-            TextInput value=(edited ? typed : pair == null ? "" : to_units(now)) fill=true
+            TextInput value=shown fill=true label=(label != "" ? label : "Amount") invalid=(wrong != "")
                 on input
+                    set code = cur
                     set typed = value
+                    set made = made_of(typed, code, signed, need)
                     set edited = true
-                    if typed.trim() == "" && !need: set value = null
-                    if is_amount(typed): set value = made(cur, to_micro(typed), signed)
-            TextInput value=cur.upperAscii() width="76px" label="Currency"
+                    set value = made
+            TextInput value=cur.upperAscii() width="76px" label=(label != "" ? "Currency of " + label.lowerAscii() : "Currency") invalid=(!cur_ok(cur))
                 on input
-                    set code = value.trim().lowerAscii()
-                    if pair != null && code.matches("^[a-z0-9]{1,5}$"): set value = made(code, now, signed)
-        if !fine
-            Text "An amount, please, such as 1250.50" size=12.5 tone=danger
+                    set typed = shown
+                    set code = value.lowerAscii()
+                    set made = made_of(typed, code, signed, need)
+                    set edited = true
+                    set value = made
+        if wrong != "" || (live && need && typed.trim() == "")
+            Text (wrong != "" ? wrong : "This is needed") size=12.5 tone=danger
+        elif !cur_ok(cur)
+            Text "The currency is 1 to 5 letters, such as EUR" size=12.5 tone=danger
 
 # A day, with the hour where it matters (UTC). Another day keeps the hour.
 component MomentField(clock: bool = false, need: bool = false)
@@ -56,17 +74,39 @@ component MomentField(clock: bool = false, need: bool = false)
             TimeInput value=time_text(old) step=15 width="110px"
                 on change: set value = old - old % 86400 + int(value.substring(0, 2)) * 3600 + int(value.substring(3, 5)) * 60
 
-# One record of a kind, or several.
+# One record of a kind, or several. One that is not there yet is made over the form, and chosen.
 component RecordField(k: string, ks: any, many: bool = false)
     bind value: any = null
+    state making: bool = false
+    let kind = ks.filter(x, x.w == k).first().orValue({})
     let need = named_by(k, ks)
     query rows = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    query spec = rpc(service="blood_business", domain=kind.?d.orValue(""), method="rpc.discover")
+        when making
     let got = rows.?value.orValue([])
     let known = lists.range(size(need)).map(i, {w=need[i], rows=got[?i].orValue([])})
     let cur = many ? (value == null ? [] : value) : is_open(value) ? [] : [value]
-    SearchSelect options=got[?0].orValue([]).map(r, {key=r.sid, label=name_of(k, r, ks, known)}) value=cur multi=many loading=rows.loading error=rows.?error.?message.orValue("") placeholder=("Find " + ks.filter(x, x.w == k).map(x, x.one.lowerAscii()).first().orValue("one") + "…")
-        on change: set value = many ? value : value.first().orValue("")
-        on retry: reload rows
+    Row gap=1.5 width="fill" align=center
+        Column grow=1
+            SearchSelect options=got[?0].orValue([]).map(r, {key=r.sid, label=name_of(k, r, ks, known)}) value=cur multi=many loading=rows.loading error=rows.?error.?message.orValue("") placeholder=("Find " + kind.?one.orValue("one").lowerAscii() + "…")
+                on change: set value = many ? value : value.first().orValue("")
+                on retry: reload rows
+        if kind.?full == true
+            Button ("New " + kind.one.lowerAscii()) icon="plus" icon_only=true size=sm
+                on click: set making = true
+    Modal ("New " + kind.?one.orValue("").lowerAscii()) open=making width=720
+        on close: set making = false
+        LoadError of=spec retry=true
+            on retry: reload spec
+        if !spec.?value.?components.hasValue() && !spec.?error.hasValue()
+            Skeleton rows=5
+        for s in (making && spec.?value.?components.hasValue() ? [spec.value] : []) key k
+            RecordForm kind start={} spec=s ks=ks
+                on saved
+                    set value = many ? cur + [sid] : sid
+                    set making = false
+                    reload rows
+                on cancel: set making = false
 
 component MomentsField
     bind value: any = null
@@ -84,13 +124,13 @@ component MomentsField
 # What the contract leaves open, as JSON.
 component JsonField
     bind value: any = null
-    state typed: string = json.encode(value)
+    state typed: string = is_unread(value) ? value.not_read : json.encode(value)
+    fn is_json(t: string) -> bool = t.trim() == "" || t.trim() == "null" || json.decode(t) != null
     Column gap=1 width="fill"
         TextArea value<=>typed rows=4
-            on change
-                if json.decode(typed) != null: set value = json.decode(typed)
-        if typed.trim() != "" && typed.trim() != "null" && json.decode(typed) == null
-            Text "This is not JSON yet, so it is not kept" size=12.5 tone=danger
+            on change: set value = is_json(typed) ? json.decode(typed) : {not_read=typed}
+        if !is_json(typed)
+            Text "This is not JSON yet, so it can not be saved" size=12.5 tone=danger
 
 # The rows of a record, such as the lines of an invoice.
 component RowsField(name: string, type: string, q: any, all: any, ks: any, tried: bool = false)
@@ -138,9 +178,9 @@ component OneField(n: string, p: any, type: string, need: bool, all: any, ks: an
         elif h == "moments"
             MomentsField value<=>value
         elif h == "money" || h == "signed"
-            MoneyField signed=(h == "signed") need=need value<=>value
+            MoneyField signed=(h == "signed") need=need label=words_of(n) value<=>value
         elif h == "whole" || h == "decimal"
-            NumberField whole=(h == "whole") need=need value<=>value
+            NumberField whole=(h == "whole") need=need label=words_of(n) value<=>value
         elif h == "record" || h == "records"
             RecordField to ks=ks many=(h == "records") value<=>value
         elif h == "words"
@@ -165,7 +205,7 @@ component OneField(n: string, p: any, type: string, need: bool, all: any, ks: an
                 FilePicker "Take it from a file"
                     on files: set value = n == "content_base64" ? files[0].data : base64.text(files[0].data)
         elif h == "text"
-            TextInput value=(value == null ? "" : value) width="fill"
+            TextInput value=(value == null ? "" : value) width="fill" label=words_of(n)
                 on input: set value = value == "" && !need && !p.?default.hasValue() ? null : value
         else
             JsonField value<=>value

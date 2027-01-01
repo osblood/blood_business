@@ -28,6 +28,7 @@ state sid: string = "" route
 
 query dept = blood_business.hr.department_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query employees = blood_business.hr.employee_list_full()
     refresh every 30s
 query people = blood_business.crm.person_list_full()
@@ -52,6 +53,14 @@ let facts = [["Lead", lead], ["Active people", string(size(team))], ["Payroll (F
 
 # What went wrong with the lists beside it, when the department itself is there.
 let lists_err = [employees.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), openings.?error.orValue({message="", code=0}), candidates.?error.orValue({message="", code=0}), ccs.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload dept
+    reload employees
+    reload people
+    reload openings
+    reload candidates
+    reload ccs
 
 BizFrame active="department" title=name
     PageHead name sub=(dept.?fresh.hasValue() ? "Department" : "")

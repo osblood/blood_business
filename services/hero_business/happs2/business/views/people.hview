@@ -19,6 +19,11 @@ let cos = companies.?value.orValue([])
 let affils = links.?value.orValue([])
 let rows = people.?value.orValue([]).map(p, {sid=p.?sid.orValue("0000"), name=string(p.name), role=p.roles.map(r, string(r)).join(", "), title=p.title, email=p.email, phone=p.phone, company=affils.filter(a, a.person_sid == p.?sid.orValue("0000")).map(a, cos.filter(c, c.?sid.orValue("0000") == a.company_sid).map(c, string(c.name)).join("")).first().orValue("")})
 
+command read_again "Read it again" keys="mod+r"
+    reload people
+    reload companies
+    reload links
+
 BizFrame active="people" title="People"
     PageHead "People" sub=(people.?value.hasValue() ? string(size(rows)) + " in the CRM" : "")
         Button "New person" tone=primary icon="plus"

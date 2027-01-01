@@ -14,6 +14,7 @@ state sid: string = "" route
 
 query inst = blood_business.capital.instrument_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
@@ -33,6 +34,11 @@ let terms = [["Type", inst.?fresh.hasValue() ? string(inst.?fresh.?kind.orValue(
 
 # What went wrong with the lists beside it, when the instrument itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload inst
+    reload companies
+    reload contracts
 
 BizFrame active="instrument" title=name
     PageHead name sub=inst.?fresh.?terms.orValue("")

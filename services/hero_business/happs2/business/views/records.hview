@@ -24,10 +24,12 @@ let to = cols.map(c, kind_for(props[c], c, k.t, ks))
 
 query hits = rpc(service="blood_business", domain="hub", method="item_search", params=json.encode({req={query=seek.trim(), limit=60}}))
     when size(seek.trim()) > 1
+    refresh every 30s
 
 # The records that are named in the list, and then the list itself.
 let need = ([w] + (named_by(w, ks) + to.filter(t, t != "").map(t, named_by(t, ks)).flatten())).distinct()
 query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+    refresh every 30s
 let got = lists.?value.orValue([])
 let known = lists.range(size(need)).map(i, {w=need[i], rows=got[?i].orValue([])})
 let rows = got[?0].orValue([])
@@ -41,6 +43,11 @@ fn few(i: int) -> bool = cols[i] in ["status", "state", "stage", "kind", "done",
 # Words sort by what shows; amounts and moments by what they are, and are found by it too.
 component Value(text: string)
     Text text tone=mut
+
+command read_again "Read it again" keys="mod+r"
+    reload spec
+    reload hits
+    reload lists
 
 BizFrame active="records" title="All records"
     PageHead k.many sub=(ready ? string(size(rows)) + (size(rows) == 1 ? " record" : " records") : "")
@@ -98,5 +105,8 @@ BizFrame active="records" title="All records"
                         if size(cols) > 4
                             Col words_of(cols[4]) by=order(r.r, 4) filter=few(4)
                                 Value cell(r.r, 4)
+                        if size(cols) > 5
+                            Col words_of(cols[5]) by=order(r.r, 5) filter=few(5)
+                                Value cell(r.r, 5)
                         empty
                             EmptyState ("No " + k.many.lowerAscii() + " yet") icon="file"

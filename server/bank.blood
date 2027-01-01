@@ -19,6 +19,21 @@ priv fn check_bank(x: BankAccount, currency: str, what: str) fails { rpcbin.Faul
     if biz.is_empty(x.account_sid) || biz.is_empty(x.journal_sid) { fail biz.bad("bank account ${x.name} needs account_sid and journal_sid") }
 }
 
+/// What the bank says of a line, and not what we made of it.
+pub fn same_movement(a: BankLine, b: BankLine) -> bool {
+    a.date == b.date && value(a.amount) == value(b.amount) && (a.bank_reference ?? "") == (b.bank_reference ?? "") && (a.counterparty ?? "") == (b.counterparty ?? "") && (a.communication ?? "") == (b.communication ?? "")
+}
+
+/// The statement that has this movement booked already. The bank gives a reference once, so a line with the same
+/// one, of the same day and amount, is the same movement, whatever statement it stands on.
+priv fn booked_on(l: BankLine, s: BankStatement, others: Vec<BankStatement>) -> Option<str> {
+    if filled(l.bank_reference) is .None { return .None }
+    for x in s.lines { if booked_same(x, l) { return .Some(s.number.clone()) } }
+    for o in others { if o.bank_account_sid == s.bank_account_sid && o.sid != s.sid { for x in o.lines { if booked_same(x, l) { return .Some(o.number.clone()) } } } }
+    .None
+}
+priv fn booked_same(x: BankLine, l: BankLine) -> bool { x.entry_sid is .Some(_) && x.bank_reference == l.bank_reference && x.date == l.date && value(x.amount) == value(l.amount) }
+
 /// Books every line that names an account and is not booked yet. One line that is refused does not stop
 /// the others: they stay booked, and the answer says what was refused.
 pub fn post_statement(sid: str) -> BankStatement needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
@@ -28,11 +43,13 @@ pub fn post_statement(sid: str) -> BankStatement needs { sql.Db, store.Place, st
     check_bank(bank, currency, "statements")?
     let refused: Vec<str> = []
     let (moved, open): (i64, u64) = (0, 0)
+    let others = store.all<BankStatement>()?
     for i in 0..s.lines.len() {
         let l = s.lines[i].clone()
         let v = value(l.amount)
         moved += v
         if l.entry_sid is .None && v != 0 && filled(l.account_sid) is .Some(account) {
+            if booked_on(l, s, others) is .Some(number) { refused.push("line $i: reference ${l.bank_reference ?? ""} is booked already, on statement $number"); open += 1; continue }
             let other = line(currency, account, 0 - v)
             other.partner_sid = l.partner_sid.clone()
             let e = JournalEntry {

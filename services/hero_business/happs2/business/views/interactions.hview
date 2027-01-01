@@ -26,6 +26,11 @@ let cos = companies.?value.orValue([])
 let pps = people.?value.orValue([])
 let rows = ints.?value.orValue([]).map(i, {sid=i.?sid.orValue("0000"), subject=string(i.subject), type=string(i.channel), dir=string(i.direction), date=day(i.at), company=cos.filter(c, c.?sid.orValue("0000") == i.company_sid).map(c, string(c.name)).join(""), person=pps.filter(p, p.?sid.orValue("0000") in i.person_sids).map(p, string(p.name)).join(", "), follow=(has(i.follow_up_at) ? day_s(day(i.follow_up_at)) + (i.follow_up_done ? " (done)" : "") : "")})
 
+command read_again "Read it again" keys="mod+r"
+    reload ints
+    reload companies
+    reload people
+
 BizFrame active="interactions" title="Interactions"
     PageHead "Interactions" sub=(ints.?value.hasValue() ? string(size(rows)) + " logged" : "")
         Button "Log interaction" tone=primary icon="plus"

@@ -31,6 +31,10 @@ action remove(s: string, n: string) = call blood_business.capital.contract_delet
         reload contracts
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload contracts
+    reload companies
+
 BizFrame active="contracts" title="Contracts"
     PageHead "Contracts" sub=(contracts.?value.hasValue() ? string(size(rows)) + " agreements" + (totals == "" ? "" : " · " + totals) : "")
         Button "New contract" tone=primary icon="plus"

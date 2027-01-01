@@ -54,6 +54,10 @@ action remove(sid: string) = call blood_business.accounting.account_remove(sid=s
         toast success "Account deleted"
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload accounts
+
 BizFrame active="chart" title="Chart of accounts"
     PageHead "Chart of accounts" sub="Every account of the book by kind. Add one, rename it, or close it to new postings; an account in use is never deleted."
         if size(blist) > 1

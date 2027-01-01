@@ -3,6 +3,7 @@
 view change_requests "Change requests"
 
 import "widgets/frame"
+import "widgets/unsaved"
 
 use blood_business.business
 use blood_business.crm
@@ -24,10 +25,15 @@ let pending = size(all_rows.filter(r, r.status == "pending"))
 
 action decide() = call blood_business.business.change_request_decide(req={sid=d_sid, approve=d_approve, note=d_note})
     on ok
-        set deciding = false
         toast success (d_approve ? "Approved: now change the record yourself" : "Refused")
+        set d_note = ""
+        set deciding = false
         reload reqs
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload reqs
+    reload people
 
 BizFrame active="change_requests" title="Change requests"
     PageHead "Change requests" sub=(reqs.?value.hasValue() ? string(pending) + " pending of " + string(size(rows)) : "")
@@ -91,6 +97,7 @@ BizFrame active="change_requests" title="Change requests"
                 EmptyState "Nobody has asked for a change yet" icon="grid"
     Modal (d_approve ? "Approve: record the decision" : "Refuse the change") open=deciding width=480
         on close: set deciding = false
+        Unsaved on=(d_note != "") what="The decision is not recorded"
         Column gap=3
             if d_approve
                 Alert "Approving records your decision and tells the person who asked. It changes nothing in the record: open the record and make the change yourself." tone=info

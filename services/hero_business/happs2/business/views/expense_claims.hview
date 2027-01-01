@@ -2,6 +2,8 @@
 view expense_claims "Expense claims"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/fields"
 
 use blood_business.hr
@@ -36,7 +38,6 @@ state f_cat: string = ""
 state f_desc: string = ""
 state tried: bool = false
 state form_error: string = ""
-guard editing && (f_desc != "" || f_file != null || f_amount != ["eur", 0]) "The claim is not submitted"
 
 state deciding: bool = false
 state d_sid: string = ""
@@ -58,14 +59,18 @@ let cur_names = lists.range(size(curs)).filter(i, !(curs.slice(i, i + 1).first()
 let waiting_line = cur_names.map(c, money_u(c, double(math.sum(waiting.filter(r, r.cur == c).map(r, r.amount))))).join(" · ")
 # The service files a claim for the person whose key is the caller's.
 let unlinked = form_error.contains("which person you are")
-let form_err = f_date == "" ? "Pick the date of the expense" : f_amount == null || f_amount[1] <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
+let form_err = f_date == "" ? "Pick the date of the expense" : is_unread(f_amount) ? "The amount can not be read" : f_amount == null || f_amount[1] <= 0 ? "The amount must be above 0" : f_desc.trim() == "" ? "Say what it was for" : ""
 
 action submit = rpc(service="blood_business", domain="hr", method="expense_claim_submit", params=json.encode({req={date=at(f_date), amount=f_amount, category=f_cat.trim(), description=f_desc.trim(), receipt_sid=""}}))
     on ok
-        set editing = false
         toast success "Claim submitted"
+        set editing = false
         reload claims
         if f_file != null: keep_receipt(c=json.decode(result).sid)
+        set f_desc = ""
+        set f_cat = ""
+        set f_file = null
+        set f_amount = ["eur", 0]
     on err
         set form_error = err.message.contains("not linked to a person") ? "The company records do not say yet which person you are, so no claim can be filed for you." : err.message
 
@@ -79,10 +84,15 @@ action name_receipt(c: string, a: string) = rpc(service="blood_business", domain
 
 action decide_raw = rpc(service="blood_business", domain="hr", method="expense_claim_decide", params="{\"req\":{\"sid\":" + json.encode(d_sid) + ",\"approve\":" + (d_approve ? "true" : "false") + ",\"note\":" + json.encode(d_note) + "}}")
     on ok
-        set deciding = false
         toast success (d_approve ? "Claim approved" : "Claim refused")
+        set d_note = ""
+        set deciding = false
         reload claims
     on err: set d_error = err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload claims
+    reload people
 
 BizFrame active="expense_claims" title="Expense claims"
     PageHead "Expense claims" sub=(claims.?value.hasValue() ? string(size(waiting)) + " waiting for a decision" + (waiting_line != "" ? " · " + waiting_line : "") : "")
@@ -144,6 +154,7 @@ BizFrame active="expense_claims" title="Expense claims"
                 EmptyState "Nobody has claimed an expense yet." icon="file"
     Modal "Claim an expense" open=editing width=520
         on close: set editing = false
+        Unsaved on=(f_desc != "" || f_cat != "" || f_file != null || f_amount != ["eur", 0]) what="The claim is not submitted"
         Form gap=3
             Field "Date"
                 DateInput value<=>f_date
@@ -166,13 +177,14 @@ BizFrame active="expense_claims" title="Expense claims"
                 Spacer
             Button "Cancel"
                 on click: set editing = false
-            Button "Submit" tone=primary disabled=submit.running
+            Button "Submit" tone=primary disabled=is_unread(f_amount) busy=submit.running
                 on click
                     set tried = true
                     set form_error = ""
                     if form_err == "": submit()
     Modal (d_approve ? "Approve the claim" : "Refuse the claim") open=deciding width=480
         on close: set deciding = false
+        Unsaved on=(d_note != "") what="The decision is not recorded"
         Form gap=3
             Text ((d_approve ? "Approving the claim of " : "Refusing the claim of ") + (d_who == "" ? "this person" : d_who) + ".")
             Field "Note to the person"

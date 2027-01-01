@@ -1,0 +1,34 @@
+# One field in which a few letters find any record of the business, and what else can be chosen: pages and actions.
+
+import "widgets/kinds"
+import "widgets/values"
+
+# A record is found when every word that is typed stands in its name, its kind or the place it is shown with.
+fn finds(text: string, typed: string) -> bool = typed.trim().lowerAscii().split(" ").all(p, text.lowerAscii().contains(p))
+
+# The field of hnav leaves out what does not have the typed text in its name or in the line below it, so a hit on more than one of them says it there.
+fn told(label: string, sub: string, typed: string) -> string = label.lowerAscii().contains(typed.trim().lowerAscii()) || sub.lowerAscii().contains(typed.trim().lowerAscii()) ? sub : sub + " · found with " + typed
+
+# `kinds`: the kinds to look in. `first`: what can be chosen besides records, `{id, label, hint, icon}`. `but`: "kind|sid" that is left out.
+# A record is chosen as "r|kind|sid".
+component RecordFinder(kinds: [string], first: any = [], but: string = "", hint: string = "Find anything…")
+    bind open: bool = false
+    event run(id: string)
+    let ks = kind_list()
+    state typed: string = ""
+    let need = (kinds + kinds.map(t, named_by(t, ks)).flatten()).distinct()
+    query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+        when open
+    let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
+    let rows = ks.filter(k, k.w in kinds).map(k, known.filter(y, y.w == k.w).map(y, y.rows).first().orValue([]).map(r, {id="r|" + k.w + "|" + r.sid, label=name_of(k.w, r, ks, known), sub=k.one, icon="link", also=string(r.?email.orValue("")) + " " + string(r.?number.orValue(""))})).flatten().filter(x, x.id != "r|" + but)
+    let hits = typed.trim() == "" ? [] : rows.filter(x, finds(x.label + " " + x.sub + " " + x.also, typed)).map(x, x.merge({sub=told(x.label, x.sub, typed)}))
+    let acts = first.filter(x, finds(x.label + " " + x.?sub.orValue(""), typed)).map(x, x.merge({sub=told(x.label, x.?sub.orValue(""), typed)}))
+    CommandPalette open<=>open query<=>typed placeholder=hint max=60 groups=((size(acts) > 0 ? [{id="a", label="", items=acts}] : []) + (typed.trim() == "" && size(acts) > 0 ? [] : [{id="r", label="Records", items=(typed.trim() == "" ? rows.slice(0, math.least(60, size(rows))) : hits.slice(0, math.least(60, size(hits)))), total=(typed.trim() == "" ? size(rows) : size(hits)), loading=lists.loading, error=lists.?error.?message.orValue("")}]))
+        on run
+            set open = false
+            set typed = ""
+            emit run(id=id.substring(2))
+        on retry: reload lists
+        on close
+            set open = false
+            set typed = ""

@@ -2,6 +2,9 @@
 view bank_statement "Bank statement"
 
 import "widgets/frame"
+import "widgets/amounts"
+import "widgets/unsaved"
+import "widgets/csv"
 
 use blood_business.accounting
 
@@ -25,9 +28,6 @@ fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
 fn signed(a: SignedAmount) -> int = (a.negative ? -a.amount[1] : a.amount[1])
-fn amt_ok(t: string) -> bool = t.matches("^-?[0-9]+([.][0-9]{1,6})?$")
-fn amt_neg(t: string) -> bool = t.startsWith("-") && t.replace("-", "").replace("0", "").replace(".", "") != ""
-fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t.replace("-", "")) * 1000000.0 + 0.5) : 0
 state sid: string = "" route
 state adding: bool = False
 state f_date: string = ""
@@ -37,11 +37,15 @@ state f_amount: string = ""
 state f_ref: string = ""
 state csv_text: string = ""
 state importing: bool = False
-state extra: [blood_business/accounting/BankLine] = []
-state draft: BankStatement = {book_sid="", bank_account_sid="", number="", date=0, start_balance={amount=["eur", 0], negative=False}, end_balance={amount=["eur", 0], negative=False}, lines=[], source="manual", status="open"}
+# The lines of the file that are to be left out, or taken all the same, against what is proposed.
+state turned: [int] = []
+# What is to be done with the lines, in the order in which it was asked. One write after another, each on what is stored then.
+state todo: any = []
+state doing: bool = False
 
 query st = blood_business.accounting.bank_statement_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query banks = blood_business.accounting.bank_account_list_full()
     refresh every 30s
 query accounts = blood_business.accounting.account_list_full()
@@ -54,56 +58,101 @@ let cur = banks.?value.orValue([]).filter(b, b.?sid.orValue("0000") == st.?fresh
 let alist = accounts.?value.orValue([]).filter(a, a.book_sid == book && a.postable && a.active)
 let accids = [""] + alist.map(a, a.?sid.orValue("0000"))
 let acclabels = ["Not decided"] + alist.map(a, a.code + " " + a.name)
-let keys = ls.map(l, string(l.date) + "|" + string(signed(l.amount)) + "|" + l.?bank_reference.orValue("") + "|" + l.?counterparty.orValue("") + "|" + l.?communication.orValue(""))
-let rows = ls.map(l, {key=string(l.date) + "|" + string(signed(l.amount)) + "|" + l.?bank_reference.orValue("") + "|" + l.?counterparty.orValue("") + "|" + l.?communication.orValue(""), date=day(l.date), who=l.?counterparty.orValue(""), text=l.?communication.orValue(""), amount=smoney(l.amount), neg=l.amount.negative, account=l.?account_sid.orValue(""), booked=l.?entry_sid.hasValue()})
+let rows = lists.range(size(ls)).map(i, {key=string(i), i=i, l=ls[i]}).map(x, {key=x.key, i=x.i, day=x.l.date, date=day(x.l.date), who=x.l.?counterparty.orValue(""), text=x.l.?communication.orValue(""), amount=smoney(x.l.amount), micro=signed(x.l.amount), neg=x.l.amount.negative, account=x.l.?account_sid.orValue(""), booked=x.l.?entry_sid.hasValue()})
 let moved = math.sum(ls.map(l, signed(l.amount)))
 let decided = ls.filter(l, l.?account_sid.hasValue() && !l.?entry_sid.hasValue()).size()
 let booked_n = ls.filter(l, l.?entry_sid.hasValue()).size()
 let is_open = string(st.?fresh.?status.orValue("open")) == "open"
 let n = size(ls)
-# A simple CSV: one line per movement, "YYYY-MM-DD,description,amount", header and other lines ignored.
-let csv_rows = csv_text.split("\n").map(r, r.split(",")).filter(p, size(p) >= 3 && p[0].trim().matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") && amt_ok(p[size(p) - 1].trim()))
 
-action set_account() = call blood_business.accounting.bank_statement_set(data=draft)
-    on ok
+# The same movement, as the bank tells it.
+fn same_line(a: any, b: any) -> bool = a.date == b.date && a.amount.amount[1] == b.amount.amount[1] && a.amount.negative == b.amount.negative && a.?bank_reference.orValue("") == b.?bank_reference.orValue("") && a.?counterparty.orValue("") == b.?counterparty.orValue("") && a.?communication.orValue("") == b.?communication.orValue("")
+fn line_open(l: any) -> bool = l.?entry_sid.orValue("") == ""
+# Where a line of the screen stands in what is stored: on its own place, or else where one that is the same stands. Of two that are equal it is the one that was pressed. -1: nowhere, or it is booked.
+fn place_of(all: any, at: int, l: any) -> int = at < size(all) && same_line(all[at], l) && line_open(all[at]) ? at : lists.range(size(all)).filter(i, same_line(all[i], l) && line_open(all[i])).first().orValue(-1)
+fn done_to(all: any, op: any) -> any = op.what == "add" ? all + op.lines : cel.bind(at, place_of(all, op.at, op.line), at < 0 ? all : op.what == "drop" ? all.slice(0, at) + all.slice(at + 1) : all.slice(0, at) + [all[at].merge({account_sid=(op.account == "" ? null : op.account)})] + all.slice(at + 1))
+fn misses(all: any, op: any) -> bool = op.what != "add" && place_of(all, op.at, op.line) < 0
+
+# The statement is read before every write, and again after it, also when it failed: the service may have booked lines and refused others.
+action look() = rpc(service="blood_business", domain="accounting", method="bank_statement_get", params=json.encode({sid=sid}))
+    on ok: write(row=json.decode(result), ops=todo)
+    on err
+        set doing = False
+        set todo = []
+        toast danger "Not saved: " + err.message
         reload st
-    on err: toast danger err.message
+action write(row: any, ops: any) = rpc(service="blood_business", domain="accounting", method="bank_statement_set", params=json.encode({data=row.merge({lines=ops.reduce(all, op, row.lines, done_to(all, op))})}))
+    on ok
+        set todo = todo.slice(size(ops))
+        if ops.exists(o, misses(row.lines, o)): toast warning "A line was booked or changed elsewhere in the meantime, so it stays as it is"
+        if ops.exists(o, o.what == "add"): toast success (size(ops.filter(o, o.what == "add").first().lines) == 1 ? "Line added" : "Lines added")
+        if ops.exists(o, o.what == "add"): set csv_text = ""
+        if ops.exists(o, o.what == "add"): set f_date = ""
+        if ops.exists(o, o.what == "add"): set f_who = ""
+        if ops.exists(o, o.what == "add"): set f_text = ""
+        if ops.exists(o, o.what == "add"): set f_amount = ""
+        if ops.exists(o, o.what == "add"): set f_ref = ""
+        if ops.exists(o, o.what == "add"): set adding = False
+        if ops.exists(o, o.what == "add"): set importing = False
+        set doing = size(todo) > 0
+        if size(todo) > 0: look()
+        reload st
+    on err
+        set doing = False
+        set todo = []
+        toast danger "Not saved: " + err.message
+        reload st
+action ask(op: any) = local
+    do
+        set todo = todo + [op]
+        if !doing: look()
+        set doing = True
 
-action remove_line(what: string) = call blood_business.accounting.bank_statement_set(data=draft)
+action remove_line(at: int, line: any, what: string) = local
     confirm {title=("Remove " + what + "?"), effect="The line is removed from the statement.", verb="Remove"}
-    on ok
-        reload st
-    on err: toast danger err.message
+    do: ask(op={what="drop", at=at, line=line})
 
-action add_line() = call blood_business.accounting.bank_statement_set(data=draft)
-    on ok
-        set adding = False
-        reload st
-        toast success "Line added"
-    on err: toast danger err.message
-
-action import_lines() = call blood_business.accounting.bank_statement_set(data=draft)
-    on ok
-        set importing = False
-        set csv_text = ""
-        reload st
-        toast success "Lines imported"
-    on err: toast danger err.message
+# What a file holds, and what of it seems to be there already: on this statement or another one of the same account.
+query others = blood_business.accounting.bank_statement_list_full()
+    when importing || adding
+    refresh every 30s
+let there = others.?value.orValue([]).filter(s, s.bank_account_sid == st.?fresh.?bank_account_sid.orValue("") && s.?sid.orValue("") != sid).map(s, s.lines).flatten() + ls
+let there_full = there.map(l, string(l.date) + "|" + string(signed(l.amount)) + "|" + (l.?counterparty.orValue("") + " " + l.?communication.orValue("")).trim())
+let there_ref = there.filter(l, l.?bank_reference.orValue("") != "").map(l, l.bank_reference)
+let there_day = there.map(l, string(l.date) + "|" + string(signed(l.amount)))
+let found = importing ? movements(csv_text) : []
+let comma = by_comma(found.map(m, m.amount))
+let read = lists.range(size(found)).map(i, {key=string(i), i=i, m=found[i], day=csv_day(found[i].day), amount=csv_amount(found[i].amount, comma)}).map(x, {key=x.key, i=x.i, m=x.m, day=x.day, amount=x.amount, at=(x.day == "" ? 0 : int(timestamp(x.day + "T00:00:00Z"))), micro=(x.amount == "" ? 0 : to_micro(x.amount)), wrong=(x.day == "" && x.amount == "" ? "Not a movement" : x.m.cut ? "Too many commas: an amount such as 12,50 needs quotes around it" : x.day == "" ? "The day can not be read" : x.amount == "" ? "The amount can not be read" : "")}).map(x, x.merge({twin=(x.wrong != "" ? "" : (x.m.ref != "" && x.m.ref in there_ref) || (string(x.at) + "|" + string(x.micro) + "|" + (x.m.who + " " + x.m.text).trim()) in there_full ? "Seems to be there already" : (string(x.at) + "|" + string(x.micro)) in there_day ? "The same day and amount is there, with another text" : "")}))
+let marked = read.map(x, x.merge({take=(x.wrong == "" && (x.twin.startsWith("Seems") == (x.i in turned)))}))
+let taken = marked.filter(x, x.take)
+let wrong_n = size(marked.filter(x, x.wrong != "" && x.wrong != "Not a movement"))
+fn new_line(at: int, micro: int, who: string, text: string, ref: string, cur: string) -> any = {date=at, amount={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), math.abs(micro)], negative=(micro < 0)}, counterparty=(who == "" ? null : who), communication=(text == "" ? null : text), bank_reference=(ref == "" ? null : ref)}
+let twin_here = adding && f_date != "" && is_amount(f_amount) && ((f_ref != "" && f_ref in there_ref) || (string(int(timestamp(f_date + "T00:00:00Z"))) + "|" + string(micro_of(f_amount))) in there_day)
 
 action post() = call blood_business.accounting.bank_statement_post(sid=sid)
     confirm {title=("Post statement " + st.?fresh.?number.orValue("") + "?"), effect="Every line that has an account and no entry is booked in the bank journal, one entry each. Posted entries cannot be edited, only reversed.", verb="Post"}
     on ok
-        reload st
         toast success "Statement posted"
-    on err: toast danger err.message
+        reload st
+    on err
+        toast danger err.message
+        reload st
 
 action delete_statement() = call blood_business.accounting.bank_statement_delete(sid=sid)
     confirm {title=("Delete statement " + st.?fresh.?number.orValue("") + "?"), effect="Lines already booked stay in the ledger.", verb="Delete"}
     on ok: go bank()
-    on err: toast danger err.message
+    on err
+        toast danger err.message
+        reload st
 
 # What went wrong with the lists beside it, when the statement itself is there.
 let lists_err = [banks.?error.orValue({message="", code=0}), accounts.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload st
+    reload banks
+    reload accounts
+    reload others
 
 BizFrame active="bank_statement" title="Bank statement"
     PageHead ("Statement " + st.?fresh.?number.orValue("")) sub="Tell each line what it is, then post: every decided line is booked in the bank journal."
@@ -119,12 +168,17 @@ BizFrame active="bank_statement" title="Bank statement"
                         set f_amount = ""
                         set f_ref = ""
                         set adding = True
+                        reload st
+                        reload others
                 Button "Import CSV" icon="plus"
                     on click
                         set csv_text = ""
+                        set turned = []
                         set importing = True
+                        reload st
+                        reload others
                 Button (decided > 0 ? "Post " + string(decided) + " lines" : "Post") tone=primary
-                    disabled = decided == 0
+                    disabled = decided == 0 || doing || st.loading || post.running
                     on click: post()
                 Button "Delete" tone=danger busy=delete_statement.running
                     on click: delete_statement()
@@ -142,7 +196,7 @@ BizFrame active="bank_statement" title="Bank statement"
             on action: go bank()
     elif st.?fresh.hasValue()
         Card title="Details" padding=4
-            KeyValue [["Bank account", bank], ["Statement date", day_s(day(st.?fresh.?date.orValue(0)))], ["Opening balance", smoney(st.?fresh.?start_balance.orValue({amount=["eur", 0], negative=False}))], ["Movements (sum of the lines)", cur.upperAscii() + " " + "%.2f".format([double(moved) / 1000000.0])], ["Closing balance", smoney(st.?fresh.?end_balance.orValue({amount=["eur", 0], negative=False}))], ["Lines booked", string(booked_n) + " of " + string(n)], ["Status", string(st.?fresh.?status.orValue("open"))]]
+            KeyValue [["Bank account", bank], ["Statement date", day_s(day(st.?fresh.?date.orValue(0)))], ["Opening balance", smoney(st.?fresh.?start_balance.orValue({amount=["eur", 0], negative=False}))], ["Movements (sum of the lines)", money_c(cur, moved)], ["Closing balance", smoney(st.?fresh.?end_balance.orValue({amount=["eur", 0], negative=False}))], ["Lines booked", string(booked_n) + " of " + string(n)], ["Status", string(st.?fresh.?status.orValue("open"))]]
         Table rows as l key=l.key page_size=100 clamp=true
             Col "Date" width="110px" by=l.date
                 Text day_s(l.date)
@@ -150,29 +204,23 @@ BizFrame active="bank_statement" title="Bank statement"
                 Column gap=0
                     El l.who tag="b"
                     Text l.text tone=mut size=12
-            Col "Amount" width="140px" align=right
+            Col "Amount" width="140px" by=l.micro align=right
                 Text l.amount tone=(l.neg ? "danger" : "ok")
             Col "What it is" width="260px" sort=false
                 if l.booked
                     Badge "booked" tone=success
                 else
-                    Select accids labels=acclabels value=l.account width="240px"
-                        on change
-                            set draft = st.?fresh.orValue(draft)
-                            set extra = ls.slice(keys.indexOf(l.key), keys.indexOf(l.key) + 1).map(x, {date=x.date, value_date=x.value_date, amount=x.amount, counterparty=x.counterparty, counterparty_account=x.counterparty_account, communication=x.communication, bank_reference=x.bank_reference, partner_sid=x.partner_sid, account_sid=value, entry_sid=x.entry_sid})
-                            set draft.lines = ls.slice(0, keys.indexOf(l.key)) + extra + ls.slice(keys.indexOf(l.key) + 1, n)
-                            set_account()
+                    Select accids labels=acclabels value=todo.filter(o, o.what == "account" && o.at == l.i).map(o, o.account).last().orValue(l.account) width="240px" label=("What it is: " + (l.who != "" ? l.who : l.text) + " " + l.amount)
+                        on change: ask(op={what="account", at=l.i, line=ls[l.i], account=value})
             Col "" width="90px" sort=false
                 if !l.booked && is_open
                     Button "Remove" size=sm tone=danger
-                        on click
-                            set draft = st.?fresh.orValue(draft)
-                            set draft.lines = ls.slice(0, keys.indexOf(l.key)) + ls.slice(keys.indexOf(l.key) + 1, n)
-                            remove_line(what=(l.who != "" ? l.who : l.text != "" ? l.text : day_s(l.date)) + ", " + l.amount)
+                        on click: remove_line(at=l.i, line=ls[l.i], what=(l.who != "" ? l.who : l.text != "" ? l.text : day_s(l.date)) + ", " + l.amount)
             empty
                 EmptyState "No line yet. Add them by hand." icon="file"
     Modal "Add a line" open=adding width=480
         on close: set adding = False
+        Unsaved on=(f_date != "" || f_who != "" || f_text != "" || f_amount != "" || f_ref != "") what="The line is not added"
         Column gap=3
             Field "Date"
                 DateInput value<=>f_date
@@ -180,34 +228,47 @@ BizFrame active="bank_statement" title="Bank statement"
                 TextInput value<=>f_who
             Field "Description"
                 TextInput value<=>f_text
-            Field "Amount" hint="Negative = money out, e.g. -12.50"
-                TextInput value<=>f_amount placeholder="-12.50"
-            Field "Bank reference" hint="The bank's own transaction id; keeps a line from being added twice."
+            Field "Amount" hint="Negative = money out, e.g. -12.50" error=wrong_amount(f_amount)
+                TextInput value<=>f_amount
+            Field "Bank reference" hint="The bank's own transaction id. A line with one that is booked already is refused when you post."
                 TextInput value<=>f_ref
+            if twin_here
+                Text "A line of this day and amount, or with this reference, is there already." tone=warning
         slot actions
             Button "Cancel"
                 on click: set adding = False
-            Button "Add the line" tone=primary
-                disabled = f_date == "" || !amt_ok(f_amount) || add_line.running
-                on click
-                    set draft = st.?fresh.orValue(draft)
-                    set extra = [0].map(z, {date=(f_date != "" ? int(timestamp(f_date + "T00:00:00Z")) : 0), amount={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(f_amount)], negative=amt_neg(f_amount)}, counterparty=f_who, communication=f_text, bank_reference=f_ref})
-                    set draft.lines = ls + extra
-                    add_line()
-    Modal "Import a CSV" open=importing width=520
+            Button "Add the line" tone=primary busy=doing
+                disabled = f_date == "" || !is_amount(f_amount)
+                on click: ask(op={what="add", lines=[new_line(int(timestamp(f_date + "T00:00:00Z")), micro_of(f_amount), f_who.trim(), f_text.trim(), f_ref.trim(), cur)]})
+    Modal "Import a CSV" open=importing width=880
         on close: set importing = False
-        Column gap=3
-            Text "One movement per line: date as YYYY-MM-DD, description, amount (negative = money out). Other lines, such as a header, are ignored." tone=mut
+        Unsaved on=(csv_text != "") what="The lines are not added"
+        Column gap=3 width="fill"
+            Text "One movement per line: the date, the description and the amount (negative = money out), or columns with names such as Date, Amount, Description, Counterparty and Reference. A day such as 03/12/2026 is the 3rd of December." tone=mut
             Upload text="Choose a CSV file" accept=".csv,.txt" text_only=true
-                on file: set csv_text = file.text
-            Text (string(size(csv_rows)) + " lines found") tone=(size(csv_rows) > 0 ? "ok" : "mut")
+                on file
+                    set turned = []
+                    set csv_text = file.text
+            if csv_text != ""
+                Text (string(size(taken)) + " of " + string(size(marked)) + " lines will be added, together " + money_c(cur, int(math.sum([0] + taken.map(x, x.micro)))) + (wrong_n > 0 ? ". " + string(wrong_n) + " can not be read and will not be added" : "") + (comma ? ". In this file a comma stands before the cents" : "")) tone=(wrong_n > 0 ? "warning" : size(taken) > 0 ? "ok" : "mut")
+                LoadError of=others title="It can not be seen what is on the other statements of this account" retry=true
+                    on retry: reload others
+                Table marked as x key=x.key page_size=50 search=false clamp=true
+                    Col "" width="50px" sort=false
+                        if x.wrong == ""
+                            Checkbox "" label=("Add " + x.m.text + " " + x.amount) value=x.take
+                                on change: set turned = x.i in turned ? turned.filter(y, y != x.i) : turned + [x.i]
+                    Col "Date" width="120px" by=x.at
+                        Text (x.day != "" ? day_s(x.day) : x.m.day) tone=(x.day == "" ? "danger" : "")
+                    Col "From / to and description" by=x.m.text
+                        Text (x.m.who + (x.m.who != "" && x.m.text != "" ? ": " : "") + x.m.text)
+                    Col "Amount" width="140px" by=x.micro align=right
+                        Text (x.amount != "" ? money_c(cur, x.micro) : x.m.amount) tone=(x.amount == "" || x.micro < 0 ? "danger" : "ok")
+                    Col "" width="230px" by=(x.wrong + x.twin)
+                        Text (x.wrong != "" ? x.wrong : x.twin) size=12.5 tone=(x.wrong == "Not a movement" ? "mut" : x.wrong != "" ? "danger" : "warning")
         slot actions
             Button "Cancel"
                 on click: set importing = False
-            Button "Add the lines" tone=primary
-                disabled = size(csv_rows) == 0 || import_lines.running
-                on click
-                    set draft = st.?fresh.orValue(draft)
-                    set extra = csv_rows.map(p, {date=int(timestamp(p.first().orValue("").trim() + "T00:00:00Z")), amount={amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(p.last().orValue("").trim())], negative=amt_neg(p.last().orValue("").trim())}, communication=p.slice(1, 2).join("").trim()})
-                    set draft.lines = ls + extra
-                    import_lines()
+            Button (size(taken) == 1 ? "Add the line" : "Add " + string(size(taken)) + " lines") tone=primary busy=(doing || (others.loading && !others.?value.hasValue()))
+                disabled = size(taken) == 0
+                on click: ask(op={what="add", lines=taken.map(x, new_line(x.at, x.micro, x.m.who, x.m.text, x.m.ref, cur))})

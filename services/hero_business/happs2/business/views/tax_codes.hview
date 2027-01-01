@@ -31,6 +31,11 @@ action remove(sid: string) = call blood_business.accounting.tax_code_remove(sid=
         toast success "Tax code deleted"
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload codes
+    reload accounts
+
 BizFrame active="tax_codes" title="Tax codes"
     PageHead "Tax codes" sub="Each VAT or sales-tax rate of the book: where its tax is booked and which return boxes it feeds."
         if size(blist) > 1

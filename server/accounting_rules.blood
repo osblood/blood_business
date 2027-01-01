@@ -6,7 +6,17 @@ namespace biz.accounting
 
 impl store.Rules for Account {}
 impl store.Rules for BankAccount {}
-impl store.Rules for BankStatement {}
+impl store.Rules for BankStatement {
+    /// A caller with an old copy does not know yet which lines are booked: without this they would be booked a second time.
+    fn sent(was: Self, mut x: Self) {
+        for old in was.lines {
+            if old.entry_sid is .None || [l.date for l in x.lines if l.entry_sid == old.entry_sid].len() > 0 { continue }
+            // A line that was taken out stays out, also when another one is equal to it.
+            if [l.date for l in x.lines if same_movement(l, old)].len() < [l.date for l in was.lines if same_movement(l, old)].len() { continue }
+            for i in 0..x.lines.len() { if x.lines[i].entry_sid is .None && same_movement(x.lines[i], old) { x.lines[i].entry_sid = old.entry_sid.clone(); break } }
+        }
+    }
+}
 impl store.Rules for Book {}
 impl store.Rules for FiscalYear {}
 impl store.Rules for FixedAsset {}

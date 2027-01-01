@@ -25,7 +25,7 @@ component RecordEdit(w: string, sid: string, given: any = {})
             on retry: reload spec
         if size(got) == 0 && !rec.?error.hasValue() && !spec.?error.hasValue()
             Skeleton rows=6
-        for r in got key json.encode(r)
+        for r in got key sid
             RecordForm k start=r spec=spec.value ks=ks
                 on saved: emit saved(sid=sid)
                 on cancel: emit close()
@@ -49,6 +49,6 @@ component CommandEdit(title: string, d: string, m: string, open: bool, given: an
         on close: emit close()
         LoadError of=spec retry=true
             on retry: reload spec
-        for x in (open ? spec.?value.?methods.orValue([]).filter(y, y.name == m) : []) key json.encode(given)
+        for x in (open ? spec.?value.?methods.orValue([]).filter(y, y.name == m) : []) key m
             CommandForm x d=d spec=spec.value ks=ks given=given verb=title
                 on done: emit done()

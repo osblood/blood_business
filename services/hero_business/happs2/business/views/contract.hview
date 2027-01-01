@@ -29,6 +29,7 @@ state sid: string = "" route
 
 query con = blood_business.capital.contract_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query people = blood_business.crm.person_list_full()
@@ -41,7 +42,6 @@ query instruments = blood_business.capital.instrument_list_full()
     refresh every 30s
 
 state adding_signer: string = ""
-state draft: blood_business/capital/Contract = {name="-", holder_company_sid="", holder_person_sid="", instrument_sid="", deal_sid="", contract_type="", state="draft", amount=["eur", 0], units=0.0, signer_sids=[], documents=[], notes=""}
 state m_version: bool = false
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
@@ -64,18 +64,20 @@ let free_keys = ppl.filter(p, !(p.?sid.orValue("0000") in signers)).map(p, p.?si
 let free_labels = ppl.filter(p, !(p.?sid.orValue("0000") in signers)).map(p, string(p.name))
 let facts = [["Company", co_name], ["Type", con.?fresh.?contract_type.orValue("")], ["Status", con.?fresh.hasValue() ? string(con.?fresh.?state.orValue("draft")) : ""], ["Value", con.?fresh.hasValue() ? money_w(con.?fresh.?amount.orValue(["eur", 0])[0], int(con.?fresh.?amount.orValue(["eur", 0])[1])) : ""], ["Start", day_s(day_of(int(con.?fresh.?start.orValue(0))))], ["End", day_s(day_of(int(con.?fresh.?ends_at.orValue(0))))], ["Signed", day_s(day_of(int(con.?fresh.?signed_at.orValue(0))))], ["Renewal", day_s(day_of(int(con.?fresh.?renewal_at.orValue(0))))], ["Notes", con.?fresh.?notes.orValue("")], ["Net cash flow", net_text]].filter(f, size(f) > 1 && f[1] != "")
 
-action set_signers() = call blood_business.capital.contract_set(data=draft)
+# The contract is read again first, and only its signers change.
+action add_signer(p: string) = rpc(service="blood_business", domain="capital", method="contract_get", params=json.encode({sid=sid}))
+    on ok: write(row=cel.bind(r, json.decode(result), r.merge({signer_sids=(r.?signer_sids.orValue([]) + [p]).distinct()})))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="capital", method="contract_set", params=json.encode({data=row}))
     on ok
         set adding_signer = ""
         reload con
     on err: toast danger err.message
 
-# Written at once, so it asks first. The draft is the contract without them.
-action remove_signer(label: string) = call blood_business.capital.contract_set(data=draft)
+# Written at once, so it asks first.
+action remove_signer(p: string, label: string) = rpc(service="blood_business", domain="capital", method="contract_get", params=json.encode({sid=sid}))
     confirm {title=("Remove " + label + " from the signers?"), effect="They are no longer named as a signer of this contract.", object=[["Signer", label]], verb="Remove"}
-    on ok
-        set adding_signer = ""
-        reload con
+    on ok: write(row=cel.bind(r, json.decode(result), r.merge({signer_sids=r.?signer_sids.orValue([]).filter(x, x != p)})))
     on err: toast danger err.message
 
 action sign(s: string, t: string) = call blood_business.capital.contract_version_sign(sid=s)
@@ -88,6 +90,14 @@ action sign(s: string, t: string) = call blood_business.capital.contract_version
 
 # What went wrong with the lists beside it, when the contract itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), versions.?error.orValue({message="", code=0}), txs.?error.orValue({message="", code=0}), instruments.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload con
+    reload companies
+    reload people
+    reload versions
+    reload txs
+    reload instruments
 
 BizFrame active="contract" title=name
     PageHead name sub=(!con.?fresh.hasValue() ? "" : string(size(signers)) + " signers · " + string(size(vers)) + " versions")
@@ -128,21 +138,15 @@ BizFrame active="contract" title=name
                     Col "On versions" by=s.state
                         Text (s.state == "" ? "Not on a version yet" : "Version " + s.state) tone=mut
                     Col "" width="110px" sort=false align=right
-                        Button "Remove" size=sm
-                            on click
-                                set draft = con.?fresh.orValue(draft)
-                                set draft.signer_sids = signers.filter(x, x != s.sid)
-                                remove_signer(label=(s.name == "" ? "this person" : s.name))
+                        Button "Remove" size=sm disabled=(remove_signer.running || write.running)
+                            on click: remove_signer(p=s.sid, label=(s.name == "" ? "this person" : s.name))
                     empty
                         EmptyState "No signers named yet" icon="grid"
                 Row gap=2 align=end
                     Field "Add a signer"
                         Select free_keys labels=free_labels value<=>adding_signer placeholder="Choose a person..."
-                    Button "Add" disabled=(adding_signer == "")
-                        on click
-                            set draft = con.?fresh.orValue(draft)
-                            set draft.signer_sids = signers + [adding_signer]
-                            set_signers()
+                    Button "Add" disabled=(adding_signer == "") busy=(add_signer.running || write.running)
+                        on click: add_signer(p=adding_signer)
         Card title=("Versions · " + string(size(vers))) padding=4
             Column gap=3
                 Table vers as v key=v.sid search=false clamp=true

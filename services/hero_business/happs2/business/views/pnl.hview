@@ -95,6 +95,11 @@ action remove() = call blood_business.finance.pnl_entry_delete(sid=del)
         reload entries
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload entries
+    reload products
+
 BizFrame active="pnl" title="Profit & loss"
     LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
         on retry: reload books

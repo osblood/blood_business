@@ -12,6 +12,7 @@ component RecordMap(w: string, sid: string)
     fn kind(x: string) -> any = ks.filter(y, y.w == x).first().orValue({})
     let need = ([at_w] + refs.filter(x, x.on == at_w).map(x, x.to) + refs.filter(x, x.to == at_w).map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
     query lists = each need -> rpc(service="blood_business", domain=kind(item).d, method=item + "_list_full")
+        refresh every 30s
     let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
     fn rows_of(x: string) -> any = known.filter(y, y.w == x).map(y, y.rows).first().orValue([])
     fn names(r: any, x: any) -> [string] = x.many ? r[?x.f].orValue([]) : is_open(r[?x.f]) ? [] : [r[x.f]]

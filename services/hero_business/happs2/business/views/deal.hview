@@ -30,6 +30,7 @@ state sid: string = "" route
 
 query deal = blood_business.deals.deal_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query contracts = blood_business.capital.contract_list_full()
@@ -57,6 +58,13 @@ let facts = [["Company", co_name], ["Kind", (deal.?fresh.hasValue() ? string(dea
 
 # What went wrong with the lists beside it, when the deal itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0}), instruments.?error.orValue({message="", code=0}), txs.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload deal
+    reload companies
+    reload contracts
+    reload instruments
+    reload txs
 
 BizFrame active="deal" title=name
     PageHead name sub=(!deal.?fresh.hasValue() ? "" : string(size(cons)) + " contracts · " + string(size(insts)) + " instruments")

@@ -26,6 +26,11 @@ let pps = people.?value.orValue([])
 let rows = cases.?value.orValue([]).map(c, {sid=c.?sid.orValue("0000"), number=string(c.number), subject=string(c.subject), status=string(c.status), prio=string(c.priority), channel=c.channel, opened=day(c.opened_at), company=cos.filter(x, x.?sid.orValue("0000") == c.company_sid).map(x, string(x.name)).join(""), person=pps.filter(p, p.?sid.orValue("0000") == c.person_sid).map(p, string(p.name)).join(""), owner=c.owner_sid})
 let n_open = rows.filter(r, r.status != "resolved" && r.status != "closed").size()
 
+command read_again "Read it again" keys="mod+r"
+    reload cases
+    reload companies
+    reload people
+
 BizFrame active="support_cases" title="Support cases"
     PageHead "Support cases" sub=(cases.?value.hasValue() ? string(size(rows)) + " cases · " + string(n_open) + " still open" : "")
         Button "New case" tone=primary icon="plus"

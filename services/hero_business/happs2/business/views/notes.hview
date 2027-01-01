@@ -3,6 +3,7 @@
 view notes "Notes"
 
 import "widgets/frame"
+import "widgets/unsaved"
 import "widgets/edit"
 
 use blood_business.notes
@@ -19,7 +20,6 @@ state edit: string = ""
 state nb_filter: string = "all"
 state show_archived: bool = false
 state selected: string = ""
-state draft: blood_business/notes/Note = {title="", body="-", notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[], product_sids=[], transaction_sids=[]}
 state nb_open: bool = false
 state nb_tried: bool = false
 state nb_draft: blood_business/notes/Notebook = {name="-", description="", color="", owner_sid=""}
@@ -38,12 +38,18 @@ let filter_labels = ["All notes", "No notebook"] + nb_names
 
 action save_nb() = call blood_business.notes.notebook_set(data=nb_draft)
     on ok
-        set nb_open = false
         toast success "Notebook saved"
+        set f_nb_name = ""
+        set nb_draft.description = ""
+        set nb_open = false
         reload notebooks
     on err: toast danger err.message
 
-action put(n: blood_business/notes/Note) = call blood_business.notes.note_set(data=n)
+# The note is read again first, and only `what` changes in it.
+action put(n: string, what: any) = rpc(service="blood_business", domain="notes", method="note_get", params=json.encode({sid=n}))
+    on ok: write(row=json.decode(result).merge(what))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="notes", method="note_set", params=json.encode({data=row}))
     on ok: reload notes
     on err: toast danger err.message
 
@@ -62,6 +68,10 @@ action remove_nb() = call blood_business.notes.notebook_delete(sid=del_nb)
         toast success "Notebook deleted"
         reload notebooks
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload notebooks
+    reload notes
 
 BizFrame active="notes" title="Notes"
     PageHead "Notes" sub=(notes.?value.hasValue() ? string(all.size()) + " notes in " + string(nbs.size()) + " notebooks" : "")
@@ -112,15 +122,9 @@ BizFrame active="notes" title="Notes"
                             Button "Edit" size=sm
                                 on click: set edit = n.?sid.orValue("")
                             Button (n.pinned ? "Unpin" : "Pin") size=sm
-                                on click
-                                    set draft = n
-                                    set draft.pinned = !n.pinned
-                                    put(n=draft)
+                                on click: put(n=n.?sid.orValue(""), what={pinned=!n.pinned})
                             Button (n.archived ? "Unarchive" : "Archive") size=sm
-                                on click
-                                    set draft = n
-                                    set draft.archived = !n.archived
-                                    put(n=draft)
+                                on click: put(n=n.?sid.orValue(""), what={archived=!n.archived})
                             Button "Delete" size=sm tone=danger
                                 on click: set del = n.?sid.orValue("0000")
                             Button "Close" size=sm
@@ -135,6 +139,7 @@ BizFrame active="notes" title="Notes"
         on close: set edit = ""
     Modal "New notebook" open=nb_open width=440
         on close: set nb_open = false
+        Unsaved on=(f_nb_name != "" || nb_draft.description != "") what="The notebook is not made"
         Form gap=3
             Field "Name" error=(nb_tried && f_nb_name.trim() == "" ? "Give the notebook a name." : "")
                 TextInput value<=>f_nb_name placeholder="Board meetings"

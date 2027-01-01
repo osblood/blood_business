@@ -2,6 +2,8 @@
 view bank "Bank"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/edit"
 
 use blood_business.accounting
@@ -21,13 +23,11 @@ fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn smoney(a: SignedAmount) -> string = ((a.negative && a.amount[1] != 0) ? "-" : "") + money_c(a.amount[0], a.amount[1])
-fn amt_ok(t: string) -> bool = t.matches("^-?[0-9]+([.][0-9]{1,6})?$")
-fn amt_neg(t: string) -> bool = t.startsWith("-") && t.replace("-", "").replace("0", "").replace(".", "") != ""
-fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t.replace("-", "")) * 1000000.0 + 0.5) : 0
 
 # The record in the form: its sid, or "new".
 state edit: string = ""
 state bookpick: string = ""
+state made: bool = false
 state adding: bool = False
 state s_bank: string = ""
 state s_number: string = ""
@@ -58,7 +58,7 @@ let banknames = blk.map(x, x.name)
 let bank_rows = blk.map(x, {sid=x.?sid.orValue("0000"), name=x.name, bank=x.bank_name, number=x.?iban.orValue(x.?account_number.orValue("")), cur=x.currency.upperAscii(), account=alist.filter(a, a.?sid.orValue("0000") == x.account_sid).map(a, a.code + " " + a.name).join(""), journal=jlist.filter(j, j.?sid.orValue("0000") == x.journal_sid).map(j, j.code).join(""), active=x.active})
 let st_rows = statements.?value.orValue([]).filter(s, s.book_sid == book).map(s, {sid=s.?sid.orValue("0000"), date=day(s.date), bank=blk.filter(x, x.?sid.orValue("0000") == s.bank_account_sid).map(x, x.name).join(""), number=s.number, opening=smoney(s.start_balance), closing=smoney(s.end_balance), booked=string(s.lines.filter(l, l.?entry_sid.hasValue()).size()) + " of " + string(size(s.lines)), status=string(s.status)})
 let s_cur = blk.filter(x, x.?sid.orValue("0000") == s_bank).map(x, x.currency).first().orValue("eur")
-let s_valid = s_bank != "0000" && s_bank != "" && s_number != "" && s_date != "" && amt_ok(s_start) && amt_ok(s_end)
+let s_valid = s_bank != "0000" && s_bank != "" && s_number != "" && s_date != "" && s_start.trim() != "" && wrong_amount(s_start) == "" && s_end.trim() != "" && wrong_amount(s_end) == ""
 
 action remove(sid: string) = call blood_business.accounting.bank_account_delete(sid=sid)
     confirm {title=("Delete " + bank_rows.filter(r, r.sid == sid).map(r, r.name).join("") + "?"), effect="Its statements keep their link, so a bank account that has statements cannot be deleted.", verb="Delete"}
@@ -67,12 +67,24 @@ action remove(sid: string) = call blood_business.accounting.bank_account_delete(
         toast success "Bank account deleted"
     on err: toast danger err.message
 
-action create_statement() = call blood_business.accounting.bank_statement_set(data={book_sid=book, bank_account_sid=s_bank, number=s_number, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), start_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), amt_micro(s_start)], negative=amt_neg(s_start)}, end_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), amt_micro(s_end)], negative=amt_neg(s_end)}, lines=[], source="manual", status="open"})
+action create_statement() = call blood_business.accounting.bank_statement_set(data={book_sid=book, bank_account_sid=s_bank, number=s_number, date=(s_date != "" ? int(timestamp(s_date + "T00:00:00Z")) : 0), start_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_start))], negative=(micro_of(s_start) < 0)}, end_balance={amount=[(s_cur.matches("^[a-z0-9]{1,5}$") ? s_cur : "eur"), math.abs(micro_of(s_end))], negative=(micro_of(s_end) < 0)}, lines=[], source="manual", status="open"})
     on ok
+        set s_number = ""
+        set s_date = ""
+        set s_start = "0"
+        set s_end = "0"
         set adding = False
         reload statements
+        set made = true
         go bank_statement(sid=result.replace("\"", ""))
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload books
+    reload banks
+    reload statements
+    reload accounts
+    reload journals
 
 BizFrame active="bank" title="Bank"
     PageHead "Bank" sub="Bank accounts and their statements: add the lines, match each payment to what it settles, then post."
@@ -89,6 +101,7 @@ BizFrame active="bank" title="Bank"
                 set s_date = ""
                 set s_start = "0"
                 set s_end = "0"
+                set made = false
                 set adding = True
     LoadError of=books title="Could not load the books" method="blood_business.accounting.book_list_full" retry=true
         on retry: reload books
@@ -150,6 +163,7 @@ BizFrame active="bank" title="Bank"
         on close: set edit = ""
     Modal "New statement" open=adding width=480
         on close: set adding = False
+        Unsaved on=(s_number != "" || s_date != "" || s_start != "0" || s_end != "0") what="The statement is not made" done<=>made
         Column gap=3
             Field "Bank account"
                 Select bankids labels=banknames value<=>s_bank width="100%"
@@ -157,9 +171,9 @@ BizFrame active="bank" title="Bank"
                 TextInput value<=>s_number placeholder="2026/042"
             Field "Statement date"
                 DateInput value<=>s_date
-            Field "Opening balance per the bank" hint="Negative if overdrawn, e.g. -120.50"
+            Field "Opening balance per the bank" hint="Negative if overdrawn, e.g. -120.50" error=wrong_amount(s_start)
                 TextInput value<=>s_start
-            Field "Closing balance per the bank" hint="Must equal opening plus the movements"
+            Field "Closing balance per the bank" hint="Must equal opening plus the movements" error=wrong_amount(s_end)
                 TextInput value<=>s_end
         slot actions
             Button "Cancel"

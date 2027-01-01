@@ -2,6 +2,8 @@
 view valuations "Valuations"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/edit"
 
 use blood_business.finance
@@ -36,7 +38,6 @@ state f_pre: string = ""
 state f_raised: string = ""
 state f_cur: string = "eur"
 state f_notes: string = ""
-guard editing && (f_basis != "" || f_pre != "" || f_notes != "") "The valuation is not recorded"
 
 fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -46,16 +47,21 @@ fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 let total_shares = math.sum(holders.?value.orValue([]).map(h, h.shares))
 let rows = vals.?value.orValue([]).map(v, {sid=v.?sid.orValue("0000"), at=int(v.date), day=day_of(int(v.date)), basis=v.basis, cur=v.post_money[0].upperAscii(), pre=double(v.pre_money[1]) / 1000000.0, raised=double(v.raised[1]) / 1000000.0, post=double(v.post_money[1]) / 1000000.0, notes=v.notes, pre_cur=v.pre_money[0].upperAscii(), raised_cur=v.raised[0].upperAscii(), price=(total_shares > 0 ? double(v.post_money[1]) / 1000000.0 / double(total_shares) : 0.0)})
 let latest = rows.filter(r, size(rows.filter(q, q.at > r.at)) == 0)
-let num_ok = f_pre.matches("^[0-9]+([.][0-9]+)?$") && (f_raised == "" || f_raised.matches("^[0-9]+([.][0-9]+)?$"))
+let num_ok = f_pre.trim() != "" && wrong_plus(f_pre) == "" && wrong_plus(f_raised) == ""
 let cur_code = f_cur.trim().lowerAscii()
 let cur_ok = cur_code.matches("^[a-z0-9]{1,5}$")
-let pre_n = num_ok ? double(f_pre) : 0.0
-let raised_n = (num_ok && f_raised != "") ? double(f_raised) : 0.0
+let pre_n = micro_of(f_pre)
+let raised_n = micro_of(f_raised)
 
-action save() = call blood_business.finance.valuation_set(data={date=at(f_day), basis=f_basis.trim(), pre_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int(pre_n * 1000000.0)], raised=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int(raised_n * 1000000.0)], post_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), int((pre_n + raised_n) * 1000000.0)], notes=f_notes})
+action save() = call blood_business.finance.valuation_set(data={date=at(f_day), basis=f_basis.trim(), pre_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n], raised=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), raised_n], post_money=[(cur_code.matches("^[a-z0-9]{1,5}$") ? cur_code : "eur"), pre_n + raised_n], notes=f_notes})
     on ok
-        set editing = false
         toast success "Valuation recorded"
+        set f_basis = ""
+        set f_pre = ""
+        set f_raised = ""
+        set f_notes = ""
+        set f_day = ""
+        set editing = false
         reload vals
     on err: toast danger err.message
 
@@ -63,6 +69,10 @@ action remove(s: string, n: string) = call blood_business.finance.valuation_dele
     confirm {title=("Delete " + n + "?"), effect="The valuation is removed from the history.", object=[["Valuation", n]], verb="Delete"}
     on ok: reload vals
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload vals
+    reload holders
 
 BizFrame active="valuations" title="Valuations"
     PageHead "Valuations" sub=(vals.?value.hasValue() ? string(size(rows)) + " events · " + string(total_shares) + " shares on the cap table" : "")
@@ -108,6 +118,7 @@ BizFrame active="valuations" title="Valuations"
                 EmptyState "No valuation events yet: record the last round or an internal mark" icon="grid"
     Modal "Record valuation" open=editing width=520
         on close: set editing = false
+        Unsaved on=(f_basis != "" || f_pre != "" || f_raised != "" || f_notes != "" || f_day != "") what="The valuation is not recorded"
         Form gap=3
             Row gap=3
                 Field "Date" error=(tried && f_day == "" ? "Pick a date." : "")
@@ -117,17 +128,17 @@ BizFrame active="valuations" title="Valuations"
             Field "What set it" error=(tried && f_basis.trim() == "" ? "Say what set it." : "")
                 TextInput value<=>f_basis placeholder="Seed round, internal mark..."
             Row gap=3
-                Field "Pre-money" error=(tried && !num_ok ? "Enter a number." : "")
+                Field "Pre-money" error=(tried && f_pre.trim() == "" ? "This is needed" : wrong_plus(f_pre))
                     TextInput value<=>f_pre
-                Field "Raised" hint="Empty for a mark"
+                Field "Raised" hint="Empty for a mark" error=wrong_plus(f_raised)
                     TextInput value<=>f_raised
-            Text ("Post-money: " + money_u(f_cur, double(pre_n + raised_n))) tone=mut
+            Text ("Post-money: " + money_c(f_cur, pre_n + raised_n)) tone=mut
             Field "Notes"
                 TextArea value<=>f_notes rows=2
         slot actions
             Button "Cancel"
                 on click: set editing = false
-            Button "Save" tone=primary
+            Button "Save" tone=primary disabled=(wrong_plus(f_pre) != "" || wrong_plus(f_raised) != "") busy=save.running
                 on click
                     set tried = true
                     if num_ok && f_day != "" && f_basis.trim() != "" && cur_ok: save()

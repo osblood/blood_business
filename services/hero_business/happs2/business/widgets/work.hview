@@ -7,7 +7,7 @@ import "widgets/values"
 fn work_kinds() -> [string] = ["company", "person", "deal", "instrument", "contract"]
 
 # A project with its tasks. `boards` and `cards` are those of all projects.
-component ProjectCard(p: any, boards: any, cards: any, most: int = 8)
+component ProjectCard(p: any, boards: any, cards: any, most: int = 8, signals: bool = true)
     event changed()
     state task: string = ""
     let mine = boards.filter(b, b.project_sid == p.sid)
@@ -18,6 +18,12 @@ component ProjectCard(p: any, boards: any, cards: any, most: int = 8)
     let all = cards.filter(c, c.project_sid == p.sid && !c.archived)
     let open = all.filter(c, !done_in(c.board_sid, c.column))
     let shown = (open + all.filter(c, done_in(c.board_sid, c.column))).slice(0, math.least(most, size(all)))
+    # How it does is worked out by the planner for each project by itself.
+    query over = rpc(service="hero_planner", domain="track", method="track_overview", params=json.encode({project_sid=p.sid}))
+        when signals
+        refresh every 60s
+    let next = over.?value.?next.orValue({})
+    fn near(t: int) -> string = date.nice(day_text(t))
     action put(code: string, title: string) = rpc(service="hero_planner", domain="board", method="card_set", params=json.encode({data={project_sid=p.sid, board_sid=board.sid, code=code, column=first_open(board.sid), title=title, owner_sid=""}}))
         on ok
             set task = ""
@@ -32,6 +38,14 @@ component ProjectCard(p: any, boards: any, cards: any, most: int = 8)
     Card title=p.name padding=4
         Column gap=2 width="fill"
             Text (string(size(all) - size(open)) + " of " + string(size(all)) + " tasks done · " + string(p.state)) tone=mut size=13
+            if size(all) > 0
+                Progress value=double(size(all) - size(open)) max=double(size(all)) tone="success"
+            for x in over.?value.?signals.orValue([]) key (string(x.kind) + x.title + x.item.sid) max 5
+                Row gap=2 align=center width="fill"
+                    Icon "warning" size=14 tone=warning
+                    Text ((x.code == "" ? "" : x.code + " ") + x.title + ": " + x.reason) tone=mut size=13
+            if next.?title.orValue("") != ""
+                Text ("Next: " + next.title + (next.?target.orValue(0) > 0 ? ", " + near(next.target) + (next.days_to_go < 0 ? ", " + string(-next.days_to_go) + " days late" : next.days_to_go == 0 ? ", today" : ", in " + string(next.days_to_go) + (next.days_to_go == 1 ? " day" : " days")) : "")) tone=mut size=13
             for c in shown key (c.sid + c.column) max 60
                 Row gap=2 align=center width="fill"
                     Checkbox c.title value=done_in(c.board_sid, c.column)
@@ -49,9 +63,13 @@ component ProjectCard(p: any, boards: any, cards: any, most: int = 8)
 component RecordWork(w: string, sid: string, name: string)
     let field = w + "_sids"
     query links = rpc(service="blood_business", domain="hub", method="external_link_list_full")
+        refresh every 30s
     query projects = rpc(service="hero_planner", domain="project", method="project_list_full")
+        refresh every 30s
     query boards = rpc(service="hero_planner", domain="board", method="board_list_full")
+        refresh every 30s
     query cards = rpc(service="hero_planner", domain="board", method="card_list_full")
+        refresh every 30s
     query me = rpc(service="blood_business", domain="system", method="system_whoami")
     state pick: string = ""
     let ties = links.?value.orValue([]).filter(l, l.target == "planner")

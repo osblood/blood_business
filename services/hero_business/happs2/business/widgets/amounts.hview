@@ -1,0 +1,30 @@
+# What a person types as an amount or a number. It is read exactly, or not at all: nothing typed is ever taken for something else.
+
+# Thousands may be set apart, as in "1,250.50" or "1 250.50". A comma before less than three digits is no sign of thousands.
+fn plain(s: string) -> string = s.trim().matches("^-?[0-9]{1,3}([, _][0-9]{3})+([.][0-9]*)?$") ? s.trim().replace(",", "").replace(" ", "").replace("_", "") : s.trim()
+# At most 12 digits before the point, which the service can hold, and 6 behind it.
+fn is_amount(s: string) -> bool = plain(s).matches("^-?[0-9]{1,12}([.][0-9]{0,6})?$|^-?[.][0-9]{1,6}$")
+fn is_above(s: string) -> bool = is_amount(s) && to_micro(s) > 0
+fn to_micro(s: string) -> int = cel.bind(t, plain(s), (t.startsWith("-") ? -1 : 1) * (int("0" + t.replace("-", "").split(".")[0]) * 1000000 + (t.contains(".") ? int((t.split(".")[1] + "000000").substring(0, 6)) : 0)))
+fn is_whole(s: string) -> bool = plain(s).matches("^-?[0-9]{1,15}$")
+fn is_number(s: string) -> bool = plain(s).matches("^-?[0-9]{1,15}([.][0-9]{0,15})?$|^-?[.][0-9]{1,15}$")
+fn to_number(s: string) -> double = cel.bind(t, plain(s), (t.startsWith("-") ? -1.0 : 1.0) * double("0" + t.replace("-", "") + (t.endsWith(".") ? "0" : "")))
+
+# What to say of a text that can not be read. "": it can, or it is empty.
+fn wrong_amount(s: string) -> string = s.trim() == "" || is_amount(s) ? "" : s.contains(",") ? "An amount, please, such as 1,250.50, with a point before the cents" : "An amount, please, such as 1250.50"
+fn wrong_plus(s: string) -> string = wrong_amount(s) != "" ? wrong_amount(s) : s.trim() != "" && to_micro(s) < 0 ? "It can not be below zero" : ""
+fn wrong_number(s: string, whole: bool) -> string = s.trim() == "" || (whole ? is_whole(s) : is_number(s)) ? "" : whole ? "A whole number, please" : "A number, please, such as 12.5"
+
+# What stands in a record in place of an amount or a number that can not be read, so that it is never saved for one.
+fn is_unread(v: any) -> bool = v.?not_read.hasValue()
+fn has_unread(v: any) -> bool = json.encode(v).contains("\"not_read\"")
+# The names of the fields that can not be read, also those inside lines and parts.
+fn unread_in(v: any, name: string) -> [string] = !has_unread(v) ? [] : is_unread(v) ? [name] : json.encode(v).startsWith("[") ? lists.range(size(v)).map(i, unread_in(v[i], name + " " + string(i + 1))).flatten() : v.keys().map(k, unread_in(v[?k], (name == "" ? "" : name + ", ") + k.replace("_", " "))).flatten()
+
+# What changed in a record since `was`, and only that.
+fn changes(now: any, was: any) -> any = now.keys().filter(n, now[?n] != was[?n]).transformMapEntry(i, n, {(n): now[?n].orValue(null)})
+
+fn micro_of(s: string) -> int = is_amount(s) ? to_micro(s) : 0
+fn number_of(s: string) -> double = is_number(s) ? to_number(s) : 0.0
+# The amount of a line: what one costs times how many, less the discount, as a whole number of micro-units.
+fn line_micro(qty: double, price: int, discount: double) -> int = int(math.round(qty * double(price) * (1.0 - discount / 100.0)))

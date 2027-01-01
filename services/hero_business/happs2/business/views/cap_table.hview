@@ -44,6 +44,7 @@ query companies = blood_business.crm.company_list_full()
 # Who owns a company, by its instruments and the contracts of those who hold them.
 query owned = blood_business.capital.cap_table(company_sid=issuer)
     when issuer != ""
+    refresh every 30s
 
 # The record in the form: its sid, or "new".
 state edit: string = ""
@@ -58,8 +59,6 @@ fn day_of(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn at(day: string) -> int = day == "" ? 0 : int(timestamp(day + "T00:00:00Z"))
 fn pct(ppm: int) -> string = string(double(ppm) / 10000.0) + "%"
-fn is_num(s: string) -> bool = s.matches("^[0-9]+([.][0-9]+)?$")
-fn micro(s: string) -> int = is_num(s) ? int(double(s) * 1000000.0) : 0
 
 let hs = holders.?value.orValue([])
 let rs = rounds.?value.orValue([])
@@ -91,6 +90,15 @@ action convert() = call blood_business.capital.instrument_convert(instrument_sid
         reload moves
         reload instruments
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload grants
+    reload holders
+    reload rounds
+    reload moves
+    reload instruments
+    reload companies
+    reload owned
 
 BizFrame active="cap_table" title="Cap table"
     PageHead "Cap table" sub=(holders.?value.hasValue() ? "Issued " + string(issued) + " · options outstanding " + string(options_out) + " · fully diluted " + string(diluted) : "")

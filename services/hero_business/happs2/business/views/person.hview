@@ -17,6 +17,7 @@ state note_text: string = ""
 
 query person = blood_business.crm.person_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query links = blood_business.crm.affiliation_list_full()
@@ -48,6 +49,8 @@ action remove() = call blood_business.crm.person_delete(sid=sid)
         go people()
     on err: toast danger err.message
 
+guard note_text.trim() != "" "The note is not saved"
+
 action add_note() = call blood_business.notes.note_set(data={title="", body=(note_text.trim() != "" ? note_text.trim() : "-"), notebook_sid="", author_sid="", tags=[], color="", pinned=false, archived=false, company_sids=[], contract_sids=[], deal_sids=[], employee_sids=[], event_sids=[], instrument_sids=[], interaction_sids=[], person_sids=[sid], product_sids=[], transaction_sids=[]})
     on ok
         set note_text = ""
@@ -61,6 +64,14 @@ action drop_note(nsid: string) = call blood_business.notes.note_delete(sid=nsid)
 
 # What went wrong with the lists beside it, when the person itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), links.?error.orValue({message="", code=0}), opps.?error.orValue({message="", code=0}), ints.?error.orValue({message="", code=0}), notes_q.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload person
+    reload companies
+    reload links
+    reload opps
+    reload ints
+    reload notes_q
 
 BizFrame active="person" title=name
     PageHead name sub=person.?fresh.?title.orValue("")
@@ -159,7 +170,7 @@ BizFrame active="person" title=name
                                     Text string(n.body)
                                     if n.author_sid != ""
                                         Text n.author_sid tone=mut size=12
-                                IconButton "trash"
+                                IconButton "trash" label="Delete this note"
                                     on click: drop_note(nsid=n.?sid.orValue("0000"))
                         TextArea value<=>note_text rows=2 placeholder="Add a note"
                         Button "Add note" tone=primary disabled=(note_text.trim() == "") busy=add_note.running

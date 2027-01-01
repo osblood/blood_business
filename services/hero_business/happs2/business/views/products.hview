@@ -32,6 +32,10 @@ query pnl = blood_business.finance.pnl_entry_list_full()
 let entries = pnl.?value.orValue([])
 let rows = products.?value.orValue([]).map(p, {sid=p.?sid.orValue("0000"), name=p.name, sku=p.sku, category=p.category, billing=string(p.billing), status=string(p.status), price=double(p.price[1]) / 1000000.0, cur=p.price[0].upperAscii(), revenue=entries.filter(e, e.product_sid == p.?sid.orValue("0000") && e.kind == "revenue").map(e, e.amount[0]).distinct().map(c, money_u(c, double(math.sum(entries.filter(e, e.product_sid == p.?sid.orValue("0000") && e.kind == "revenue" && e.amount[0] == c).map(e, double(e.amount[1]) / 1000000.0))))).join(" · ")})
 
+command read_again "Read it again" keys="mod+r"
+    reload products
+    reload pnl
+
 BizFrame active="products" title="Products"
     PageHead "Products" sub=(products.?value.hasValue() ? string(size(rows)) + " in the catalog. Open one for its revenue, projections and P&L lines." : "")
         Button "New product" tone=primary icon="plus"

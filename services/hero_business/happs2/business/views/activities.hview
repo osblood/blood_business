@@ -17,7 +17,6 @@ query people = blood_business.crm.person_list_full()
 
 # The record in the form: its sid, or "new".
 state edit: string = ""
-state draft: Activity = {subject="-", kind="call", priority="normal", done=false, owner_sid="", company_sid="", person_sid="", deal_sid="", lead_sid="", case_sid="", event_sid="", interaction_sid="", notes=""}
 
 fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 # A day as a person reads it, "17 Dec 2026", and a month, "Dec 2026"; any other text as it is.
@@ -28,9 +27,18 @@ let pps = people.?value.orValue([])
 let rows = acts.?value.orValue([]).map(a, {sid=a.?sid.orValue("0000"), subject=string(a.subject), kind=string(a.kind), prio=string(a.priority), done=a.done, state=(a.done ? "done" : "to do"), due=(has(a.due_date) ? day(a.due_date) : ""), owner=a.owner_sid, who=cos.filter(c, c.?sid.orValue("0000") == a.company_sid).map(c, string(c.name)).join("") + pps.filter(p, p.?sid.orValue("0000") == a.person_sid).map(p, string(p.name)).join(" ")})
 let n_todo = rows.filter(r, !r.done).size()
 
-action toggle(sid: string) = call blood_business.crm.activity_set(data=draft)
+# The activity is read again first, and only whether it is done changes.
+action toggle(a: string, done: bool) = rpc(service="blood_business", domain="crm", method="activity_get", params=json.encode({sid=a}))
+    on ok: write(row=json.decode(result).merge({done=done}))
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="crm", method="activity_set", params=json.encode({data=row}))
     on ok: reload acts
     on err: toast danger err.message
+
+command read_again "Read it again" keys="mod+r"
+    reload acts
+    reload companies
+    reload people
 
 BizFrame active="activities" title="Activities"
     PageHead "Activities" sub=(acts.?value.hasValue() ? string(n_todo) + " to do · " + string(size(rows) - n_todo) + " done" : "")
@@ -59,10 +67,7 @@ BizFrame active="activities" title="Activities"
                 Text a.owner tone=mut
             Col "" width="80px" sort=false
                 Button (a.done ? "Reopen" : "Done") size=sm
-                    on click
-                        set draft = acts.?value.orValue([]).filter(x, x.?sid.orValue("0000") == a.sid).first().orValue(draft)
-                        set draft.done = !a.done
-                        toggle(sid=a.sid)
+                    on click: toggle(a=a.sid, done=!a.done)
             empty
                 EmptyState "Nothing here" icon="check"
     RecordEdit "activity" sid=edit given={done=false}

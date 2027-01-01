@@ -31,6 +31,7 @@ state sid: string = "" route
 
 query emp = blood_business.hr.employee_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query employees = blood_business.hr.employee_list_full()
     refresh every 30s
 query people = blood_business.crm.person_list_full()
@@ -91,6 +92,18 @@ action drop_grant(s: string, label: string) = call blood_business.hr.share_grant
 
 # What went wrong with the lists beside it, when the employee itself is there.
 let lists_err = [employees.?error.orValue({message="", code=0}), people.?error.orValue({message="", code=0}), depts.?error.orValue({message="", code=0}), ccs.?error.orValue({message="", code=0}), offices.?error.orValue({message="", code=0}), leaves.?error.orValue({message="", code=0}), changes.?error.orValue({message="", code=0}), grants.?error.orValue({message="", code=0}), contracts.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+
+command read_again "Read it again" keys="mod+r"
+    reload emp
+    reload employees
+    reload people
+    reload depts
+    reload ccs
+    reload offices
+    reload leaves
+    reload changes
+    reload grants
+    reload contracts
 
 BizFrame active="employee" title=name
     PageHead name sub=emp.?fresh.?position.orValue("")

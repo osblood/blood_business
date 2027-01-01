@@ -6,32 +6,40 @@ import "widgets/kinds"
 import "widgets/values"
 import "widgets/record"
 
-state domain: string = "system" route
+# One domain, or "all".
+state domain: string = "all" route
 state picked: string = "" route
 
 let domains = ["system", "hub", "crm", "deals", "capital", "business", "finance", "accounting", "hr", "calendar", "contacts", "notes", "commerce"]
 let ks = kind_list()
-query spec = rpc(service="blood_business", domain=domain, method="rpc.discover")
-let methods = spec.?value.?methods.orValue([]).filter(m, !m[?"x-crud-kind"].hasValue() && !m[?"x-sse"].hasValue())
-let now = methods.filter(m, m.name == picked)
+let shown = domain == "all" ? domains : [domain]
+query specs = each shown -> rpc(service="blood_business", domain=item, method="rpc.discover")
+let methods = lists.range(size(shown)).map(i, {d=shown[i], s=specs.?value.orValue([])[?i].orValue({})}).filter(x, x.s.?methods.hasValue()).map(x, x.s.methods.filter(m, !m[?"x-crud-kind"].hasValue() && !m[?"x-sse"].hasValue()).map(m, {d=x.d, m=m, s=x.s})).flatten()
+let now = methods.filter(x, x.d + "." + x.m.name == picked)
+
+command read_again "Read it again" keys="mod+r"
+    reload specs
 
 BizFrame active="commands" title="Commands"
     PageHead "Commands" sub="All that the service can do. Making and changing records is under All records."
-    Segmented domains labels=domains.map(d, words_of(d)) value<=>domain
+    Segmented (["all"] + domains) labels=(["All"] + domains.map(d, words_of(d))) value<=>domain
         on change: set picked = ""
-    LoadError of=spec title="The service does not say what it can do" retry=true
-        on retry: reload spec
+    LoadError of=specs title="The service does not say what it can do" retry=true
+        on retry: reload specs
     Row gap=4 align=start width="fill"
         Column gap=1 width="380px"
-            Table methods.map(m, {name=m.name, title=words_of(m.name), sub=m.?description.orValue(""), reads=(m[?"x-readonly"] == true)}) as m key=m.name selected=picked page_size=100 search=true
+            Table methods.map(x, {name=x.d + "." + x.m.name, title=words_of(x.m.name), sub=x.m.?description.orValue(""), d=words_of(x.d), reads=(x.m[?"x-readonly"] == true)}) as m key=m.name selected=picked page_size=40 search=true
                 on select: set picked = key
                 Col "Command" by=(m.title + " " + m.sub)
                     Text m.title
+                if domain == "all"
+                    Col "Of" width="100px" by=m.d filter=true
+                        Text m.d tone=mut
                 Col "" width="90px" by=(m.reads ? "looks" : "changes") filter=true
                     Pill (m.reads ? "looks" : "changes") tone=(m.reads ? "neutral" : "warning")
         Column gap=3 grow=1
             if size(now) == 0
                 EmptyState "Pick a command" icon="terminal"
-            for m in now key (domain + m.name) max 1
-                Card title=words_of(m.name) padding=4
-                    CommandForm m d=domain spec=spec.value ks=ks
+            for x in now key (x.d + x.m.name) max 1
+                Card title=words_of(x.m.name) padding=4
+                    CommandForm x.m d=x.d spec=x.s ks=ks

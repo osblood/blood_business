@@ -30,6 +30,11 @@ action remove(s: string, n: string) = call blood_business.capital.instrument_del
         reload instruments
     on err: toast danger err.message
 
+command read_again "Read it again" keys="mod+r"
+    reload instruments
+    reload companies
+    reload deals
+
 BizFrame active="instruments" title="Instruments"
     PageHead "Instruments" sub=(instruments.?value.hasValue() ? string(size(rows)) + " loans, convertibles, SAFEs, warrants, equity and options" : "")
         Button "New instrument" tone=primary icon="plus"

@@ -3,56 +3,44 @@
 import "widgets/kinds"
 import "widgets/values"
 import "widgets/record"
+import "widgets/find"
 
 fn links_kept(f: string) -> bool = f in kept()
 
 component RecordLinks(w: string, sid: string, r: any, name: string)
     event changed()
+    event link()
     let ks = kind_list()
     let refs = ref_list()
     let own = refs.filter(x, x.on == w)
     let back = refs.filter(x, x.to == w)
     let need = (own.filter(x, !is_open(r[?x.f])).map(x, x.to) + back.map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
     query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+        refresh every 30s
     let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
     fn rows_of(x: string) -> any = known.filter(y, y.w == x).map(y, y.rows).first().orValue([])
     fn kind(x: string) -> any = ks.filter(y, y.w == x).first().orValue({})
     fn named_in(x: any, v: any) -> bool = x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid
     let out = own.map(x, {x=x, title=words_of(x.f), to=x.to, rows=(x.many ? r[?x.f].orValue([]) : is_open(r[?x.f]) ? [] : [r[x.f]]).map(s, {sid=s, row=r})}).filter(g, size(g.rows) > 0)
     let inn = back.map(x, {x=x, title=kind(x.on).many + " (" + words_of(x.f).lowerAscii() + ")", to=x.on, rows=rows_of(x.on).filter(v, named_in(x, v)).map(v, {sid=v.sid, row=v})}).filter(g, size(g.rows) > 0)
-    # The ways to link it: one of its own fields, or a field of the other.
-    let ways = own.filter(x, !links_kept(x.f) && kind(w).save != "").map(x, {x=x, mine=true, other=x.to, key="o" + x.f, label=words_of(x.f) + " of this " + kind(w).one.lowerAscii() + ": a " + kind(x.to).one.lowerAscii()}) + back.filter(x, !links_kept(x.f) && kind(x.on).save != "").map(x, {x=x, mine=false, other=x.on, key="b" + x.on + "." + x.f, label="This as " + words_of(x.f).lowerAscii() + " of a " + kind(x.on).one.lowerAscii()})
-    state linking: bool = false
-    state way: string = ""
-    state pick: string = ""
-    let chosen = ways.filter(y, y.key == way).first().orValue({})
-    query target = rpc(service="blood_business", domain=kind(chosen.?other.orValue("")).?d.orValue(""), method=chosen.?other.orValue("") + "_get", params=json.encode({sid=pick}))
-        when pick != "" && chosen.?mine == false
-    let there = target.?value.?sid.orValue("") == pick ? target.value : null
-    let taken = chosen == {} || chosen.x.many ? "" : chosen.mine ? r[?chosen.x.f].orValue("") : there == null ? "" : there[?chosen.x.f].orValue("")
-    fn tied(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? (row[?x.f].orValue([]) + [s]).distinct() : s)})
-    fn cut(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? row[?x.f].orValue([]).filter(y, y != s) : "")})
-    action tie(on: string, row: any) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
+    # A link is written on the record as it is stored at that moment: only the one field changes.
+    action put(on: string, row: any, said: string) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
         on ok
-            set linking = false
-            set pick = ""
-            toast success "Linked"
+            toast success said
             reload lists
             emit changed()
-    action untie(on: string, row: any, what: string) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
+        on err: toast danger err.message
+    action cut(x: any, at: string, s: string) = rpc(service="blood_business", domain=kind(x.on).d, method=x.on + "_get", params=json.encode({sid=at}))
+        on ok: put(on=x.on, row=without(json.decode(result), x, s), said="Unlinked")
+        on err: toast danger err.message
+    action untie(x: any, at: string, s: string, what: string) = local
         confirm {title="Take this link away?", effect="Both records stay.", object=[["Link", what]], verb="Unlink"}
-        on ok
-            toast success "Unlinked"
-            reload lists
-            emit changed()
+        do: cut(x=x, at=at, s=s)
     let fresh = back.filter(x, !links_kept(x.f) && kind(x.on).full)
     Column gap=4 width="fill"
         Row gap=2 wrap=true
             Button "Link with a record" icon="link" tone=primary
-                on click
-                    set way = ways.first().?key.orValue("")
-                    set pick = ""
-                    set linking = true
+                on click: emit link()
             MenuButton "New record for this" icon="plus"
                 menu
                     for x in fresh key (x.on + x.f) max 80
@@ -74,26 +62,71 @@ component RecordLinks(w: string, sid: string, r: any, name: string)
                             Pill kind(g.to).one
                             if !g.x.need && !links_kept(g.x.f) && kind(g.x.on).save != ""
                                 Button "Unlink" size=sm tone=quiet
-                                    on click: untie(on=g.x.on, row=cut(v.row, g.x, g.x.on == w && v.row.sid == sid ? v.sid : sid), what=called(g.to, v.sid, ks, known))
-    Modal "Link with a record" open=linking width=620
-        on close: set linking = false
-        Column gap=3 width="fill"
-            Field "How"
-                Select ways.map(y, {key=y.key, label=y.label}) value<=>way find=true width="fill"
-                    on change: set pick = ""
-            if chosen != {}
-                Field kind(chosen.other).one
-                    for o in [chosen.key] key o
-                        RecordField chosen.other ks=ks value<=>pick
-            if taken != ""
-                Text "This field names another record already; the new one takes its place." tone=warning
-        slot actions
-            Button "Cancel"
-                on click: set linking = false
-            Button "Link" tone=primary disabled=(pick == "" || (chosen.?mine == false && there == null)) busy=tie.running
-                on click
-                    if chosen.mine: tie(on=w, row=tied(r, chosen.x, pick))
-                    if !chosen.mine: tie(on=chosen.other, row=tied(there, chosen.x, sid))
+                                    on click: untie(x=g.x, at=v.row.sid, s=(g.x.on == w && v.row.sid == sid ? v.sid : sid), what=called(g.to, v.sid, ks, known))
+# The ways in which two records can be linked: a field of the one, a field of the other, or a new record between the two.
+# `mine`: the field is one of the first. `f`, `g`: the fields of a new one that name the first and the second.
+fn ways_of(w: string, other: string, ks: any) -> any = cel.bind(refs, ref_list().filter(x, !links_kept(x.f)), cel.bind(open, ks.filter(k, k.save != "").map(k, k.w), refs.filter(x, x.on == w && x.to == other && w in open).map(x, {x=x, mine=true, new=false, f="", g=""}) + refs.filter(x, x.on == other && x.to == w && other in open).map(x, {x=x, mine=false, new=false, f="", g=""}) + refs.filter(x, x.to == w && ks.exists(k, k.w == x.on && k.full)).map(x, refs.filter(y, y.on == x.on && y.to == other && y.f != x.f).map(y, {x=x, mine=false, new=true, f=x.f, g=y.f})).flatten()))
+# The kinds that can be linked with a kind in one of those ways.
+fn linkable(w: string, ks: any) -> [string] = cel.bind(refs, ref_list().filter(x, !links_kept(x.f)), cel.bind(near, refs.filter(x, x.to == w).map(x, x.on).distinct(), (refs.filter(x, x.on == w).map(x, x.to) + near + refs.filter(y, y.on in near).map(y, y.to)).distinct()))
+fn between(y: any, a: string, b: string) -> any = {(y.f): (y.x.many ? [a] : a)}.merge({(y.g): (ref_list().exists(z, z.on == y.x.on && z.f == y.g && z.many) ? [b] : b)})
+fn with_link(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? (row[?x.f].orValue([]) + [s]).distinct() : s)})
+fn without(row: any, x: any, s: string) -> any = row.merge({(x.f): (x.many ? row[?x.f].orValue([]).filter(y, y != s) : row[?x.f] == s ? "" : row[?x.f].orValue(""))})
+
+# Links a record with any other: first the other is found, among all kinds, and then the way is chosen where there are more.
+component LinkTo(w: string, sid: string, name: string)
+    bind open: bool = false
+    event changed()
+    let ks = kind_list()
+    fn kind(x: string) -> any = ks.filter(y, y.w == x).first().orValue({})
+    state other: string = ""
+    state at: string = ""
+    query mine = rpc(service="blood_business", domain=kind(w).d, method=w + "_get", params=json.encode({sid=sid}))
+        when other != ""
+    query theirs = rpc(service="blood_business", domain=kind(other).?d.orValue(""), method=other + "_get", params=json.encode({sid=at}))
+        when other != ""
+    query lists = each (other == "" ? [] : named_by(other, ks).filter(t, t != other)) -> rpc(service="blood_business", domain=kind(item).d, method=item + "_list_full")
+        refresh every 30s
+    let ready = other != "" && mine.?value.?sid.orValue("") == sid && theirs.?value.?sid.orValue("") == at
+    let need = other == "" ? [] : named_by(other, ks).filter(t, t != other)
+    let called_it = ready ? name_of(other, theirs.value, ks, lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})) : ""
+    fn held(y: any, a: any, b: any) -> any = y.mine ? a[?y.x.f].orValue("") : b[?y.x.f].orValue("")
+    # A way that is taken already is none.
+    let ways = ready ? ways_of(w, other, ks).filter(y, y.new || (y.x.many ? !((y.mine ? at : sid) in (held(y, mine.value, theirs.value) == "" ? [] : held(y, mine.value, theirs.value))) : held(y, mine.value, theirs.value) != (y.mine ? at : sid))) : []
+    fn label(y: any) -> string = y.new ? "New " + kind(y.x.on).one.lowerAscii() + " between the two (" + words_of(y.f).lowerAscii() + ", " + words_of(y.g).lowerAscii() + ")" : words_of(y.x.f) + " of " + (y.mine ? name : called_it)
+    action put(on: string, row: any) = rpc(service="blood_business", domain=kind(on).d, method=kind(on).save, params=json.encode({(kind(on).arg): row}))
+        on ok
+            set other = ""
+            toast success "Linked"
+            emit changed()
+        on err: toast danger err.message
+    action tie(y: any) = rpc(service="blood_business", domain=kind(y.x.on).d, method=y.x.on + "_get", params=json.encode({sid=(y.mine ? sid : at)}))
+        on ok: put(on=y.x.on, row=with_link(json.decode(result), y.x, (y.mine ? at : sid)))
+        on err: toast danger err.message
+    RecordFinder linkable(w, ks) but=(w + "|" + sid) hint=("Link " + name + " with…") open<=>open
+        on run
+            set at = id.split("|")[2]
+            set other = id.split("|")[1]
+    Modal (ready ? "Link with " + called_it : "Link") open=(other != "") width=560
+        on close: set other = ""
+        LoadError of=mine retry=true
+            on retry: reload mine
+        LoadError of=theirs retry=true
+            on retry: reload theirs
+        if !ready && !mine.?error.hasValue() && !theirs.?error.hasValue()
+            Skeleton rows=3
+        Column gap=1 width="fill"
+            for y in ways.filter(y, !y.new) key ((y.mine ? "o" : "i") + y.x.f) max 60
+                NavItem label(y) icon="link"
+                    on click: tie(y=y)
+                if !y.x.many && held(y, mine.value, theirs.value) != ""
+                    Text "This field names another record now; the new one takes its place." tone=warning size=12.5
+            if ready && !ways.exists(y, !y.new)
+                Text "There is no field left that links these two directly." tone=mut size=13
+            for y in ways.filter(y, y.new) key (y.x.on + y.f + y.g) max 120
+                NavItem label(y) icon="plus"
+                    on click
+                        set other = ""
+                        go record(kind=y.x.on, sid="", given=json.encode(between(y, sid, at)))
 
 component DeleteRecord(w: string, sid: string, name: string)
     event gone()
@@ -102,6 +135,7 @@ component DeleteRecord(w: string, sid: string, name: string)
     let back = ref_list().filter(x, x.to == w)
     let need = back.map(x, x.on).distinct()
     query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+        refresh every 30s
     let hits = lists.range(size(need)).map(i, size(lists.?value.orValue([])[?i].orValue([]).filter(v, back.exists(x, x.on == need[i] && (x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid)))))
     let n = int(math.sum([0] + hits))
     action drop = rpc(service="blood_business", domain=k.d, method=k.drop, params=json.encode({sid=sid}))
@@ -120,7 +154,9 @@ component RecordTimeline(w: string, sid: string, is_item: bool)
     let need = ([w] + back.map(x, x.on)).distinct().map(t, named_by(t, ks)).flatten().distinct()
     query seen = blood_business.hub.item_timeline(item={kind=w, sid=sid})
         when is_item
+        refresh every 30s
     query lists = each need -> rpc(service="blood_business", domain=ks.filter(x, x.w == item).map(x, x.d).first().orValue(""), method=item + "_list_full")
+        refresh every 30s
     let known = lists.range(size(need)).map(i, {w=need[i], rows=lists.?value.orValue([])[?i].orValue([])})
     fn when_of(v: any) -> int = int(v.?at.orValue(v.?start_time.orValue(v.?due_date.orValue(v.?issue_date.orValue(v.?date.orValue(v.?effective_date.orValue(v.?from_date.orValue(v.?opened_at.orValue(v.?created_at.orValue(0))))))))))
     let mine = back.map(x, known.filter(y, y.w == x.on).map(y, y.rows).first().orValue([]).filter(v, x.many ? sid in v[?x.f].orValue([]) : v[?x.f] == sid).map(v, {k=x.on, sid=v.sid, at=when_of(v), title=name_of(x.on, v, ks, known)})).flatten()
@@ -148,6 +184,7 @@ component RecordTimeline(w: string, sid: string, is_item: bool)
 # The files kept on a record.
 component RecordFiles(w: string, sid: string)
     query files = blood_business.business.attachment_list_full()
+        refresh every 30s
     let mine = files.?value.orValue([]).filter(a, sid in a[?w + "_sids"].orValue([]))
     action put(name: string, mime: string, data: string) = call blood_business.business.attachment_upload(req={kind=w, record_sid=sid, name=name, mime=mime, content_base64=data, note=""})
         on ok: reload files

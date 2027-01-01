@@ -2,6 +2,8 @@
 view invoice "Invoice"
 
 import "widgets/frame"
+import "widgets/unsaved"
+import "widgets/amounts"
 import "widgets/edit"
 
 use blood_business.finance
@@ -30,8 +32,6 @@ fn day(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn day_s(s: string) -> string = s.matches("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$") ? (s.size() == 10 ? string(int(s.substring(8, 10))) + " " : "") + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][?(int(s.substring(5, 7)) - 1)].orValue("") + " " + s.substring(0, 4) : s
 fn money(c: string, m: int) -> string = money_c(c, m)
 fn units(m: int, cur: string) -> string = money_c(cur, m)
-fn amt_ok(t: string) -> bool = t.matches("^[0-9]+([.][0-9]{1,6})?$")
-fn amt_micro(t: string) -> int = amt_ok(t) ? int(double(t) * 1000000.0 + 0.5) : 0
 state sid: string = "" route
 state booking: bool = False
 state paying: bool = False
@@ -43,10 +43,10 @@ state p_bank: string = ""
 state p_ref: string = ""
 state c_date: string = ""
 state c_reason: string = ""
-state draft: Invoice = {number="", kind="sales", status="draft", company_sid="", person_sid="", quote_sid="", contract_sid="", cost_center_sid="", issue_date=0, due_date=0, lines=[], subtotal=["eur", 0], tax=["eur", 0], total=["eur", 0], paid=["eur", 0]}
 
 query inv = blood_business.finance.invoice_get(sid=sid)
     when sid != ""
+    refresh every 30s
 query companies = blood_business.crm.company_list_full()
     refresh every 30s
 query books = blood_business.accounting.book_list_full()
@@ -73,7 +73,14 @@ let bknames = ["The book's only bank account"] + bk.map(b, b.name)
 let line_rows = inv.?fresh.?lines.orValue([]).map(l, {key=l.description + money(l.amount[0], l.amount[1]), desc=l.description, qty=string(l.quantity), price=money(l.unit_price[0], l.unit_price[1]), tax=string(l.?tax_pct.orValue(0.0)) + " %", amount=money(l.amount[0], l.amount[1])})
 let facts = [["Company", company], ["Kind", kind], ["Status", status], ["Issued", day_s(day(inv.?fresh.?issue_date.orValue(0)))], ["Due", day_s(day(inv.?fresh.?due_date.orValue(0)))], ["Subtotal", money(inv.?fresh.?subtotal.orValue(["eur", 0])[0], inv.?fresh.?subtotal.orValue(["eur", 0])[1])], ["Tax", money(inv.?fresh.?tax.orValue(["eur", 0])[0], inv.?fresh.?tax.orValue(["eur", 0])[1])], ["Total", money(inv.?fresh.?total.orValue(["eur", 0])[0], inv.?fresh.?total.orValue(["eur", 0])[1])], ["Paid", money(inv.?fresh.?paid.orValue(["eur", 0])[0], inv.?fresh.?paid.orValue(["eur", 0])[1])], ["Still open", units(open, cur)], ["In the accounts", booked ? "booked as entry " + inv.?fresh.?journal_entry_sid.orValue("") : "not booked yet"], ["Notes", inv.?fresh.?notes.orValue("")]].filter(f, size(f) > 1 && f[1] != "")
 
-action send() = call blood_business.finance.invoice_save(invoice=draft)
+# The invoice is read again first, and only its state changes.
+action send() = rpc(service="blood_business", domain="finance", method="invoice_get", params=json.encode({sid=sid}))
+    on ok
+        if json.decode(result).status == "draft": write(row=json.decode(result).merge({status="sent"}))
+        if json.decode(result).status != "draft": toast warning "It is no longer a draft"
+        if json.decode(result).status != "draft": reload inv
+    on err: toast danger err.message
+action write(row: any) = rpc(service="blood_business", domain="finance", method="invoice_save", params=json.encode({invoice=row}))
     on ok
         reload inv
         toast success "Marked sent"
@@ -86,18 +93,23 @@ action book_it() = call blood_business.finance.invoice_post(req={sid=sid, book_s
         toast success "Invoice added to the accounts"
     on err: toast danger err.message
 
-action pay() = call blood_business.finance.invoice_payment_record(req={sid=sid, amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), amt_micro(p_amount)], date=(p_date != "" ? int(timestamp(p_date + "T00:00:00Z")) : 0), bank_account_sid=p_bank, reference=p_ref})
+action pay() = call blood_business.finance.invoice_payment_record(req={sid=sid, amount=[(cur.matches("^[a-z0-9]{1,5}$") ? cur : "eur"), micro_of(p_amount)], date=(p_date != "" ? int(timestamp(p_date + "T00:00:00Z")) : 0), bank_account_sid=p_bank, reference=p_ref})
     on ok
+        toast success "Payment booked"
+        set p_amount = ""
+        set p_date = ""
+        set p_ref = ""
         set paying = False
         reload inv
-        toast success "Payment booked"
     on err: toast danger err.message
 
 action cancel_it() = call blood_business.finance.invoice_cancel(req={sid=sid, date=(c_date != "" ? int(timestamp(c_date + "T00:00:00Z")) : 0), reason=c_reason})
     on ok
+        toast success "Invoice cancelled"
+        set c_reason = ""
+        set c_date = ""
         set cancelling = False
         reload inv
-        toast success "Invoice cancelled"
     on err: toast danger err.message
 
 action remove() = call blood_business.finance.invoice_remove(sid=sid)
@@ -108,11 +120,18 @@ action remove() = call blood_business.finance.invoice_remove(sid=sid)
 # What went wrong with the lists beside it, when the invoice itself is there.
 let lists_err = [companies.?error.orValue({message="", code=0}), books.?error.orValue({message="", code=0}), banks.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
 
+command read_again "Read it again" keys="mod+r"
+    reload inv
+    reload companies
+    reload books
+    reload banks
+
 BizFrame active="invoice" title=("Invoice " + number)
     PageHead ((kind == "purchase" ? "Bill " : "Invoice ") + number) sub=company
         if inv.?fresh.hasValue() && status == "draft" && !booked
             Button "Edit" icon="edit"
                 on click: set edit = sid
+        if inv.?fresh.hasValue()
             Button "All about it" icon="link"
                 on click: go record(kind="invoice", sid=sid)
         Button "All invoices" icon="chevron"
@@ -120,10 +139,7 @@ BizFrame active="invoice" title=("Invoice " + number)
         if inv.?fresh.hasValue()
             if status == "draft" && !booked
                 Button "Mark sent"
-                    on click
-                        set draft = inv.?fresh.orValue(draft)
-                        set draft.status = "sent"
-                        send()
+                    on click: send()
                 Button "Delete" tone=danger busy=remove.running
                     on click: remove()
             if !booked && status != "cancelled"
@@ -191,9 +207,10 @@ BizFrame active="invoice" title=("Invoice " + number)
                 on click: book_it()
     Modal "Record a payment" open=paying width=460
         on close: set paying = False
+        Unsaved on=(p_amount != "" || p_date != "" || p_ref != "") what="The payment is not recorded"
         Column gap=3
             Text ("Still open: " + units(open, cur) + ". The payment is booked through the bank and matched with the invoice.") tone=mut
-            Field ("Amount paid (" + cur.upperAscii() + ")")
+            Field ("Amount paid (" + cur.upperAscii() + ")") error=(wrong_plus(p_amount) != "" ? wrong_plus(p_amount) : micro_of(p_amount) > open ? "More than is still open" : "")
                 TextInput value<=>p_amount
             Field "Day the money moved"
                 DateInput value<=>p_date
@@ -205,10 +222,11 @@ BizFrame active="invoice" title=("Invoice " + number)
             Button "Cancel"
                 on click: set paying = False
             Button "Book the payment" tone=primary
-                disabled = !amt_ok(p_amount) || amt_micro(p_amount) <= 0 || amt_micro(p_amount) > open || p_date == "" || p_ref == "" || pay.running
+                disabled = !is_above(p_amount) || micro_of(p_amount) > open || p_date == "" || p_ref == "" || pay.running
                 on click: pay()
     Modal "Cancel the invoice" open=cancelling width=460
         on close: set cancelling = False
+        Unsaved on=(c_reason != "" || c_date != "") what="The invoice is not cancelled"
         Column gap=3
             Text (booked ? "Its booking is reversed in the ledger on the day below. The invoice stays, marked cancelled; this cannot be undone." : "The invoice stays, marked cancelled; this cannot be undone.") tone=mut
             if booked
