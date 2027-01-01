@@ -175,7 +175,7 @@ def lost(ui, a, k, sid):
         press(ui, "Close as lost")
         until(ui, "Say why it was lost.")
         assert stored(k, sid) == was, "closed without a reason"
-        ui("ui_click", on=re.search(r'^(\w+)  text field ""', ui("ui_elements", find="text field"), re.M)[1])
+        ui("ui_click", on=re.search(r'^(\w+)  text field "Why it was lost"', ui("ui_elements", find="text field"), re.M)[1])
         ui("ui_type", text="test_reason")
         time.sleep(0.3)
         press(ui, "Close as lost")
