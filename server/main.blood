@@ -60,6 +60,7 @@ priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { std.sys.Proc
         rpcbin.no_params(query)?
         rpcbin.Follow { topic: CHANGES }
     }
+    fn rest() -> rpcbin.Resting { foundry_rows.resting() }
 }
 
 pub const DOMAINS: Vec<str> = ["system", "hub", "crm", "deals", "capital", "business", "finance", "accounting", "hr", "calendar", "contacts", "notes", "commerce"]
@@ -183,6 +184,7 @@ priv fn serve_as(name: str, file: str, repo: str, folder: str, about: command_li
             store.make_tables()?
             open_all()?
             foundry_rows.prepare()?
+            foundry_rows.fresh()
             run(server)?
         }
     } catch {
